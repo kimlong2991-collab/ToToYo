@@ -39,6 +39,25 @@ struct Target {
     float cast(Vec3 from, Vec3 direction, bool* head) const;
 };
 
+// Somebody who can be hit.
+struct Body {
+    Vec3 feet;
+    Vec3 head;          // middle of the head
+    int team = 0;
+    bool there = false;
+};
+
+// Damage that one fighter did to another.
+struct Hit {
+    int by = 0;
+    int victim = 0;
+    float damage = 0.0f;
+    bool head = false;
+    Vec3 place;
+    Weapon weapon = Weapon::kRifle;
+    bool grenade = false;
+};
+
 struct BattleModels {
     GearModels gear;
     Mesh board;
@@ -82,14 +101,38 @@ struct BattleInput {
 // Weapons, loot, targets, grenades and everything that flies around because of them.
 class Battle {
 public:
-    void start(const WorldMap& world, uint32_t seed);
+    // In practice, on the waiting island, nobody can be hurt.
+    void start(const WorldMap& world, uint32_t seed, bool practice = false);
     // Results that the match needs are in the functions below.
     void update(const WorldMap& world, const BattleInput& input, float stepSeconds,
                 std::vector<SoundCue>& cues);
     void draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds,
               std::size_t packDesign) const;
+    // Things on their way to the player, whose chest is given.
+    void drawFlying(SceneRenderer& renderer, const BattleModels& models, Vec3 chest,
+                    std::size_t packDesign) const;
     // Light, smoke and marks. Call after the sky.
     void drawEffects(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds) const;
+
+    // Everybody in the match by number, 0 is the player. Set them before each update.
+    std::vector<Body>& bodies() { return bodies_; }
+    const std::vector<Body>& bodies() const { return bodies_; }
+    // A shot or punch of a bot. Returns true if it hit somebody.
+    bool shoot(const WorldMap& world, int by, Weapon weapon, Vec3 from, Vec3 way, Vec3 muzzle,
+               std::vector<SoundCue>& cues);
+    void throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues);
+    // Takes something from the ground into a bag. Returns how much was taken.
+    int give(std::size_t id, Inventory* bag);
+    void spill(Loot loot, int amount, Vec3 place) { loot_.push_back({loot, amount, place, false}); }
+    // Damage to bots since the last call. Damage to the player is done at once.
+    std::vector<Hit> takeHits();
+    // Marks for the player when a shot was the last one.
+    void confirmKnockout(bool head);
+    // Where the last damage to the player came from.
+    int lastHurtBy() const { return lastHurtBy_; }
+    const Hit& lastHurt() const { return lastHurt_; }
+    // Part of the damage that bots do to the player.
+    void setBotDamage(float part) { botDamage_ = part; }
 
     Inventory& bag() { return bag_; }
     const Inventory& bag() const { return bag_; }
@@ -106,6 +149,8 @@ public:
     bool shot() const { return shot_; }
     bool punched() const { return punched_; }
     bool thrown() const { return thrown_; }
+    bool picked() const { return picked_; }
+    float damageDone() const { return damageDone_; }
     // Push of the last shot on the camera, in radians.
     float kickUp() const { return kickUp_; }
     float kickSide() const { return kickSide_; }
@@ -135,6 +180,7 @@ public:
 
 private:
     struct Grenade {
+        int by = 0;
         Vec3 place;
         Vec3 velocity;
         float fuse = 0.0f;
@@ -146,6 +192,23 @@ private:
         float length = 0.0f;
         float flown = 0.0f;
     };
+    // Something that flies from the ground to the player.
+    struct Flying {
+        Loot loot = Loot::kRifle;
+        int amount = 1;
+        Vec3 from;
+        float age = 0.0f;
+    };
+    struct Touch {
+        RayHit ray;
+        int target = -1;
+        int body = -1;
+        bool head = false;
+    };
+    Touch firstTouch(const WorldMap& world, int by, Vec3 from, Vec3 way, float range) const;
+    void hitBody(const Hit& hit, std::vector<SoundCue>& cues);
+    void sparks(const Touch& touch, Vec3 place, Vec3 way);
+
     struct Puff {
         enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash };
         Kind kind = Kind::kDust;
@@ -166,7 +229,7 @@ private:
     void pick(std::size_t id, std::vector<SoundCue>& cues);
     void fire(const WorldMap& world, const BattleInput& input, std::vector<SoundCue>& cues);
     void hitTarget(std::size_t id, float damage, bool head, Vec3 place, std::vector<SoundCue>& cues);
-    void explode(const WorldMap& world, Vec3 place, const BattleInput& input,
+    void explode(const WorldMap& world, int by, Vec3 place, const BattleInput& input,
                  std::vector<SoundCue>& cues);
     void age(float step);
 
@@ -174,6 +237,10 @@ private:
     std::vector<LootItem> loot_;
     std::vector<std::size_t> nearby_;
     std::vector<Target> targets_;
+    std::vector<Body> bodies_;
+    std::vector<Hit> hits_;
+    std::vector<Flying> flying_;
+    Hit lastHurt_;
     std::vector<Grenade> grenades_;
     std::vector<Streak> streaks_;
     std::vector<Puff> puffs_;
@@ -193,6 +260,11 @@ private:
     bool shot_ = false;
     bool punched_ = false;
     bool thrown_ = false;
+    bool picked_ = false;
+    bool practice_ = false;
+    float botDamage_ = 0.6f;
+    float damageDone_ = 0.0f;
+    int lastHurtBy_ = -1;
 };
 
 const char* lootName(Loot loot);

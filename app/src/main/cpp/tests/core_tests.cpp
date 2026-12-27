@@ -137,6 +137,16 @@ void damagedSaveStillLoads() {
     // Saves from before version 0.4 had a limit of 60 that nobody chose on purpose.
     CHECK(SaveData::fromText("fps=60\n").fps == 0);
     CHECK(SaveData::fromText("frameRate=90\nsound=0\n").fps == 90);
+    // Changed controls are kept. Damaged lines change nothing.
+    SaveData moved;
+    moved.controls.setScale(1, 1.4f);
+    moved.controls.setOpacity(1, 0.5f);
+    const SaveData same = SaveData::fromText(moved.toText());
+    CHECK_NEAR(same.controls.change(1).scale, 1.4f);
+    CHECK_NEAR(same.controls.change(1).opacity, 0.5f);
+    CHECK(same.controls.change(2).isNormal());
+    CHECK(SaveData::fromText("control=fire 1 2\ncontrol=nothing 1 1 1 1\ncontrol=fire nan 0 1 1\n").controls.change(1).isNormal());
+    CHECK_NEAR(SaveData::fromText("control=fire 0 0 99 -4\n").controls.change(1).scale, ControlLayout::kMostScale);
     CHECK(SaveData::fromText("frameRate=90\nsound=0\n").sound == 0);
     CHECK(save.bought.empty());
     CHECK(save.wornOn(Shelf::kPet) == 0);  // not owned, so not worn

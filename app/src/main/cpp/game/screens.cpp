@@ -18,6 +18,9 @@ constexpr const char* kTips[] = {
     "Hold the grenade button to see where it will land.",
     "Better backpacks carry more. Level 3 is the best.",
     "Tap the weapon in your hands for a quick reload.",
+    "Lean left or right to look around a corner.",
+    "The white circle on the map is the next safe zone.",
+    "You can move every button: Settings, Edit controls.",
     "Push the stick far forward to sprint.",
     "Tap the small map to see the whole island.",
 };
@@ -255,6 +258,9 @@ void Game::drawLobby(Ui& ui) {
     if (side("LOBBY SKY", Icon::kSky, wardrobe_ == Wardrobe::kSkies, false)) {
         openWardrobe(wardrobe_ == Wardrobe::kSkies ? Wardrobe::kClosed : Wardrobe::kSkies);
     }
+    if (side("DROP STYLE", Icon::kParachute, wardrobe_ == Wardrobe::kDrops, false)) {
+        openWardrobe(wardrobe_ == Wardrobe::kDrops ? Wardrobe::kClosed : Wardrobe::kDrops);
+    }
     if (side("TITLE", Icon::kBack, false, false)) {
         matchmaking_.cancel();
         openWardrobe(Wardrobe::kClosed);
@@ -317,6 +323,7 @@ std::vector<Game::Choice> Game::wardrobeChoices() const {
         case Wardrobe::kPets: addShelf(Shelf::kPet, false); break;
         case Wardrobe::kSkies: addShelf(Shelf::kSky, false); break;
         case Wardrobe::kPacks: addShelf(Shelf::kPack, false); break;
+        case Wardrobe::kDrops: addShelf(Shelf::kDrop, false); break;
     }
     return choices;
 }
@@ -359,7 +366,7 @@ bool Game::drawCard(Ui& ui, const Choice& choice, Rect rect) {
     ui.draw().panel(swatch, {mix(item.main, colors::kWhite, 0.14f), item.main, {}, 0.0f, 5.0f, 0.0f});
     ui.draw().panel({swatch.right() - swatch.w * 0.44f, swatch.y, swatch.w * 0.26f, swatch.h},
                     {item.accent, item.accent, {}, 0.0f, 0.0f, swatch.h * 0.4f});
-    constexpr Icon kShelfIcons[] = {Icon::kPerson, Icon::kSword, Icon::kPaw, Icon::kSky, Icon::kBag};
+    constexpr Icon kShelfIcons[] = {Icon::kPerson, Icon::kSword, Icon::kPaw, Icon::kSky, Icon::kBag, Icon::kStar};
     const float brightness =
         item.main.toVec3().x * 0.3f + item.main.toVec3().y * 0.6f + item.main.toVec3().z * 0.1f;
     if (choice.shelf == Shelf::kPack) {
@@ -389,7 +396,20 @@ bool Game::drawCard(Ui& ui, const Choice& choice, Rect rect) {
 }
 
 void Game::drawWardrobe(Ui& ui) {
-    constexpr const char* kNames[] = {"", "STORE", "CHARACTER", "WEAPON", "PET", "LOBBY SKY", "BACKPACK"};
+    if (wardrobe_ == Wardrobe::kDrops) {
+        // Falling stars around the hero show the chosen style.
+        const Color light = kDrops[preview_.item].accent;
+        for (int i = 0; i < 26; ++i) {
+            const float t = std::fmod(seconds_ * (0.35f + 0.25f * props::chance(i * 3)) + props::chance(i * 5), 1.0f);
+            const float x = ui.width() * (0.16f + 0.34f * props::chance(i * 7)) + t * 90.0f;
+            const float y = ui.height() * (t * 1.15f - 0.10f);
+            const float size = 18.0f + 26.0f * props::chance(i * 11);
+            ui.draw().polygon({{x, y - size * 0.2f}, {x + size * 0.18f, y}, {x - 38.0f - size, y - 150.0f - size * 3.0f}},
+                              light.withAlpha(0.28f));
+            ui.draw().icon(Icon::kStar, x, y, size, mix(light, colors::kWhite, 0.25f).withAlpha(0.95f));
+        }
+    }
+    constexpr const char* kNames[] = {"", "STORE", "CHARACTER", "WEAPON", "PET", "LOBBY SKY", "BACKPACK", "DROP STYLE"};
     const float slide = (1.0f - panelOpen_) * 700.0f;
     const Rect box{ui.right() - 650.0f + slide, 118.0f, 650.0f, 756.0f};
     const std::vector<Choice> choices = wardrobeChoices();
@@ -455,7 +475,7 @@ void Game::drawPopup(Ui& ui) {
         // The whole screen closes the map, which is quicker than finding a button.
         const float side = ui.height() - 60.0f;
         const Rect rect{(ui.width() - side) * 0.5f, 30.0f, side, side};
-        match_.drawMap(ui, rect);
+        match_.drawMap(ui, rect, gpu_->match);
         ui.label("Tap to close", rect.right() + 24.0f, rect.bottom() - 20.0f, 26.0f, colors::kSoft);
         if (ui.touch("map", {0.0f, 0.0f, ui.width(), ui.height()}).clicked) {
             popup_ = Popup::kNone;
@@ -466,11 +486,16 @@ void Game::drawPopup(Ui& ui) {
         drawBackpack(ui);
         return;
     }
+    if (popup_ == Popup::kControls) {
+        drawControlEditor(ui);
+        return;
+    }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
                        popup_ == Popup::kCredits || popup_ == Popup::kLucky;
-    const Point2 size = popup_ == Popup::kSettings ? Point2{940.0f, 752.0f}
+    const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 812.0f}
                         : large                    ? Point2{860.0f, 670.0f}
-                        : popup_ == Popup::kPause || popup_ == Popup::kOut ? Point2{720.0f, 500.0f}
+                        : popup_ == Popup::kOut                            ? Point2{860.0f, 600.0f}
+                        : popup_ == Popup::kPause                          ? Point2{720.0f, 500.0f}
                                                                           : Point2{720.0f, 400.0f};
     const Rect box{(ui.width() - size.x) * 0.5f, (ui.height() - size.y) * 0.5f, size.x, size.y};
     ui.draw().glow(box, Color{0, 4, 20, 160}, 60.0f, 12.0f);
@@ -488,10 +513,12 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kMap: heading = ""; break;
         case Popup::kBag: heading = ""; break;
         case Popup::kLucky: heading = "LUCKY DRAW"; break;
-        case Popup::kOut: heading = "ELIMINATED"; break;
+        case Popup::kOut: heading = match_.won() ? "WINNER!" : "ELIMINATED"; break;
+        case Popup::kControls: heading = ""; break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
-    ui.title(heading, box.centerX(), box.y + 54.0f, 48.0f, colors::kWhite);
+    const bool winner = popup_ == Popup::kOut && match_.won();
+    ui.title(heading, box.centerX(), box.y + 54.0f, winner ? 66.0f : 48.0f, winner ? colors::kGoldLight : colors::kWhite);
 
     const Rect single{box.centerX() - 150.0f, box.bottom() - 104.0f, 300.0f, 76.0f};
     const Rect first{box.centerX() - 316.0f, box.bottom() - 104.0f, 296.0f, 76.0f};
@@ -553,7 +580,8 @@ void Game::drawPopup(Ui& ui) {
             }
             break;
         }
-        case Popup::kBag: break;
+        case Popup::kBag:
+        case Popup::kControls: break;
         case Popup::kLucky:
             drawLucky(ui, box);
             if (ui.button("lucky close", "CLOSE", single, blue)) {
@@ -561,14 +589,12 @@ void Game::drawPopup(Ui& ui) {
             }
             break;
         case Popup::kOut:
-            drawMessage(ui, box, {"You ran out of health.", "",
-                                  "Targets knocked down: " + std::to_string(match_.battle().knockedDown()),
-                                  "With hits on the head: " + std::to_string(match_.battle().headshots())});
+            drawResult(ui, box);
             if (ui.button("out lobby", "LOBBY", first, blue)) {
                 popup_ = Popup::kNone;
                 go(Screen::kLobby);
             }
-            if (ui.button("out again", "TRY AGAIN", second, colors::kGold)) {
+            if (ui.button("out again", "PLAY AGAIN", second, colors::kGold)) {
                 popup_ = Popup::kNone;
                 go(Screen::kMatchLoading);
             }
@@ -598,13 +624,12 @@ void Game::drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines) 
 }
 
 void Game::drawSettings(Ui& ui, Rect box) {
-    float y = box.y + 100.0f;
+    float y = box.y + 96.0f;
     const auto row = [&](std::string_view name, const std::vector<std::string_view>& texts,
                          int chosen) {
-        ui.label(name, box.x + 52.0f, y + 32.0f, 30.0f);
-        const int next = ui.choices(name, texts, chosen,
-                                    {box.x + 330.0f, y, box.w - 382.0f, 64.0f});
-        y += 84.0f;
+        ui.label(name, box.x + 48.0f, y + 28.0f, 28.0f);
+        const int next = ui.choices(name, texts, chosen, {box.x + 340.0f, y, box.w - 388.0f, 56.0f});
+        y += 68.0f;
         return next;
     };
     save_.quality = row("Graphics", {"Low", "Medium", "High"}, save_.quality);
@@ -631,9 +656,47 @@ void Game::drawSettings(Ui& ui, Rect box) {
         save_.fps = rates[static_cast<std::size_t>(next)];
     }
     save_.sound = row("Sound", {"Off", "Quiet", "Normal"}, save_.sound);
+    save_.bots = row("Bot players", {"Easy", "Normal", "Hard"}, save_.bots);
     save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
     save_.effects = row("Falling petals", {"Off", "On"}, save_.effects ? 1 : 0) == 1;
     save_.showFps = row("Show FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
+    ui.label("Controls", box.x + 48.0f, y + 28.0f, 28.0f);
+    if (ui.button("edit controls", "EDIT PLACE, SIZE, OPACITY", {box.x + 340.0f, y, box.w - 388.0f, 56.0f}, colors::kGold, 27.0f)) {
+        openPopup(Popup::kControls);
+    }
+}
+
+void Game::drawResult(Ui& ui, Rect box) {
+    const float middle = box.centerX();
+    std::string line;
+    if (match_.won()) {
+        line = save_.teamSize == 1 ? "You are the last one on the island." : "Your team is the last one on the island.";
+    } else if (match_.endedBy().empty()) {
+        line = "That was too much damage.";
+    } else {
+        line = "Knocked out by " + match_.endedBy();
+    }
+    ui.label(line, middle, box.y + 112.0f, 28.0f, colors::kSoft, Align::kCenter);
+    ui.title(format("#%d", match_.rank()), middle - 40.0f, box.y + 196.0f, 104.0f,
+             match_.won() ? colors::kGold : colors::kWhite);
+    ui.label(format("/ %d", match_.teamsAtStart()), middle + 62.0f, box.y + 216.0f, 40.0f, colors::kSoft, Align::kLeft, Face::kTitle);
+    const int seconds = static_cast<int>(match_.secondsPlayed());
+    const std::pair<const char*, std::string> facts[] = {
+        {"Knockouts", std::to_string(match_.kills())},
+        {"Damage", std::to_string(static_cast<int>(match_.battle().damageDone()))},
+        {"On the head", std::to_string(match_.battle().headshots())},
+        {"Time", format("%d:%02d", seconds / 60, seconds % 60)}};
+    float x = box.x + 40.0f;
+    const float width = (box.w - 80.0f - 3.0f * 14.0f) / 4.0f;
+    for (const auto& [name, value] : facts) {
+        const Rect tile{x, box.y + 278.0f, width, 104.0f};
+        ui.glass(tile, 0.0f, colors::kSoft.withAlpha(0.35f));
+        ui.label(value, tile.centerX(), tile.y + 42.0f, 42.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+        ui.label(name, tile.centerX(), tile.y + 80.0f, 21.0f, colors::kSoft, Align::kCenter);
+        x += width + 14.0f;
+    }
+    ui.draw().icon(Icon::kCoin, middle - 70.0f, box.y + 432.0f, 52.0f, colors::kGold);
+    ui.title(format("+%d", std::max(0, reward_)), middle - 30.0f, box.y + 432.0f, 50.0f, colors::kGoldLight, Align::kLeft);
 }
 
 void Game::drawLucky(Ui& ui, Rect box) {

@@ -17,6 +17,9 @@ public:
         bool rifleOnBack = false;
         int pack = 0;             // level of the backpack, 0: none
         std::size_t packDesign = 0;
+        float lean = 0.0f;        // -1 left, 1 right
+        bool picked = false;      // true in the frame something is picked up
+        int healing = 0;          // 1 with a medkit, 2 with a drink
         bool strafe = false;      // the body looks where the camera looks
         bool punch = false;       // true in the frame of a punch
         bool shot = false;        // true in the frame of a shot
@@ -41,6 +44,14 @@ private:
     float walked_ = 0.0f;
     float legs_ = 0.0f;  // in radians
     float half_ = 0.0f;  // part of the current step
+    float heading_ = 0.0f;
+    float lastSpeed_ = 0.0f;
+    float curve_ = 0.0f;
+    float push_ = 0.0f;
+    float lean_ = 0.0f;
+    float pick_ = 0.0f;
+    float heal_ = 0.0f;
+    int healKind_ = 0;
     bool backwards_ = false;
     int steps_ = 0;
     bool leftPunch_ = false;

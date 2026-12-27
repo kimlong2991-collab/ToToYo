@@ -202,23 +202,23 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
         tryStance(world, Stance::kStand);
     }
     sprinting_ = sprinting_ && stance_ == Stance::kStand;
-    float top = sprinting_ ? 7.4f : 1.6f + 3.4f * push;
+    float top = sprinting_ ? 8.4f : 1.6f + 4.0f * push;
     if (travel_ == Travel::kSwimming) {
-        top = 2.6f;
+        top = 3.0f;
     } else if (stance_ == Stance::kCrouch) {
-        top = 2.4f;
+        top = 2.9f;
     } else if (stance_ == Stance::kProne) {
-        top = 1.1f;
+        top = 1.35f;
     }
     const Vec3 wanted = push > 0.05f ? wish * (top * input.slow) : Vec3{};
     const Vec3 flat = towards({velocity_.x, 0.0f, velocity_.z}, wanted,
-                              (travel_ == Travel::kAir ? 9.0f : 38.0f) * step);
+                              (travel_ == Travel::kAir ? 10.0f : 46.0f) * step);
     velocity_ = {flat.x, velocity_.y, flat.z};
     if (input.face) {
         heading_ = turnTowards(heading_, input.lookYaw, 16.0f * step);
     } else if (push > 0.05f) {
         heading_ = turnTowards(heading_, std::atan2(wish.x, -wish.z),
-                               (stance_ == Stance::kProne ? 3.5f : 11.0f) * step);
+                               (stance_ == Stance::kProne ? 4.0f : 14.0f) * step);
     }
 
     const Vec3 before = position_;

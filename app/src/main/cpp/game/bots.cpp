@@ -1,0 +1,939 @@
+#include "game/bots.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace totoyo {
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kSight = 105.0f;
+constexpr float kForget = 7.0f;
+
+constexpr const char* kNames[] = {
+    "Kiro",   "Sovann", "Mizu",   "Dara",  "Raiden", "Bopha", "Taro",   "Vanna", "Shin",  "Rith",
+    "Akira",  "Sokha",  "Hana",   "Piseth", "Yuna",  "Ratha", "Kaze",   "Maly",  "Ren",   "Virak",
+    "Sora",   "Chenda", "Jin",    "Kosal", "Miko",   "Thida", "Haru",   "Leak",  "Nami",  "Samnang",
+    "Ryu",    "Kanha",  "Zen",    "Makara", "Aiko",  "Bora",  "Toshi",  "Nary",  "Kenji", "Phirun"};
+
+float flat(Vec3 a, Vec3 b) {
+    return std::hypot(a.x - b.x, a.z - b.z);
+}
+
+Vec3 lookOf(float yaw, float pitch) {
+    return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
+}
+
+float yawTo(Vec3 from, Vec3 to) {
+    return std::atan2(to.x - from.x, -(to.z - from.z));
+}
+
+float turned(float from, float to, float most) {
+    return std::remainder(from + std::clamp(std::remainder(to - from, 2.0f * kPi), -most, most), 2.0f * kPi);
+}
+
+// How steep to throw a grenade so that it comes down at a distance. Uses the numbers of Battle.
+float throwPitch(float distance, float height) {
+    float best = 0.3f;
+    float nearest = 1e9f;
+    for (float pitch = -0.4f; pitch < 0.9f; pitch += 0.04f) {
+        const float up = 15.5f * std::sin(pitch) + 4.2f;
+        const float along = 15.5f * std::cos(pitch);
+        const float inside = up * up - 2.0f * 14.0f * height;
+        if (inside < 0.0f) {
+            continue;
+        }
+        const float gap = std::fabs(along * (up + std::sqrt(inside)) / 14.0f - distance);
+        if (gap < nearest) {
+            nearest = gap;
+            best = pitch;
+        }
+    }
+    return best;
+}
+
+}  // namespace
+
+float Bots::random() {
+    state_ ^= state_ << 13;
+    state_ ^= state_ >> 17;
+    state_ ^= state_ << 5;
+    return static_cast<float>(state_ >> 8) / 16777216.0f;
+}
+
+int Bots::alive() const {
+    return static_cast<int>(std::count_if(bots_.begin(), bots_.end(), [](const Bot& b) { return b.alive; }));
+}
+
+int Bots::joined() const {
+    return static_cast<int>(std::count_if(bots_.begin(), bots_.end(), [](const Bot& b) { return b.there; }));
+}
+
+int Bots::teamsAlive(bool heroAlive) const {
+    std::vector<int> teams;
+    if (heroAlive) {
+        teams.push_back(0);
+    }
+    for (const Bot& bot : bots_) {
+        if (bot.alive && std::find(teams.begin(), teams.end(), bot.team) == teams.end()) {
+            teams.push_back(bot.team);
+        }
+    }
+    return static_cast<int>(teams.size());
+}
+
+void Bots::gather(uint32_t seed, int teamSize, BotLevel level) {
+    state_ = seed * 2654435761u | 1u;
+    level_ = level;
+    bots_.clear();
+    bots_.resize(kCount);
+    std::vector<const char*> names(std::begin(kNames), std::end(kNames));
+    for (std::size_t i = names.size() - 1; i > 0; --i) {
+        std::swap(names[i], names[static_cast<std::size_t>(random() * static_cast<float>(i + 1))]);
+    }
+    constexpr float kBase[] = {0.18f, 0.50f, 0.80f};
+    for (int i = 0; i < kCount; ++i) {
+        Bot& bot = bots_[static_cast<std::size_t>(i)];
+        bot.name = names[static_cast<std::size_t>(i)];
+        // The player is the first of team 0.
+        bot.team = (i + 1) / std::max(1, teamSize);
+        bot.look = static_cast<std::size_t>(random() * 997.0f);
+        bot.packDesign = static_cast<std::size_t>(random() * static_cast<float>(kPacks.size()));
+        bot.dropStyle = static_cast<std::size_t>(random() * static_cast<float>(kDrops.size()));
+        bot.skill = std::clamp(kBase[static_cast<int>(level)] + (random() - 0.5f) * 0.40f, 0.05f, 1.0f);
+        bot.clock = random() * 50.0f;
+    }
+}
+
+void Bots::goWaiting(const Scene& scene, float secondsToJoin) {
+    for (std::size_t i = 0; i < bots_.size(); ++i) {
+        Bot& bot = bots_[i];
+        const float angle = random() * 2.0f * kPi;
+        const float r = 3.0f + 9.0f * random();
+        bot.body.placeOnGround(*scene.world, std::cos(angle) * r, 4.0f + std::sin(angle) * r * 0.7f);
+        bot.yaw = random() * 6.0f;
+        // Some are already there.
+        bot.joinIn = i < 9 ? 0.0f : secondsToJoin * (static_cast<float>(i - 8) / static_cast<float>(kCount - 9)) *
+                                        (0.75f + 0.25f * random());
+        bot.shooter = random() < 0.30f;
+        if (bot.shooter || random() < 0.4f) {
+            bot.bag.take(random() < 0.7f ? Loot::kRifle : Loot::kPistol, 30);
+        }
+    }
+}
+
+void Bots::boardPlane(const Scene& scene, const Flight& flight) {
+    const auto& spots = scene.world->buildings();
+    int team = -1;
+    Vec3 teamSpot;
+    std::vector<Vec3> chosen;
+    for (Bot& bot : bots_) {
+        Bot fresh;
+        fresh.name = bot.name;
+        fresh.team = bot.team;
+        fresh.look = bot.look;
+        fresh.packDesign = bot.packDesign;
+        fresh.dropStyle = bot.dropStyle;
+        fresh.skill = bot.skill;
+        fresh.clock = bot.clock;
+        bot = std::move(fresh);
+        bot.there = true;
+        bot.body.board(flight);
+        bot.yaw = bot.body.heading();
+        if (bot.team != team) {
+            team = bot.team;
+            // A house that can be reached from the way of the plane.
+            // Crowded ones are less attractive.
+            for (int tries = 0; tries < 60; ++tries) {
+                const Building& house = spots[static_cast<std::size_t>(random() * static_cast<float>(spots.size()))];
+                const Vec3 middle = mix(house.low, house.high, 0.5f);
+                const auto others = std::count_if(chosen.begin(), chosen.end(), [&](Vec3 other) {
+                    return flat(other, middle) < 55.0f;
+                });
+                if (others > 1 && tries < 45) {
+                    continue;
+                }
+                const Vec3 way = middle - flight.start;
+                const float along = way.x * flight.direction.x + way.z * flight.direction.z;
+                const float aside = flat(middle, flight.start + flight.direction * along);
+                teamSpot = middle;
+                if (aside < 230.0f) {
+                    break;
+                }
+            }
+            chosen.push_back(teamSpot);
+        }
+        // In front of the house, not on its roof.
+        bot.dropSpot = teamSpot;
+        for (int tries = 0; tries < 30; ++tries) {
+            const float angle = random() * 2.0f * kPi;
+            const float r = 8.0f + 12.0f * random();
+            const Vec3 spot = teamSpot + Vec3{std::cos(angle) * r, 0.0f, std::sin(angle) * r};
+            if (scene.navigation->isOpen(spot.x, spot.z)) {
+                bot.dropSpot = spot;
+                break;
+            }
+        }
+        const Vec3 way = bot.dropSpot - flight.start;
+        const float along = way.x * flight.direction.x + way.z * flight.direction.z;
+        bot.jumpAt = std::clamp(along - 25.0f - 60.0f * random(), flight.length * 0.5f - 300.0f,
+                                flight.length * 0.5f + 280.0f);
+    }
+}
+
+Bots::Enemy Bots::enemy(const Scene& scene, int number) const {
+    if (number == 0) {
+        const Player& hero = *scene.hero;
+        const bool there = scene.heroAlive && hero.travel() != Travel::kPlane;
+        return {hero.position(), hero.position() + Vec3{0.0f, hero.height() - 0.18f, 0.0f}, hero.speed(), there};
+    }
+    const Bot& bot = bots_[static_cast<std::size_t>(number - 1)];
+    return {bot.body.position(), bot.eye(), bot.body.speed(),
+            bot.alive && bot.there && bot.body.travel() != Travel::kPlane};
+}
+
+void Bots::setGoal(Bot& bot, Vec3 goal, Bot::Why why) {
+    bot.goal = goal;
+    bot.why = why;
+    bot.way.clear();
+    bot.wayAt = 0;
+    bot.needsWay = true;
+    bot.stuck = 0;
+}
+
+void Bots::hear(Vec3 place, int by) {
+    for (std::size_t i = 0; i < bots_.size(); ++i) {
+        Bot& bot = bots_[i];
+        const int me = static_cast<int>(i) + 1;
+        const int team = by == 0 ? 0 : bots_[static_cast<std::size_t>(by - 1)].team;
+        if (!bot.alive || me == by || team == bot.team || bot.target >= 0 || !bot.armed()) {
+            continue;
+        }
+        const float distance = flat(bot.body.position(), place);
+        // Close shots are always noticed. It turns to them and may go there.
+        if (distance < 28.0f || (distance < 90.0f && random() < 0.05f)) {
+            bot.target = by;
+            bot.visible = false;
+            bot.seenFor = 0.0f;
+            bot.lostFor = distance < 28.0f ? 0.0f : 2.0f;
+            bot.lastSeen = place;
+        }
+    }
+}
+
+bool Bots::hurt(int number, float damage, int by, const Scene& scene) {
+    Bot& bot = bots_[static_cast<std::size_t>(number - 1)];
+    if (!bot.alive) {
+        return false;
+    }
+    bot.bag.hurt(damage);
+    bot.bag.stopHealing();
+    if (bot.bag.health() > 0.0f) {
+        // Now it knows where the enemy is.
+        if (by >= 0 && by != number && (bot.target < 0 || !bot.visible)) {
+            const Enemy other = enemy(scene, by);
+            if (other.there) {
+                bot.target = by;
+                bot.lastSeen = other.feet;
+                bot.lostFor = 0.0f;
+                bot.thinkIn = std::min(bot.thinkIn, 0.25f - 0.2f * bot.skill);
+            }
+        }
+        return false;
+    }
+    bot.alive = false;
+    bot.sinceDown = 0.0f;
+    // Everything it carried lies around it.
+    int thing = 0;
+    const auto leave = [&](Loot loot, int amount) {
+        const float angle = static_cast<float>(thing++) * 1.05f + 0.4f;
+        Vec3 place = bot.body.position() + Vec3{std::cos(angle) * 0.9f, 0.0f, std::sin(angle) * 0.9f};
+        place.y = scene.world->floorAt(place.x, place.z, 0.05f, bot.body.position().y + 0.6f);
+        scene.battle->spill(loot, amount, place);
+    };
+    for (const Loot loot : {Loot::kRifle, Loot::kPistol}) {
+        if (bot.bag.count(loot) > 0) {
+            leave(loot, bot.bag.loaded(loot == Loot::kRifle ? Weapon::kRifle : Weapon::kPistol));
+        }
+    }
+    for (const Loot loot : {Loot::kRifleAmmo, Loot::kPistolAmmo, Loot::kGrenade, Loot::kMedkit, Loot::kDrink}) {
+        if (bot.bag.count(loot) > 0) {
+            leave(loot, bot.bag.count(loot));
+        }
+    }
+    if (bot.bag.packLevel() > 0) {
+        leave(Loot::kBackpack, bot.bag.packLevel());
+    }
+    return true;
+}
+
+void Bots::lookForEnemies(const Scene& scene, std::size_t id) {
+    Bot& bot = bots_[id];
+    const Vec3 eye = bot.eye();
+    const Vec3 look = lookOf(bot.yaw, 0.0f);
+    const auto sees = [&](const Enemy& other) {
+        // The chest or the head is enough.
+        for (const float height : {0.72f, 1.0f}) {
+            const Vec3 way = mix(other.feet, other.eye, height) - eye;
+            const float distance = length(way);
+            if (distance < 0.5f || !scene.world->cast(eye, way * (1.0f / distance), distance - 0.2f).hit) {
+                return true;
+            }
+        }
+        return false;
+    };
+    struct Seen {
+        int number;
+        float distance;
+    };
+    std::vector<Seen> near;
+    for (int number = 0; number <= static_cast<int>(bots_.size()); ++number) {
+        const int team = number == 0 ? 0 : bots_[static_cast<std::size_t>(number - 1)].team;
+        if (number == static_cast<int>(id) + 1 || team == bot.team) {
+            continue;
+        }
+        const Enemy other = enemy(scene, number);
+        const float distance = length(other.feet - bot.body.position());
+        if (!other.there || distance > kSight) {
+            continue;
+        }
+        const Vec3 way = normalize(other.feet - bot.body.position());
+        const bool ahead = way.x * look.x + way.z * look.z > 0.25f;
+        // Somebody who sneaks up from behind is noticed late.
+        const bool noticed = distance < (other.speed > 3.5f ? 11.0f : 3.5f);
+        if (ahead || noticed || number == bot.target) {
+            near.push_back({number, distance * (number == bot.target ? 0.75f : 1.0f)});
+        }
+    }
+    std::sort(near.begin(), near.end(), [](const Seen& a, const Seen& b) { return a.distance < b.distance; });
+    bot.visible = false;
+    for (std::size_t i = 0; i < std::min<std::size_t>(near.size(), 3); ++i) {
+        const Enemy other = enemy(scene, near[i].number);
+        if (!sees(other)) {
+            continue;
+        }
+        if (bot.target != near[i].number) {
+            bot.target = near[i].number;
+            bot.seenFor = 0.0f;
+        }
+        bot.visible = true;
+        bot.lostFor = 0.0f;
+        bot.lastSeen = other.feet;
+        break;
+    }
+}
+
+bool Bots::chooseLoot(const Scene& scene, Bot& bot, float reach) {
+    const Inventory& bag = bot.bag;
+    const std::vector<LootItem>& loot = scene.battle->loot();
+    const Vec3 at = bot.body.position();
+    int best = -1;
+    float bestScore = 0.0f;
+    for (std::size_t i = 0; i < loot.size(); ++i) {
+        const LootItem& item = loot[i];
+        const float distance = flat(item.place, at);
+        if (item.taken || distance > reach || bag.room(item.loot, item.amount) == 0 ||
+            std::fabs(item.place.y - scene.world->groundAt(item.place.x, item.place.z)) > 1.0f) {
+            continue;
+        }
+        if (scene.zone != nullptr && scene.zone->now().outside(item.place) > -2.0f) {
+            continue;
+        }
+        float worth = 0.0f;
+        switch (item.loot) {
+            case Loot::kRifle: worth = 100.0f; break;
+            case Loot::kPistol: worth = bag.owns(Weapon::kRifle) ? 0.0f : 80.0f; break;
+            case Loot::kRifleAmmo: worth = bag.spare(Weapon::kRifle) < 90 ? (bag.owns(Weapon::kRifle) ? 50.0f : 14.0f) : 0.0f; break;
+            case Loot::kPistolAmmo:
+                worth = bag.owns(Weapon::kPistol) && !bag.owns(Weapon::kRifle) && bag.spare(Weapon::kPistol) < 48 ? 45.0f : 0.0f;
+                break;
+            case Loot::kGrenade: worth = bag.grenades() < 2 ? 20.0f : 0.0f; break;
+            case Loot::kMedkit: worth = bag.medkits() < 3 ? 38.0f : 0.0f; break;
+            case Loot::kDrink: worth = bag.drinks() < 3 ? 20.0f : 0.0f; break;
+            case Loot::kBackpack: worth = 26.0f + 9.0f * static_cast<float>(item.amount); break;
+        }
+        const float score = worth / (6.0f + distance);
+        if (score > bestScore &&
+            std::find(bot.givenUp.begin(), bot.givenUp.end(), static_cast<int>(i)) == bot.givenUp.end()) {
+            bestScore = score;
+            best = static_cast<int>(i);
+        }
+    }
+    if (best < 0) {
+        return false;
+    }
+    bot.lootGoal = best;
+    setGoal(bot, loot[static_cast<std::size_t>(best)].place, Bot::Why::kLoot);
+    return true;
+}
+
+void Bots::hide(const Scene& scene, Bot& bot) {
+    const Enemy other = enemy(scene, bot.target);
+    const Vec3 at = bot.body.position();
+    Vec3 best = at;
+    float bestScore = -1e9f;
+    for (int i = 0; i < 12; ++i) {
+        const float angle = random() * 2.0f * kPi;
+        const float r = 5.0f + 11.0f * random();
+        const Vec3 spot{at.x + std::cos(angle) * r, 0.0f, at.z + std::sin(angle) * r};
+        if (!scene.navigation->isOpen(spot.x, spot.z)) {
+            continue;
+        }
+        const Vec3 body{spot.x, scene.navigation->floorAt(spot.x, spot.z) + 1.0f, spot.z};
+        const Vec3 way = body - other.eye;
+        const float distance = std::max(0.5f, length(way));
+        const bool covered = scene.world->cast(other.eye, way * (1.0f / distance), distance - 0.2f).hit;
+        const float score = (covered ? 20.0f : 0.0f) + (distance - length(at - other.eye)) * 0.6f - r * 0.4f;
+        if (score > bestScore) {
+            bestScore = score;
+            best = body;
+        }
+    }
+    setGoal(bot, best, Bot::Why::kHide);
+}
+
+void Bots::thinkWaiting(Bot& bot) {
+    if (bot.why != Bot::Why::kNothing || bot.pauseFor > 0.0f) {
+        return;
+    }
+    if (bot.shooter && random() < 0.7f) {
+        // To the tables of the shooting range.
+        setGoal(bot, {-10.0f + 20.0f * random(), 0.0f, -13.0f - 1.2f * random()}, Bot::Why::kWander);
+        return;
+    }
+    const float angle = random() * 2.0f * kPi;
+    const float r = 45.0f * std::sqrt(random());
+    setGoal(bot, {std::cos(angle) * r, 0.0f, std::sin(angle) * r}, Bot::Why::kWander);
+    bot.wantsJump = random() < 0.5f;
+}
+
+void Bots::think(const Scene& scene, std::size_t id) {
+    Bot& bot = bots_[id];
+    if (scene.zone == nullptr) {
+        thinkWaiting(bot);
+        return;
+    }
+    lookForEnemies(scene, id);
+    const Vec3 at = bot.body.position();
+    const Inventory& bag = bot.bag;
+    const bool rounds = (bag.owns(Weapon::kRifle) && bag.loaded(Weapon::kRifle) + bag.spare(Weapon::kRifle) > 0) ||
+                        (bag.owns(Weapon::kPistol) && bag.loaded(Weapon::kPistol) + bag.spare(Weapon::kPistol) > 0);
+    const bool canHeal = bag.medkits() + bag.drinks() > 0;
+
+    // The zone comes first, unless somebody is shooting from close by.
+    const Circle& next = scene.zone->next();
+    const float outsideNow = scene.zone->now().outside(at);
+    const float outsideNext = next.outside(at);
+    const float time = scene.zone->shrinking() ? 0.0f : scene.zone->secondsLeft();
+    const bool late = outsideNow > -4.0f || (outsideNext > 0.0f && time < outsideNext / 5.0f + 14.0f);
+    if (late && !(bot.visible && flat(at, bot.lastSeen) < 22.0f && outsideNow < 0.0f)) {
+        if (bot.why != Bot::Why::kZone) {
+            const float distance = std::max(1.0f, std::hypot(at.x - next.x, at.z - next.z));
+            const float inside = next.radius * (0.25f + 0.5f * random()) / distance;
+            setGoal(bot, {next.x + (at.x - next.x) * inside + (random() - 0.5f) * next.radius * 0.5f, 0.0f,
+                          next.z + (at.z - next.z) * inside + (random() - 0.5f) * next.radius * 0.5f},
+                    Bot::Why::kZone);
+        }
+        return;
+    }
+    if (bot.why == Bot::Why::kZone && outsideNext < -next.radius * 0.2f) {
+        bot.why = Bot::Why::kNothing;
+    }
+
+    if (bot.target >= 0) {
+        const Enemy other = enemy(scene, bot.target);
+        if (!other.there || bot.lostFor > kForget) {
+            bot.target = -1;
+        } else {
+            const float distance = flat(at, bot.lastSeen);
+            if (!rounds) {
+                // Without a weapon: first to one, or with the fists if the enemy is very close.
+                if (bot.why != Bot::Why::kLoot && !chooseLoot(scene, bot, 90.0f) && distance > 3.0f &&
+                    bot.why != Bot::Why::kHide) {
+                    hide(scene, bot);
+                } else if (distance < 2.4f && bot.why != Bot::Why::kLoot) {
+                    setGoal(bot, bot.lastSeen, Bot::Why::kChase);
+                }
+                return;
+            }
+            if (bag.health() < 45.0f + 40.0f * bot.skill && canHeal && bot.visible) {
+                if (bot.why != Bot::Why::kHide) {
+                    hide(scene, bot);
+                }
+                return;
+            }
+            if (bot.visible) {
+                // Fighting happens in act. Only a long way to the enemy is walked.
+                const float good = bag.current() == Weapon::kRifle ? 55.0f : 24.0f;
+                if (distance > good && bot.why != Bot::Why::kChase) {
+                    setGoal(bot, bot.lastSeen, Bot::Why::kChase);
+                } else if (distance <= good && bot.why != Bot::Why::kHide) {
+                    bot.why = Bot::Why::kNothing;
+                }
+                return;
+            }
+            if (bot.lostFor > 1.6f && bot.why == Bot::Why::kNothing && bag.health() > 90.0f) {
+                setGoal(bot, bot.lastSeen, Bot::Why::kChase);
+            }
+            if (bot.lostFor < 3.0f || bot.why == Bot::Why::kChase) {
+                return;
+            }
+        }
+    }
+    if (bot.why == Bot::Why::kChase && bot.target < 0) {
+        bot.why = Bot::Why::kNothing;
+    }
+
+    // A quiet moment.
+    if (bag.health() < 150.0f && canHeal && !bag.healing() && bot.why != Bot::Why::kHide) {
+        bot.why = Bot::Why::kNothing;
+        bot.bag.startHealing();
+        return;
+    }
+    if (bag.healing()) {
+        return;
+    }
+    // Teams stay together: the first one that is alive leads.
+    int leader = -1;
+    if (bot.team == 0 && scene.heroAlive) {
+        leader = 0;
+    } else {
+        for (std::size_t i = 0; i < id; ++i) {
+            if (bots_[i].alive && bots_[i].team == bot.team) {
+                leader = static_cast<int>(i) + 1;
+                break;
+            }
+        }
+    }
+    if (leader >= 0) {
+        const Enemy lead = enemy(scene, leader);
+        const float distance = flat(lead.feet, at);
+        if (lead.there && distance > (bot.why == Bot::Why::kFollow ? 9.0f : 26.0f)) {
+            if (bot.why != Bot::Why::kFollow || flat(bot.goal, lead.feet) > 12.0f) {
+                setGoal(bot, lead.feet + Vec3{(random() - 0.5f) * 8.0f, 0.0f, (random() - 0.5f) * 8.0f}, Bot::Why::kFollow);
+            }
+            return;
+        }
+        if (bot.why == Bot::Why::kFollow) {
+            bot.why = Bot::Why::kNothing;
+        }
+    }
+    if (bot.why == Bot::Why::kLoot) {
+        // Somebody may have been faster.
+        const LootItem& item = scene.battle->loot()[static_cast<std::size_t>(bot.lootGoal)];
+        if (item.taken || bag.room(item.loot, item.amount) == 0) {
+            bot.why = Bot::Why::kNothing;
+        }
+    }
+    if (bot.why == Bot::Why::kNothing || (bot.why == Bot::Why::kWander && random() < 0.10f)) {
+        if (chooseLoot(scene, bot, rounds ? 34.0f : 120.0f)) {
+            return;
+        }
+    }
+    if (bot.why == Bot::Why::kNothing) {
+        // On to another place inside the next circle.
+        const float angle = random() * 2.0f * kPi;
+        const float r = 25.0f + 45.0f * random();
+        Vec3 spot{at.x + std::cos(angle) * r, 0.0f, at.z + std::sin(angle) * r};
+        if (const float out = next.outside(spot); out > -2.0f) {
+            const float inside = 0.7f * random();
+            spot = {next.x + (spot.x - next.x) * inside, 0.0f, next.z + (spot.z - next.z) * inside};
+        }
+        setGoal(bot, spot, Bot::Why::kWander);
+    }
+}
+
+bool Bots::follow(const Scene& scene, Bot& bot, float step, Vec3* direction) {
+    if (bot.why == Bot::Why::kNothing) {
+        return false;
+    }
+    const Vec3 at = bot.body.position();
+    const float low = scene.navigation->floorAt(at.x, at.z);
+    // On a roof or in the water there is no way to search. Straight on, with jumps over edges.
+    const bool above = at.y > low + 0.9f;
+    const bool wet = bot.body.travel() == Travel::kSwimming;
+    if (above || wet) {
+        Vec3 to = bot.goal;
+        if (flat(to, at) < 3.0f && above) {
+            to = at + lookOf(bot.clock * 0.35f, 0.0f) * 10.0f;
+        }
+        *direction = normalize({to.x - at.x, 0.0f, to.z - at.z}, {1.0f, 0.0f, 0.0f});
+        bot.wantsJump = bot.wantsJump || (above && std::fmod(bot.clock, 0.7f) < step);
+        bot.needsWay = true;
+        return true;
+    }
+    if (bot.needsWay) {
+        if (searches_ <= 0) {
+            *direction = {};
+            return true;  // its turn comes soon
+        }
+        --searches_;
+        bot.needsWay = false;
+        bot.wayAt = 0;
+        if (!scene.navigation->find(at, bot.goal, &bot.way)) {
+            if (bot.why == Bot::Why::kLoot) {
+                bot.givenUp.push_back(bot.lootGoal);
+            }
+            bot.why = Bot::Why::kNothing;
+            return false;
+        }
+    }
+    while (bot.wayAt < bot.way.size() && flat(bot.way[bot.wayAt], at) < 0.42f) {
+        ++bot.wayAt;
+    }
+    if (bot.wayAt >= bot.way.size()) {
+        // The end of the way. Long ways are searched piece by piece.
+        const float left = flat(bot.goal, at);
+        if (left > 4.0f && bot.why != Bot::Why::kHide) {
+            if (++bot.stuck > 12) {
+                bot.why = Bot::Why::kNothing;
+                return false;
+            }
+            bot.needsWay = true;
+            *direction = {};
+            return true;
+        }
+        if (bot.why == Bot::Why::kLoot && left > 0.9f) {
+            // The thing itself may lie closer to a wall than a body fits.
+            *direction = normalize({bot.goal.x - at.x, 0.0f, bot.goal.z - at.z});
+            return left > 1.3f;
+        }
+        return false;
+    }
+    const Vec3 to = bot.way[bot.wayAt];
+    *direction = normalize({to.x - at.x, 0.0f, to.z - at.z}, {1.0f, 0.0f, 0.0f});
+    bot.checkIn -= step;
+    if (bot.checkIn <= 0.0f) {
+        bot.checkIn = 0.7f;
+        if (flat(bot.checkedAt, at) < 0.45f && bot.pauseFor <= 0.0f) {
+            bot.wantsJump = true;
+            bot.needsWay = true;
+            if (++bot.stuck > 5) {
+                if (bot.why == Bot::Why::kLoot) {
+                    bot.givenUp.push_back(bot.lootGoal);
+                }
+                bot.why = Bot::Why::kNothing;
+            }
+        }
+        bot.checkedAt = at;
+    }
+    return true;
+}
+
+void Bots::steerDrop(const Scene& scene, Bot& bot, PlayerInput* input) {
+    // Team mates of the player jump right after the player and stay close.
+    Vec3 spot = bot.dropSpot;
+    if (bot.team == 0 && scene.heroAlive) {
+        if (bot.body.travel() == Travel::kPlane) {
+            input->jump = scene.hero->travel() != Travel::kPlane && random() < 0.12f;
+            return;
+        }
+        spot = scene.hero->position() + Vec3{std::cos(bot.clock) * 6.0f, 0.0f, 5.0f};
+    }
+    if (bot.body.travel() == Travel::kPlane) {
+        input->jump = bot.body.flight().done > bot.jumpAt;
+        return;
+    }
+    const Vec3 at = bot.body.position();
+    const float left = flat(spot, at);
+    const float want = yawTo(at, spot);
+    bot.yaw = turned(bot.yaw, want, 0.06f);
+    input->lookYaw = bot.yaw;
+    input->lookPitch = left > 60.0f ? -0.1f : -0.9f;
+    input->moveY = std::clamp(left / 6.0f, 0.0f, 1.0f);
+}
+
+void Bots::aimAndFire(const Scene& scene, std::size_t id, Vec3 at, float enemySpeed, float step,
+                      std::vector<SoundCue>& cues) {
+    Bot& bot = bots_[id];
+    const Vec3 chest = bot.chest();
+    const float distance = std::max(0.5f, length(at - chest));
+    // The error gets smaller the longer it looks, and grows with speed on both sides.
+    const float error = (0.024f + 0.062f * (1.0f - bot.skill)) * (1.0f + 1.8f * std::exp(-bot.seenFor * 1.3f)) *
+                        (1.0f + enemySpeed * 0.07f) * (bot.body.speed() > 2.0f ? 1.3f : 1.0f);
+    const float own = static_cast<float>(id) * 2.1f;
+    const float yaw = yawTo(chest, at) + error * std::sin(bot.clock * 2.3f + own);
+    const float pitch = std::asin(std::clamp((at.y - chest.y) / distance, -1.0f, 1.0f)) +
+                        error * 0.6f * std::sin(bot.clock * 3.1f + own * 1.7f);
+    const float quick = (3.5f + 5.0f * bot.skill) * step;
+    bot.yaw = turned(bot.yaw, yaw, quick);
+    bot.pitch += std::clamp(pitch - bot.pitch, -quick, quick);
+
+    Inventory& bag = bot.bag;
+    // The best weapon that still has rounds.
+    const auto useful = [&bag](Weapon w) { return bag.owns(w) && bag.loaded(w) + bag.spare(w) > 0; };
+    const Weapon wanted = useful(Weapon::kRifle)    ? Weapon::kRifle
+                          : useful(Weapon::kPistol) ? Weapon::kPistol
+                                                    : Weapon::kFists;
+    if (bag.current() != wanted) {
+        bag.select(wanted);
+    }
+    const bool fists = wanted == Weapon::kFists;
+    const float off = std::fabs(std::remainder(yaw - bot.yaw, 2.0f * kPi));
+    bot.burst -= step;
+    if (bot.burst < -(0.75f - 0.45f * bot.skill) - 0.35f * random()) {
+        // Short bursts for far enemies.
+        bot.burst = distance > 45.0f ? 0.22f : distance > 20.0f ? 0.45f : 0.9f;
+    }
+    const float reaction = 0.95f - 0.60f * bot.skill;
+    if (bot.seenFor < reaction || off > 0.10f || (fists && distance > 1.9f) || (!fists && bot.burst < 0.0f)) {
+        return;
+    }
+    // Only a few shoot at the player at the same time.
+    constexpr int kMostAtHero[] = {1, 2, 4};
+    if (bot.target == 0 && scene.zone != nullptr && bot.sinceShot > 1.2f) {
+        if (firingAtHero_ >= kMostAtHero[static_cast<int>(level_)]) {
+            return;
+        }
+    }
+    if (!bag.fire()) {
+        return;
+    }
+    if (bot.target == 0 && bot.sinceShot > 1.2f) {
+        ++firingAtHero_;
+    }
+    bot.sinceShot = 0.0f;
+    const Vec3 look = lookOf(bot.yaw + (random() - 0.5f) * error * 0.8f, bot.pitch + (random() - 0.5f) * error * 0.8f);
+    scene.battle->shoot(*scene.world, static_cast<int>(id) + 1, wanted, chest, look, chest + look * 0.75f, cues);
+    bot.shot = !fists;
+    bot.punched = fists;
+    if (!fists && scene.zone != nullptr) {
+        hear(chest, static_cast<int>(id) + 1);
+    }
+}
+
+void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<SoundCue>& cues) {
+    Bot& bot = bots_[id];
+    bot.clock += step;
+    bot.sinceShot += step;
+    bot.pauseFor = std::max(0.0f, bot.pauseFor - step);
+    bot.grenadeIn -= step;
+    bot.shot = bot.punched = bot.picked = bot.thrown = false;
+    bot.bag.update(step);
+
+    PlayerInput input;
+    input.lookYaw = bot.yaw;
+    input.lookPitch = bot.pitch;
+    const Travel travel = bot.body.travel();
+    if (travel == Travel::kPlane || travel == Travel::kFalling || travel == Travel::kGliding) {
+        steerDrop(scene, bot, &input);
+        bot.body.update(*scene.world, input, step);
+        return;
+    }
+
+    bot.thinkIn -= step;
+    if (bot.thinkIn <= 0.0f) {
+        bot.thinkIn = 0.16f + 0.14f * random();
+        think(scene, id);
+    }
+    bot.seenFor = bot.visible ? bot.seenFor + step : std::max(0.0f, bot.seenFor - step * 0.5f);
+    bot.lostFor = bot.visible ? 0.0f : bot.lostFor + step;
+
+    Vec3 direction{};
+    const bool walking = bot.pauseFor <= 0.0f && follow(scene, bot, step, &direction);
+    const bool arrived = !walking && bot.pauseFor <= 0.0f && bot.why != Bot::Why::kNothing;
+    const bool fighting = bot.target >= 0 && bot.visible && scene.zone != nullptr;
+    bool sprint = false;
+    bool face = false;
+    if (fighting) {
+        const Enemy other = enemy(scene, bot.target);
+        // Good ones sometimes aim higher.
+        const bool high = bot.skill > 0.6f && std::fmod(bot.clock, 5.0f) < 1.4f;
+        const Vec3 at = mix(other.feet, other.eye, high ? 1.0f : 0.70f);
+        const bool running = bot.why == Bot::Why::kHide || bot.why == Bot::Why::kZone ||
+                             (bot.why == Bot::Why::kLoot && !bot.armed());
+        const float distance = flat(other.feet, bot.body.position());
+        if (!running) {
+            aimAndFire(scene, id, at, other.speed, step, cues);
+            face = true;
+            // Side steps, sometimes low. Never into a wall.
+            bot.moveIn -= step;
+            if (bot.moveIn <= 0.0f) {
+                bot.moveIn = 0.35f + 0.9f * random();
+                bot.strafe = random() < 0.18f ? 0.0f : random() < 0.5f ? -1.0f : 1.0f;
+                bot.wantsCrouch = distance > 16.0f && random() < 0.20f + 0.3f * bot.skill;
+                if (distance < 14.0f && random() < 0.12f + 0.12f * bot.skill) {
+                    bot.wantsJump = true;
+                }
+            }
+            if (bot.why == Bot::Why::kNothing) {
+                const Vec3 side{std::cos(bot.yaw), 0.0f, std::sin(bot.yaw)};
+                const Vec3 ahead = lookOf(bot.yaw, 0.0f);
+                const bool close = !bot.armed();
+                direction = side * bot.strafe + ahead * (close ? 1.0f : distance < 6.0f ? -0.5f : distance > 28.0f ? 0.35f : 0.0f);
+                const Vec3 next = bot.body.position() + direction * 0.9f;
+                if (!scene.navigation->isOpen(next.x, next.z)) {
+                    bot.strafe = -bot.strafe;
+                    direction = close ? ahead : Vec3{};
+                }
+            }
+        } else {
+            sprint = true;
+        }
+        if (bot.bag.loaded(bot.bag.current()) == 0) {
+            bot.bag.startReload();
+        }
+    } else if (bot.target >= 0 && scene.zone != nullptr) {
+        // Keeps looking at the place where the enemy was last seen.
+        const float distance = flat(bot.lastSeen, bot.body.position());
+        if (bot.lostFor < 2.2f || bot.why == Bot::Why::kNothing) {
+            bot.yaw = turned(bot.yaw, yawTo(bot.body.position(), bot.lastSeen), 5.0f * step);
+            bot.pitch *= 0.95f;
+            face = true;
+        }
+        if (bot.bag.grenades() > 0 && bot.grenadeIn <= 0.0f && bot.lostFor > 0.8f && bot.lostFor < 4.0f &&
+            distance > 9.0f && distance < 30.0f && random() < step * 0.8f) {
+            bot.grenadeIn = 9.0f;
+            bot.bag.useGrenade();
+            bot.thrown = true;
+            bot.yaw = yawTo(bot.body.position(), bot.lastSeen);
+            scene.battle->throwGrenade(static_cast<int>(id) + 1, bot.chest(),
+                                       lookOf(bot.yaw, throwPitch(distance, bot.lastSeen.y - bot.chest().y)), cues);
+        }
+        if (bot.bag.loaded(bot.bag.current()) < bot.bag.data().magazine / 2) {
+            bot.bag.startReload();
+        }
+        sprint = bot.why == Bot::Why::kHide || bot.why == Bot::Why::kZone;
+    } else {
+        sprint = bot.why == Bot::Why::kZone || bot.why == Bot::Why::kFollow || bot.why == Bot::Why::kLoot ||
+                 (bot.why == Bot::Why::kWander && std::fmod(bot.clock, 11.0f) < 6.0f);
+        if (bot.bag.data().magazine > 0 && bot.bag.loaded(bot.bag.current()) < bot.bag.data().magazine / 2) {
+            bot.bag.startReload();
+        }
+        bot.pitch *= std::exp(-3.0f * step);
+        // Looks where it goes, and a little around.
+        if (length(direction) > 0.1f) {
+            const float ahead = std::atan2(direction.x, -direction.z);
+            bot.yaw = turned(bot.yaw, ahead + 0.35f * std::sin(bot.clock * 0.9f), 7.0f * step);
+        } else {
+            bot.yaw = turned(bot.yaw, bot.yaw + std::sin(bot.clock * 0.7f), 1.2f * step);
+        }
+    }
+
+    if (arrived) {
+        const Bot::Why why = bot.why;
+        bot.why = Bot::Why::kNothing;
+        if (why == Bot::Why::kLoot) {
+            if (scene.battle->give(static_cast<std::size_t>(bot.lootGoal), &bot.bag) > 0) {
+                bot.picked = true;
+                bot.pauseFor = 0.42f;
+                cues.push_back({Sound::kPickup, 0.6f, true, bot.body.position()});
+            } else {
+                bot.givenUp.push_back(bot.lootGoal);
+            }
+        } else if (why == Bot::Why::kHide) {
+            bot.bag.startHealing();
+            bot.wantsCrouch = true;
+            bot.pauseFor = 0.8f;
+        } else if (why == Bot::Why::kWander) {
+            bot.pauseFor = scene.zone == nullptr ? 1.0f + 3.0f * random() : 0.3f + 1.2f * random();
+        }
+    }
+    // Waiting island: practice at the range.
+    if (scene.zone == nullptr && bot.shooter && bot.pauseFor > 0.0f && bot.body.position().z < -11.0f) {
+        const std::vector<Target>& targets = scene.battle->targets();
+        const Target& target = targets[(id * 7 + static_cast<std::size_t>(bot.clock * 0.25f)) % targets.size()];
+        bot.seenFor = 3.0f;
+        bot.target = -1;
+        bot.bag.take(Loot::kRifleAmmo, 30);
+        bot.bag.take(Loot::kPistolAmmo, 12);
+        aimAndFire(scene, id, target.place + Vec3{0.0f, 1.05f, 0.0f}, 0.0f, step, cues);
+        if (bot.bag.loaded(bot.bag.current()) == 0) {
+            bot.bag.startReload();
+        }
+        face = true;
+    }
+
+    // Healing is a time to stand still.
+    if (bot.bag.healing() && !fighting) {
+        direction = {};
+        bot.wantsCrouch = true;
+    }
+    if (bot.pauseFor > 0.0f && !fighting) {
+        direction = {};
+    }
+    const bool crouched = bot.body.stance() == Stance::kCrouch;
+    const bool low = bot.wantsCrouch && (fighting || bot.bag.healing() || bot.pauseFor > 0.0f);
+    if (!low) {
+        bot.wantsCrouch = false;
+    }
+    input.crouch = crouched != low;
+    input.jump = bot.wantsJump && !crouched;
+    bot.wantsJump = false;
+    input.face = face;
+    input.lookYaw = bot.yaw;
+    if (!face && length(direction) > 0.1f) {
+        // Running works best when the view is ahead.
+        input.lookYaw = std::atan2(direction.x, -direction.z);
+    }
+    const float s = std::sin(input.lookYaw);
+    const float c = std::cos(input.lookYaw);
+    input.moveY = direction.x * s - direction.z * c;
+    input.moveX = direction.x * c + direction.z * s;
+    input.sprint = sprint && bot.bag.energy() > 5.0f && !bot.bag.healing();
+    bot.body.update(*scene.world, input, step);
+    if (bot.body.sprinting()) {
+        bot.bag.spendEnergy(step * 4.0f);
+    } else {
+        bot.bag.restEnergy(step * 9.0f);
+    }
+    if (const float landing = bot.body.takeLandingSpeed(); landing > 12.0f && scene.zone != nullptr) {
+        hurt(static_cast<int>(id) + 1, (landing - 12.0f) * 5.0f, -1, scene);
+    }
+}
+
+void Bots::animate(Bot& bot, float step) {
+    HeroMotion::Hands hands;
+    const Weapon weapon = bot.bag.current();
+    hands.held = weapon == Weapon::kRifle    ? HeroPose::Held::kRifle
+                 : weapon == Weapon::kPistol ? HeroPose::Held::kPistol
+                                             : HeroPose::Held::kNothing;
+    hands.aiming = hands.held != HeroPose::Held::kNothing && (bot.sinceShot < 1.0f || (bot.visible && bot.target >= 0));
+    hands.pitch = bot.pitch;
+    hands.reload = bot.bag.reloadProgress();
+    hands.rifleOnBack = bot.bag.owns(Weapon::kRifle) && weapon != Weapon::kRifle;
+    hands.pack = bot.bag.packLevel();
+    hands.packDesign = bot.packDesign;
+    hands.shot = bot.shot;
+    hands.punch = bot.punched;
+    hands.thrown = bot.thrown;
+    hands.picked = bot.picked;
+    hands.healing = !bot.bag.healing() ? 0 : bot.bag.healingWith() == Loot::kMedkit ? 1 : 2;
+    hands.strafe = hands.aiming;
+    bot.pose = bot.motion.update(bot.body, hands, step);
+}
+
+void Bots::update(const Scene& scene, float stepSeconds, std::vector<SoundCue>& cues) {
+    searches_ = 2;
+    firingAtHero_ = static_cast<int>(std::count_if(bots_.begin(), bots_.end(), [](const Bot& bot) {
+        return bot.alive && bot.target == 0 && bot.sinceShot < 1.2f;
+    }));
+    const Vec3 hero = scene.hero->position();
+    for (std::size_t i = 0; i < bots_.size(); ++i) {
+        Bot& bot = bots_[i];
+        if (!bot.alive) {
+            bot.sinceDown += stepSeconds;
+            bot.there = bot.there && bot.sinceDown < 5.0f;
+            continue;
+        }
+        if (bot.joinIn > 0.0f || !bot.there) {
+            bot.joinIn -= stepSeconds;
+            bot.there = bot.joinIn <= 0.0f;
+            continue;
+        }
+        // Nobody sees the small steps of far bots, so they come together in fewer updates.
+        const bool near = length(bot.body.position() - hero) < 150.0f;
+        bot.owedTime += stepSeconds;
+        if (!near && bot.owedTime < 0.049f) {
+            continue;
+        }
+        const float step = std::min(bot.owedTime, 0.12f);
+        bot.owedTime = 0.0f;
+        act(scene, i, step, cues);
+        if (near) {
+            animate(bot, step);
+        }
+    }
+}
+
+}  // namespace totoyo

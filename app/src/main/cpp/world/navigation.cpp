@@ -1,0 +1,232 @@
+#include "world/navigation.h"
+
+#include <algorithm>
+#include <cmath>
+#include <queue>
+
+#include "world/player.h"
+
+namespace totoyo {
+namespace {
+
+constexpr float kMostStep = 0.44f;
+constexpr int kMostNodes = 5200;
+constexpr int kDx[8] = {1, 0, -1, 0, 1, 1, -1, -1};
+constexpr int kDz[8] = {0, 1, 0, -1, 1, -1, 1, -1};
+
+}  // namespace
+
+float Navigation::floorAt(float x, float z) const {
+    return world_.floorAt(x, z, Player::kRadius * 0.7f, std::max(world_.groundAt(x, z), -1.0f) + 0.75f);
+}
+
+int Navigation::cellOf(float at) const {
+    return static_cast<int>(std::floor(at / kCell)) + cells_ / 2;
+}
+
+float Navigation::middleOf(int cell) const {
+    return (static_cast<float>(cell - cells_ / 2) + 0.5f) * kCell;
+}
+
+float Navigation::heightOf(int column, int row) const {
+    return static_cast<float>(heights_[static_cast<std::size_t>(row * cells_ + column)]) * 0.01f;
+}
+
+uint8_t Navigation::stateOf(int column, int row) {
+    if (states_.empty()) {
+        cells_ = static_cast<int>(world_.landRadius() * 2.0f / kCell);
+        states_.assign(static_cast<std::size_t>(cells_) * static_cast<std::size_t>(cells_), kUnknown);
+        heights_.assign(states_.size(), 0);
+        nodes_.resize(kWindow * kWindow);
+        // The caller used no size yet, so its cell means nothing. It asks again.
+        return kUnknown;
+    }
+    if (column < 0 || row < 0 || column >= cells_ || row >= cells_) {
+        return kClosed;
+    }
+    uint8_t& state = states_[static_cast<std::size_t>(row * cells_ + column)];
+    if (state == kUnknown) {
+        const float x = middleOf(column);
+        const float z = middleOf(row);
+        const float floor = floorAt(x, z);
+        state = kClosed;
+        if (floor > -0.9f && floor < 60.0f && world_.groundNormalAt(x, z).y > 0.68f) {
+            const Vec3 feet{x, floor, z};
+            const Vec3 pushed = world_.pushOut(feet, Player::kRadius, 1.8f, 0.42f);
+            if (std::hypot(pushed.x - x, pushed.z - z) < 0.04f &&
+                world_.ceilingAt(x, z, Player::kRadius * 0.9f, floor + 0.3f) > floor + 1.8f) {
+                state = kOpen;
+            }
+        }
+        heights_[static_cast<std::size_t>(row * cells_ + column)] = static_cast<int16_t>(std::lround(floor * 100.0f));
+    }
+    return state;
+}
+
+bool Navigation::isStraight(Vec3 from, Vec3 to) {
+    stateOf(0, 0);
+    const float distance = std::hypot(to.x - from.x, to.z - from.z);
+    const int steps = static_cast<int>(distance / (kCell * 0.5f)) + 1;
+    float height = 0.0f;
+    for (int i = 0; i <= steps; ++i) {
+        const Vec3 p = mix(from, to, static_cast<float>(i) / static_cast<float>(steps));
+        const int column = cellOf(p.x);
+        const int row = cellOf(p.z);
+        if (stateOf(column, row) != kOpen) {
+            // The first and the last place may be right at a wall.
+            if (i == 0) {
+                height = floorAt(p.x, p.z);
+                continue;
+            }
+            return false;
+        }
+        const float next = heightOf(column, row);
+        if (i > 0 && std::fabs(next - height) > kMostStep) {
+            return false;
+        }
+        height = next;
+    }
+    return true;
+}
+
+bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
+    way->clear();
+    stateOf(0, 0);
+    // The window has the start in the middle. Far goals are moved to its edge.
+    constexpr float kReach = kWindow * kCell * 0.5f - 4.0f;
+    const float dx = to.x - from.x;
+    const float dz = to.z - from.z;
+    const float distance = std::hypot(dx, dz);
+    if (distance > kReach) {
+        to = {from.x + dx / distance * kReach, 0.0f, from.z + dz / distance * kReach};
+    }
+    const int firstColumn = cellOf(from.x) - kWindow / 2;
+    const int firstRow = cellOf(from.z) - kWindow / 2;
+    const auto nearestOpen = [&](Vec3 place, int most, int* column, int* row) {
+        const int c = cellOf(place.x);
+        const int w = cellOf(place.z);
+        for (int ring = 0; ring <= most; ++ring) {
+            float best = 1e9f;
+            for (int z = -ring; z <= ring; ++z) {
+                for (int x = -ring; x <= ring; ++x) {
+                    if (std::max(std::abs(x), std::abs(z)) != ring || stateOf(c + x, w + z) != kOpen) {
+                        continue;
+                    }
+                    const float gap = std::hypot(middleOf(c + x) - place.x, middleOf(w + z) - place.z);
+                    if (gap < best) {
+                        best = gap;
+                        *column = c + x;
+                        *row = w + z;
+                    }
+                }
+            }
+            if (best < 1e8f) {
+                return true;
+            }
+        }
+        return false;
+    };
+    int startColumn = 0;
+    int startRow = 0;
+    int goalColumn = 0;
+    int goalRow = 0;
+    if (!nearestOpen(from, 4, &startColumn, &startRow) || !nearestOpen(to, 14, &goalColumn, &goalRow)) {
+        return false;
+    }
+    const auto idOf = [&](int column, int row) { return (row - firstRow) * kWindow + (column - firstColumn); };
+    const auto inside = [&](int column, int row) {
+        return column >= firstColumn && row >= firstRow && column < firstColumn + kWindow && row < firstRow + kWindow;
+    };
+    if (!inside(goalColumn, goalRow) || !inside(startColumn, startRow)) {
+        return false;
+    }
+    const auto guess = [&](int column, int row) {
+        const float x = static_cast<float>(std::abs(column - goalColumn));
+        const float z = static_cast<float>(std::abs(row - goalRow));
+        return (std::max(x, z) + 0.41f * std::min(x, z)) * 1.35f;
+    };
+    ++search_;
+    using Entry = std::pair<float, int>;
+    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+    const auto nodeAt = [&](int id) -> Node& {
+        Node& node = nodes_[static_cast<std::size_t>(id)];
+        if (node.search != search_) {
+            node = {1e9f, search_, -1, false};
+        }
+        return node;
+    };
+    const int start = idOf(startColumn, startRow);
+    const int goal = idOf(goalColumn, goalRow);
+    nodeAt(start).cost = 0.0f;
+    open.push({guess(startColumn, startRow), start});
+    int best = start;
+    float bestGuess = guess(startColumn, startRow);
+    for (int looked = 0; !open.empty() && looked < kMostNodes; ++looked) {
+        const int id = open.top().second;
+        open.pop();
+        Node& node = nodeAt(id);
+        if (node.done) {
+            continue;
+        }
+        node.done = true;
+        const int column = firstColumn + id % kWindow;
+        const int row = firstRow + id / kWindow;
+        const float far = guess(column, row);
+        if (far < bestGuess) {
+            bestGuess = far;
+            best = id;
+        }
+        if (id == goal) {
+            break;
+        }
+        const float height = heightOf(column, row);
+        for (int d = 0; d < 8; ++d) {
+            const int c = column + kDx[d];
+            const int w = row + kDz[d];
+            if (!inside(c, w) || stateOf(c, w) != kOpen || std::fabs(heightOf(c, w) - height) > kMostStep) {
+                continue;
+            }
+            // Corners are not cut.
+            if (d >= 4 && (stateOf(c, row) != kOpen || stateOf(column, w) != kOpen)) {
+                continue;
+            }
+            // Water is slow, so bots go around the lake.
+            const float cost = node.cost + (d < 4 ? 1.0f : 1.414f) * (heightOf(c, w) < -0.2f ? 3.0f : 1.0f);
+            Node& other = nodeAt(idOf(c, w));
+            if (cost < other.cost) {
+                other.cost = cost;
+                other.parent = static_cast<int16_t>(d);
+                open.push({cost + guess(c, w), idOf(c, w)});
+            }
+        }
+    }
+    if (best == start && best != goal) {
+        return false;
+    }
+    std::vector<Vec3> cells;
+    for (int id = best; id != start;) {
+        const int column = firstColumn + id % kWindow;
+        const int row = firstRow + id / kWindow;
+        cells.push_back({middleOf(column), heightOf(column, row), middleOf(row)});
+        const int d = nodeAt(id).parent;
+        id = idOf(column - kDx[d], row - kDz[d]);
+    }
+    std::reverse(cells.begin(), cells.end());
+    // Keeps only the places where the way turns.
+    Vec3 at = from;
+    std::size_t next = 0;
+    while (next < cells.size()) {
+        std::size_t far = next;
+        for (std::size_t jump = 16; jump > 0; jump /= 2) {
+            while (far + jump < cells.size() && isStraight(at, cells[far + jump])) {
+                far += jump;
+            }
+        }
+        way->push_back(cells[far]);
+        at = cells[far];
+        next = far + 1;
+    }
+    return true;
+}
+
+}  // namespace totoyo

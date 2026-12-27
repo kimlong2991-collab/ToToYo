@@ -51,6 +51,7 @@ bool Game::createGpu() {
         applySky();
         gpu_->match.build();
         gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear);
+        gpu_->match.waiting.buildSome(waitingWorld_, WorldMap::kCells * WorldMap::kCells);
         worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
     } else {
         loadStep_ = 0;
@@ -69,6 +70,7 @@ void Game::releaseGpu() {
     gpu_->scene.destroy();
     gpu_->target.destroy();
     gpu_->match.world.destroy();
+    gpu_->match.waiting.destroy();
     gpu_->match.pictures.destroy();
     ui_.reset();
     gpu_.reset();
@@ -86,7 +88,7 @@ void Game::toast(std::string text) {
 }
 
 void Game::openPopup(Popup popup) {
-    if (popup == Popup::kSettings) {
+    if (popup == Popup::kSettings && popup_ != Popup::kControls) {
         settingsBack_ = popup_;
     } else if (popup == Popup::kBag && popup_ != Popup::kBag) {
         bagPage_ = BagPage::kBackpack;
@@ -171,6 +173,7 @@ void Game::stepLoading(float stepSeconds) {
         case 3:
             if (!world_.ready()) {
                 world_.generate();
+                waitingWorld_.generate(WorldMap::Kind::kWaiting);
             }
             break;
         case 4:
@@ -178,7 +181,12 @@ void Game::stepLoading(float stepSeconds) {
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear);
             break;
         case 5:
-            worldBuilt_ = worldBuilt_ || gpu_->match.world.buildSome(world_, 4);
+            // Loading ends when both islands are there.
+            if (gpu_->match.waiting.progress() < 1.0f) {
+                gpu_->match.waiting.buildSome(waitingWorld_, 24);
+            } else {
+                worldBuilt_ = worldBuilt_ || gpu_->match.world.buildSome(world_, 4);
+            }
             done = worldBuilt_;
             break;
         default: done = false; break;
@@ -240,7 +248,9 @@ void Game::handleBack() {
         if (popup_ == Popup::kOut) {
             go(Screen::kLobby);
         }
-        popup_ = popup_ == Popup::kSettings ? settingsBack_ : Popup::kNone;
+        popup_ = popup_ == Popup::kSettings   ? settingsBack_
+                 : popup_ == Popup::kControls ? Popup::kSettings
+                                              : Popup::kNone;
     } else if (screen_ == Screen::kMatch) {
         openPopup(Popup::kPause);
     } else if (screen_ == Screen::kTitle) {
@@ -273,7 +283,8 @@ void Game::step(float stepSeconds) {
                 openPopup(Popup::kGameData);
             } else if (screen_ == Screen::kMatch) {
                 popup_ = Popup::kNone;
-                match_.start(host_.randomSeed());
+                reward_ = -1;
+                match_.start(host_.randomSeed(), save_.teamSize, static_cast<BotLevel>(save_.bots));
             }
         }
     } else {
@@ -295,6 +306,18 @@ void Game::step(float stepSeconds) {
     }
     const float open = wardrobe_ != Wardrobe::kClosed ? 1.0f : 0.0f;
     panelOpen_ += (open - panelOpen_) * std::min(1.0f, stepSeconds * 11.0f);
+}
+
+void Game::reward() {
+    if (reward_ >= 0) {
+        return;
+    }
+    // Everybody gets something. Knockouts and a good place count most.
+    const int place = std::max(0, match_.teamsAtStart() - match_.rank());
+    reward_ = 20 + match_.kills() * 25 + place * 4 + (match_.won() ? 200 : 0);
+    save_.coins = std::min(save_.coins + reward_, 9999999);
+    save_.wins += match_.won() ? 1 : 0;
+    store();
 }
 
 void Game::stepSounds() {
@@ -357,6 +380,8 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     if (screen_ == Screen::kMatch) {
         constexpr float kLookSpeeds[] = {0.65f, 1.0f, 1.5f};
         match_.setPackDesign(save_.wornOn(Shelf::kPack));
+        match_.setDropStyle(save_.wornOn(Shelf::kDrop));
+        match_.setControls(save_.controls);
         match_.update(ui, events, ui.unitsPerPixel(), still && popup_ == Popup::kNone,
                       kLookSpeeds[save_.lookSpeed], stepSeconds);
         if (match_.wantsPause()) {
@@ -366,7 +391,9 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         }
         if (match_.wantsBag()) {
             openPopup(Popup::kBag);
-        } else if (match_.sinceEliminated() > 1.6f && popup_ == Popup::kNone && nextScreen_ == screen_) {
+        } else if (match_.finished() && match_.sinceFinished() > (match_.won() ? 2.6f : 1.8f) &&
+                   popup_ == Popup::kNone && nextScreen_ == screen_) {
+            reward();
             openPopup(Popup::kOut);
         }
         // The touch that opened a menu must not press something in it.

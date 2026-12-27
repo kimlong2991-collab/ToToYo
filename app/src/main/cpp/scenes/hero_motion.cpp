@@ -7,12 +7,15 @@ namespace totoyo {
 namespace {
 
 constexpr float kPi = 3.14159265f;
+constexpr int kDrinkGear = static_cast<int>(Gear::kDrink);
 
 HeroPose mixPoses(const HeroPose& a, const HeroPose& b, float t) {
     const auto blend = [t](float x, float y) { return x + (y - x) * t; };
     HeroPose p = b;
     p.hips = mix(a.hips, b.hips, t);
     p.hipsLean = blend(a.hipsLean, b.hipsLean);
+    p.roll = blend(a.roll, b.roll);
+    p.sideLean = blend(a.sideLean, b.sideLean);
     p.spineLean = blend(a.spineLean, b.spineLean);
     p.spineTurn = blend(a.spineTurn, b.spineTurn);
     p.headTurn = blend(a.headTurn, b.headTurn);
@@ -24,46 +27,106 @@ HeroPose mixPoses(const HeroPose& a, const HeroPose& b, float t) {
         p.legSwing[i] = blend(a.legSwing[i], b.legSwing[i]);
         p.legOut[i] = blend(a.legOut[i], b.legOut[i]);
         p.knee[i] = blend(a.knee[i], b.knee[i]);
+        p.ankle[i] = blend(a.ankle[i], b.ankle[i]);
     }
     return p;
 }
 
+// Smooth curve through eight values that repeats. at goes from 0 to 1.
+float around(const float (&keys)[8], float at) {
+    const float place = (at - std::floor(at)) * 8.0f;
+    const int i = static_cast<int>(place) & 7;
+    const float t = place - std::floor(place);
+    const float p0 = keys[(i + 7) & 7];
+    const float p1 = keys[i];
+    const float p2 = keys[(i + 1) & 7];
+    const float p3 = keys[(i + 2) & 7];
+    return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
+}
+
+// Hip height at which the lower foot just touches the ground.
+float standOn(const HeroPose& p) {
+    constexpr float kThigh = 0.43f;
+    constexpr float kShin = 0.385f;
+    float most = 0.0f;
+    for (int i = 0; i < 2; ++i) {
+        const float knee = p.legSwing[i] - p.knee[i];
+        const float foot = knee + p.ankle[i];
+        // The heel or the toes, whatever is lower.
+        const float sole = 0.092f * std::cos(foot) + std::max(0.075f * std::sin(foot), -0.150f * std::sin(foot));
+        most = std::max(most, kThigh * std::cos(p.legSwing[i]) + kShin * std::cos(knee) + sole);
+    }
+    return most + 0.030f;
+}
+
 HeroPose standing(float seconds) {
     HeroPose p;
-    p.hips.y = 0.925f;
+    // Weight goes slowly from one leg to the other.
+    const float shift = std::sin(seconds * 0.55f);
+    p.roll = shift * 0.018f;
+    p.hips.x = shift * 0.012f;
     p.spineLean = 0.04f;
+    p.sideLean = -shift * 0.022f;
     p.headTurn = std::sin(seconds * 0.6f) * 0.12f;
     for (int i = 0; i < 2; ++i) {
+        const float side = i == 0 ? 1.0f : -1.0f;
         p.legOut[i] = 0.10f;
+        p.legSwing[i] = i == 0 ? 0.07f : -0.03f;
+        p.knee[i] = 0.07f + std::max(0.0f, shift * side) * 0.07f;
+        p.ankle[i] = p.knee[i] - p.legSwing[i];
         p.armOut[i] = 0.20f;
-        p.elbow[i] = 0.35f;
+        p.armSwing[i] = 0.05f + std::sin(seconds * 1.1f + side) * 0.02f;
+        p.elbow[i] = 0.38f;
     }
+    p.hips.y = standOn(p);
     return p;
 }
 
 // Meters for one step of each leg.
 float strideOf(float speed) {
-    return 1.7f + 1.9f * std::clamp((speed - 1.5f) / 5.5f, 0.0f, 1.0f);
+    return 1.35f + 1.85f * std::clamp((speed - 1.5f) / 6.0f, 0.0f, 1.0f);
 }
 
-// Walking and running. phase is where the legs are in their circle, in radians.
+// Walking and running after the joint angles of real people. phase is where the legs are in their
+// circle, in radians. A step begins when the heel touches the ground.
 HeroPose running(float phase, float speed) {
-    const float hurry = std::clamp((speed - 1.5f) / 5.5f, 0.0f, 1.0f);
+    constexpr float kWalkHip[8] = {0.44f, 0.27f, 0.03f, -0.20f, -0.33f, 0.06f, 0.42f, 0.52f};
+    constexpr float kWalkKnee[8] = {0.07f, 0.27f, 0.14f, 0.09f, 0.42f, 1.02f, 0.80f, 0.16f};
+    constexpr float kWalkAnkle[8] = {0.06f, -0.03f, 0.12f, 0.17f, -0.34f, -0.16f, 0.04f, 0.12f};
+    constexpr float kRunHip[8] = {0.58f, 0.40f, 0.02f, -0.42f, -0.46f, 0.18f, 0.92f, 1.02f};
+    constexpr float kRunKnee[8] = {0.30f, 0.62f, 0.42f, 0.26f, 1.05f, 1.92f, 1.62f, 0.68f};
+    constexpr float kRunAnkle[8] = {0.10f, 0.24f, 0.18f, -0.46f, -0.52f, -0.20f, 0.06f, 0.14f};
+    const float hurry = std::clamp((speed - 1.5f) / 5.0f, 0.0f, 1.0f);
+    const auto blend = [hurry](const float (&walk)[8], const float (&run)[8], float at) {
+        const float slow = around(walk, at);
+        return slow + (around(run, at) - slow) * hurry;
+    };
+    const float at = phase / (2.0f * kPi);
     HeroPose p;
-    p.hips.y = 0.905f - 0.035f * hurry + std::fabs(std::sin(phase)) * 0.045f * hurry;
-    p.spineLean = 0.06f + 0.28f * hurry;
-    p.headNod = -0.18f * hurry;
-    p.spineTurn = std::sin(phase) * 0.18f;
-    p.headTurn = -p.spineTurn;
     for (int i = 0; i < 2; ++i) {
-        const float leg = phase + (i == 0 ? 0.0f : kPi);
-        p.legSwing[i] = std::sin(leg) * (0.42f + 0.48f * hurry) + 0.12f * hurry;
-        p.knee[i] = 0.12f + std::max(0.0f, std::cos(leg)) * (0.75f + 0.85f * hurry);
-        p.legOut[i] = 0.03f;
-        p.armSwing[i] = -std::sin(leg) * (0.38f + 0.62f * hurry);
-        p.armOut[i] = 0.14f;
-        p.elbow[i] = 0.40f + 1.15f * hurry;
+        const float leg = at + (i == 0 ? 0.0f : 0.5f);
+        const float other = leg + 0.5f;
+        p.legSwing[i] = blend(kWalkHip, kRunHip, leg);
+        p.knee[i] = blend(kWalkKnee, kRunKnee, leg);
+        p.ankle[i] = blend(kWalkAnkle, kRunAnkle, leg);
+        p.legOut[i] = 0.045f - 0.035f * hurry;
+        // Each arm goes with the leg of the other side, a moment later.
+        const float arm = blend(kWalkHip, kRunHip, other - 0.04f);
+        p.armSwing[i] = arm * (0.75f + 0.20f * hurry) - 0.10f - 0.18f * hurry;
+        p.armOut[i] = 0.13f + 0.05f * hurry;
+        p.elbow[i] = 0.32f + 1.12f * hurry + arm * (0.22f + 0.20f * hurry);
     }
+    const float turn = std::sin(phase + 0.35f);
+    p.hips.y = standOn(p);
+    // Both feet leave the ground for a moment when running.
+    p.hips.y += hurry * 0.040f * std::max(0.0f, std::cos(phase * 2.0f - 5.5f));
+    p.hips.x = -turn * 0.016f * (1.0f - 0.4f * hurry);
+    p.roll = turn * (0.035f + 0.02f * hurry);
+    p.sideLean = -turn * (0.045f + 0.03f * hurry);
+    p.spineLean = 0.05f + 0.25f * hurry + std::cos(phase * 2.0f) * 0.02f * hurry;
+    p.spineTurn = turn * (0.10f + 0.16f * hurry);
+    p.headTurn = -p.spineTurn * 0.9f;
+    p.headNod = -0.16f * hurry;
     return p;
 }
 
@@ -80,6 +143,7 @@ HeroPose crouching(float phase, float speed) {
         p.legSwing[i] = 0.98f + (std::sin(leg) * 0.42f * moving + still * (1.0f - moving));
         p.knee[i] = 1.72f + std::max(0.0f, std::cos(leg)) * 0.35f * moving;
         p.legOut[i] = 0.16f;
+        p.ankle[i] = std::clamp(p.knee[i] - p.legSwing[i] - 0.10f, -0.6f, 0.75f);
         p.armSwing[i] = 0.35f - std::sin(leg) * 0.30f * moving;
         p.armOut[i] = 0.22f;
         p.elbow[i] = 1.15f;
@@ -99,6 +163,7 @@ HeroPose lying(float phase) {
         p.armSwing[i] = 2.45f + std::sin(side) * 0.35f;
         p.armOut[i] = 0.45f;
         p.elbow[i] = 0.95f + std::cos(side) * 0.35f;
+        p.ankle[i] = -0.9f;
         p.legSwing[i] = 0.05f;
         p.legOut[i] = 0.22f + std::max(0.0f, std::sin(side + kPi)) * 0.35f;
         p.knee[i] = 0.12f + std::max(0.0f, std::sin(side + kPi)) * 0.35f;
@@ -111,6 +176,8 @@ HeroPose jumping(float upSpeed) {
     HeroPose p;
     p.hips.y = 0.93f;
     p.spineLean = 0.16f;
+    p.ankle[0] = -0.20f;
+    p.ankle[1] = -0.45f;
     p.legSwing[0] = 0.75f + 0.25f * up;
     p.knee[0] = 1.05f;
     p.legSwing[1] = -0.05f;
@@ -137,6 +204,7 @@ HeroPose freeFall(float seconds) {
         p.legOut[i] = 0.34f + flutter;
         p.legSwing[i] = -0.18f;
         p.knee[i] = 0.62f + flutter * 2.0f;
+        p.ankle[i] = -0.5f;
     }
     return p;
 }
@@ -152,6 +220,7 @@ HeroPose hanging(float seconds) {
         p.legSwing[i] = swing + (i == 0 ? 0.20f : 0.02f);
         p.legOut[i] = 0.10f;
         p.knee[i] = 0.32f - swing;
+        p.ankle[i] = -0.35f;
     }
     return p;
 }
@@ -173,6 +242,7 @@ HeroPose swimming(float seconds, float speed) {
         p.elbow[i] = 0.35f;
         p.legSwing[i] = std::sin(seconds * 9.0f + (i == 0 ? 0.0f : kPi)) * 0.24f;
         p.knee[i] = 0.25f;
+        p.ankle[i] = -0.7f;
     }
     return p;
 }
@@ -183,7 +253,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     seconds_ += stepSeconds;
     sinceChange_ += stepSeconds;
     // Follows softly: turning the stick in a circle changes the speed all the time.
-    speed_ += (player.speed() - speed_) * std::min(1.0f, stepSeconds * 9.0f);
+    speed_ += (player.speed() - speed_) * std::min(1.0f, stepSeconds * 12.0f);
     const float speed = speed_;
     // Sideways steps turn the hips. Backwards steps run the legs in reverse.
     // That is only for aiming. Otherwise the body itself turns to where it runs.
@@ -200,7 +270,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
                              : player.stance() == Stance::kCrouch ? 1.3f
                                                                   : 1.0f;
         // Nobody moves the legs faster than this, whatever happens.
-        constexpr float kMostTurnsPerSecond = 2.3f;
+        constexpr float kMostTurnsPerSecond = 2.9f;
         const float turns = std::min(way / stride, kMostTurnsPerSecond * stepSeconds);
         legs_ += turns * 2.0f * kPi * (backwards_ ? -1.0f : 1.0f);
         half_ += turns * 2.0f;
@@ -259,10 +329,26 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         state_ = state;
         sinceChange_ = 0.0f;
     }
-    const float t = std::clamp(sinceChange_ / 0.22f, 0.0f, 1.0f);
+    const float t = std::clamp(sinceChange_ / 0.15f, 0.0f, 1.0f);
     pose_ = mixPoses(from_, target, t * t * (3.0f - 2.0f * t));
     pose_.breath = std::sin(seconds_ * (1.7f + std::min(speed, 7.0f) * 0.7f));
     pose_.bladeInHand = false;
+
+    // Leans into curves and against a change of speed, like a real body has to.
+    const float before = std::exp(-stepSeconds * 9.0f);
+    if (stepSeconds > 1e-5f) {
+        const float turned = std::remainder(player.heading() - heading_, 2.0f * kPi) / stepSeconds;
+        const float faster = (speed - lastSpeed_) / stepSeconds;
+        curve_ = curve_ * before + std::clamp(turned * speed * 0.0065f, -0.24f, 0.24f) * (1.0f - before);
+        push_ = push_ * before + std::clamp(faster * 0.012f, -0.20f, 0.20f) * (1.0f - before);
+    }
+    heading_ = player.heading();
+    lastSpeed_ = speed;
+    if (player.travel() == Travel::kGround && player.stance() != Stance::kProne) {
+        pose_.roll += curve_;
+        pose_.sideLean += curve_ * 0.35f;
+        pose_.spineLean += push_;
+    }
 
     // Hands and weapon on top of what the legs do.
     const bool free = player.travel() == Travel::kGround || player.travel() == Travel::kAir;
@@ -307,6 +393,71 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         pose_.spineTurn += 0.35f * std::sin(throw_ * kPi);
         pose_.held = HeroPose::Held::kNothing;
         pose_.rifleOnBack = pose_.rifleOnBack || hands.held == HeroPose::Held::kRifle;
+    }
+    // Looking around a corner.
+    lean_ += (hands.lean - lean_) * std::min(1.0f, stepSeconds * 13.0f);
+    if (free && player.stance() != Stance::kProne) {
+        pose_.sideLean += lean_ * 0.42f;
+        pose_.roll += lean_ * 0.05f;
+        pose_.headTurn *= 1.0f - std::fabs(lean_);
+        const int outer = lean_ > 0.0f ? 1 : 0;
+        pose_.legOut[outer] += std::fabs(lean_) * 0.16f;
+    }
+
+    pose_.inHand = -1;
+    pose_.tip = 0.0f;
+    // Bends down and reaches for something on the ground.
+    pick_ = hands.picked ? 1.0f : std::max(0.0f, pick_ - stepSeconds * 2.5f);
+    if (pick_ > 0.0f && free && player.stance() != Stance::kProne) {
+        const float t = std::sin(std::min(1.0f, (1.0f - pick_) * 1.15f + 0.08f) * kPi);
+        const float low = player.stance() == Stance::kCrouch ? 0.10f : 0.34f;
+        pose_.hips.y -= low * t;
+        pose_.spineLean += 0.72f * t;
+        pose_.headNod -= 0.25f * t;
+        for (int i = 0; i < 2; ++i) {
+            const float bend = low * 2.6f * t;
+            pose_.legSwing[i] += bend + (i == 0 ? 0.16f : -0.22f) * t;
+            pose_.knee[i] += bend * 1.85f;
+            pose_.ankle[i] = std::clamp(pose_.knee[i] - pose_.legSwing[i], -0.7f, 0.8f);
+        }
+        pose_.armSwing[1] += (1.05f - pose_.armSwing[1]) * t;
+        pose_.elbow[1] += (0.12f - pose_.elbow[1]) * t;
+        pose_.armOut[1] += (0.05f - pose_.armOut[1]) * t;
+        // The weapon waits on the back.
+        pose_.rifleOnBack = pose_.rifleOnBack || pose_.held == HeroPose::Held::kRifle;
+        pose_.held = HeroPose::Held::kNothing;
+    }
+    // Medkit: both hands wind a bandage around the arm. Drink: head back and up to the mouth.
+    const float heal = hands.healing != 0 && free ? 1.0f : 0.0f;
+    heal_ += (heal - heal_) * std::min(1.0f, stepSeconds * 12.0f);
+    if (hands.healing != 0) {
+        healKind_ = hands.healing;
+    }
+    if (heal_ > 0.02f && free && pick_ <= 0.0f) {
+        const auto set = [this](float& value, float to) { value += (to - value) * heal_; };
+        const float wind = seconds_ * 9.0f;
+        if (healKind_ == 1) {
+            set(pose_.armSwing[0], 0.78f);
+            set(pose_.armOut[0], -0.10f);
+            set(pose_.elbow[0], 1.42f);
+            set(pose_.armSwing[1], 0.92f + 0.16f * std::sin(wind));
+            set(pose_.armOut[1], -0.28f + 0.10f * std::cos(wind));
+            set(pose_.elbow[1], 1.52f + 0.22f * std::cos(wind));
+            set(pose_.spineLean, 0.22f);
+            set(pose_.headNod, 0.34f);
+            set(pose_.headTurn, 0.22f);
+        } else {
+            const float sip = 0.5f + 0.5f * std::sin(seconds_ * 7.0f);
+            set(pose_.armSwing[1], 1.02f);
+            set(pose_.armOut[1], -0.12f);
+            set(pose_.elbow[1], 2.12f);
+            set(pose_.headNod, -0.32f - 0.08f * sip);
+            set(pose_.spineLean, -0.08f);
+            pose_.tip = heal_ * (1.35f + 0.25f * sip);
+            pose_.inHand = kDrinkGear;
+        }
+        pose_.rifleOnBack = pose_.rifleOnBack || pose_.held == HeroPose::Held::kRifle;
+        pose_.held = HeroPose::Held::kNothing;
     }
     return pose_;
 }

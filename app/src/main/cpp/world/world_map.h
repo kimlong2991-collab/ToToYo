@@ -72,7 +72,11 @@ public:
     static constexpr int kCells = 240;                         // per side
     static constexpr float kHalfSize = kCell * kCells * 0.5f;  // the map goes from - to + this
 
-    void generate();
+    // The island of the match, or the small one where players wait for it.
+    enum class Kind { kIsland, kWaiting };
+    void generate(Kind kind = Kind::kIsland);
+    // Everything that can be reached is closer to the middle than this.
+    float landRadius() const { return kind_ == Kind::kWaiting ? 92.0f : 352.0f; }
     bool ready() const { return !heights_.empty(); }
 
     // Height of the ground exactly as it is drawn, without buildings.
@@ -144,12 +148,14 @@ private:
     void buildFarm(const Place& place);
     void buildLighthouse(const Place& place);
     void buildSignalHill(const Place& place);
-    void placeTargets();
+    void buildWaitingIsland(const Place& place);
+    void scatterHouses();
     void scatterNature();
     void house(float x, float z, float width, float depth, int storeys, int quarterTurns);
     void warehouse(float x, float z, int quarterTurns);
     void crateStack(float x, float z, int count);
 
+    Kind kind_ = Kind::kIsland;
     std::vector<float> heights_;
     std::vector<Block> blocks_;
     std::vector<Block> trims_;

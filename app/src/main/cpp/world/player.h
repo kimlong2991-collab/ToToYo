@@ -31,7 +31,7 @@ struct Flight {
     float length = 0.0f;
     float done = 0.0f;
 
-    static constexpr float kHeight = 190.0f;
+    static constexpr float kHeight = 300.0f;
     static constexpr float kSpeed = 42.0f;
     // direction picks one of the ways across the island, from 0 to 1.
     static Flight across(float direction);

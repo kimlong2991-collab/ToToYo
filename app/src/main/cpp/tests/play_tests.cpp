@@ -99,6 +99,10 @@ public:
             event.pixels.y /= static_cast<float>(part);
         }
         // The first frame also shows that a camera hole on the left moves the buttons.
+        if (keepAlive) {
+            Inventory& bag = game_.match().battle().bag();
+            bag.hurt(bag.health() - Inventory::kFullHealth);
+        }
         const ScreenSize screen{kWidth / part, kHeight / part, 40 / part, 0};
         game_.frame(step, screen, events, 0);
         CHECK(glGetError() == GL_NO_ERROR);
@@ -140,6 +144,8 @@ public:
         const long average = total / (kWidth * kHeight * 3);
         CHECK(average > 20 && average < 235);
     }
+
+    bool keepAlive = false;
 
 private:
     Game& game_;
@@ -272,6 +278,10 @@ int main(int argc, char** argv) {
     player.tap(-350.0f, 810.0f);
     CHECK(game.save().wornOn(Shelf::kPack) == 0);
 
+    // Drop styles.
+    player.tap(left + 120.0f, 611.0f);
+    player.picture("31-drop-style");
+
     player.tap(left + 120.0f, 529.0f);
     player.tap(-146.0f, 290.0f);
     player.tap(-350.0f, 810.0f);
@@ -288,24 +298,50 @@ int main(int argc, char** argv) {
     player.tap(690.0f, 58.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
-    player.tap(middle - 84.0f, 290.0f);
+    player.tap(middle - 83.0f, 236.0f);
     CHECK(game.fpsLimit() == 30);
-    player.tap(middle + 250.0f, 290.0f);
+    player.tap(middle + 260.0f, 236.0f);
     CHECK(game.fpsLimit() == 120);
     host.screenRate = 90;  // for example on another screen
     CHECK(game.fpsLimit() == 90);
     host.screenRate = 144;
-    player.tap(middle + 362.0f, 290.0f);
+    player.tap(middle + 375.0f, 236.0f);
     CHECK(game.fpsLimit() == 144 && game.save().fps == 0);
-    player.tap(middle + 325.0f, 206.0f);
+    player.tap(middle + 337.0f, 168.0f);
     CHECK(game.save().quality == 2);
-    player.tap(middle - 47.0f, 374.0f);
+    player.tap(middle - 45.0f, 304.0f);
     CHECK(game.save().sound == 0);
-    player.tap(middle + 325.0f, 374.0f);
+    player.tap(middle + 337.0f, 304.0f);
     CHECK(game.save().sound == 2);
-    player.tap(middle + 325.0f, 458.0f);
+    player.tap(middle - 45.0f, 372.0f);
+    CHECK(game.save().bots == 0);
+    player.tap(middle + 337.0f, 440.0f);
     CHECK(game.save().lookSpeed == 2);
-    player.tap(middle, 760.0f);
+
+    // Move the fire button, make it larger and more see-through.
+    player.tap(middle + 146.0f, 644.0f);
+    CHECK(game.popup() == Popup::kControls);
+    const auto place = [&](float x, float y) {
+        const float scale = static_cast<float>(kHeight) / 900.0f;
+        return Point2{(x < 0.0f ? player.width() + x : x) * scale, y * scale};
+    };
+    player.frame({{PointerEvent::Type::kDown, 0, place(-286.0f, 606.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 0, place(-336.0f, 576.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 0, place(-386.0f, 546.0f)}});
+    player.frame({{PointerEvent::Type::kUp, 0, place(-386.0f, 546.0f)}});
+    const ControlLayout::Change& moved = game.save().controls.change(1);
+    CHECK(std::fabs(moved.x + 100.0f) < 1.0f && std::fabs(moved.y + 60.0f) < 1.0f);
+    player.tap(middle + 60.0f, 156.0f);
+    CHECK(moved.scale > 1.1f && moved.scale < 1.5f);
+    player.tap(middle - 60.0f, 216.0f);
+    CHECK(moved.opacity > 0.2f && moved.opacity < 0.6f);
+    CHECK(game.save().controls.change(2).isNormal());
+    player.picture("30-edit-controls");
+    player.tap(middle - 188.0f, 301.0f);
+    CHECK(moved.isNormal());
+    player.tap(middle + 188.0f, 301.0f);
+    CHECK(game.popup() == Popup::kSettings);
+    player.tap(middle, 790.0f);
     CHECK(game.popup() == Popup::kNone);
 
     // Team size, then search, cancel and search again until the match loads.
@@ -331,60 +367,22 @@ int main(int argc, char** argv) {
         player.wait(0.2f);
     }
 
-    // Out of the plane, down to the island.
+    // The waiting island: other players come, targets are there to practice.
     CHECK(game.screen() == Screen::kMatch);
-    const Player& hero = game.match().player();
-    CHECK(hero.travel() == Travel::kPlane);
-    player.wait(9.0f);
-    player.picture("12-plane");
-    player.tap(-214.0f, 690.0f);
-    CHECK(hero.travel() == Travel::kFalling);
-    player.wait(0.5f);
-    player.picture("13-falling");
-    for (float t = 0.0f; t < 40.0f && hero.travel() != Travel::kGliding; t += 0.2f) {
-        player.wait(0.2f);
-    }
-    CHECK(hero.travel() == Travel::kGliding);
-    for (float t = 0.0f; t < 40.0f && hero.travel() == Travel::kGliding; t += 0.2f) {
-        player.wait(0.2f);
-    }
-
-    // Walk with the stick, turn with a second finger, then use every movement button.
-    game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
-    game.match().lookTo(0.0f, -0.1f);
-    const Vec3 before = hero.position();
-    const float scale = static_cast<float>(kHeight) / 900.0f;
-    const auto at = [scale](float x, float y) { return Point2{x * scale, y * scale}; };
-    const float stick = 40.0f * 900.0f / kHeight + 210.0f;
-    player.frame({{PointerEvent::Type::kDown, 1, at(stick, 690.0f)}});
-    player.frame({{PointerEvent::Type::kMove, 1, at(stick, 590.0f)}});
-    player.wait(1.0f);
-    CHECK(hero.position().z < before.z - 3.0f);
-    const float yaw = game.match().yaw();
-    player.frame({{PointerEvent::Type::kDown, 2, at(1200.0f, 300.0f)}});
-    player.frame({{PointerEvent::Type::kMove, 2, at(1300.0f, 300.0f)}});
-    CHECK(game.match().yaw() > yaw + 0.3f);
-    player.picture("14-walking");
-    player.frame({{PointerEvent::Type::kUp, 1, {}}, {PointerEvent::Type::kUp, 2, {}}});
-    player.wait(0.5f);
-    player.tap(-116.0f, 780.0f);
-    CHECK(hero.stance() == Stance::kCrouch);
-    player.tap(-278.0f, 812.0f);
-    CHECK(hero.stance() == Stance::kProne);
-    player.picture("15-prone");
-    player.tap(-98.0f, 620.0f);  // jump first gets up
-    CHECK(hero.stance() == Stance::kStand);
-    player.frame({{PointerEvent::Type::kDown, 3, at(player.width() - 98.0f, 620.0f)}});
-    player.frame({{PointerEvent::Type::kUp, 3, {}}});
-    CHECK(hero.travel() == Travel::kAir);
-    player.wait(1.0f);
-
+    CHECK(game.match().phase() == Match::Phase::kWaiting);
+    game.match().holdWaiting();
+    player.wait(2.0f);
+    game.match().lookTo(-0.5f, -0.12f);
+    player.picture("11-waiting-island");
+    const auto at = [](float x, float y) {
+        const float scale = static_cast<float>(kHeight) / 900.0f;
+        return Point2{x * scale, y * scale};
+    };
     // Weapons: pick up, aim, shoot, reload, change, bag, grenade.
     Battle& battle = game.match().battle();
     CHECK(battle.bag().current() == Weapon::kFists);
     CHECK(battle.loot()[0].loot == Loot::kRifle);
     const Vec3 rifle = battle.loot()[0].place;
-    game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
     battle.bag().take(Loot::kBackpack, 3);
     battle.bag().take(Loot::kRifle, 30);
     battle.bag().take(Loot::kPistol, 12);
@@ -392,8 +390,8 @@ int main(int argc, char** argv) {
     battle.bag().take(Loot::kGrenade, 2);
     battle.bag().take(Loot::kMedkit, 1);
     CHECK(rifle.y > 0.0f);
-    const Target target = battle.targets()[1];
-    game.match().player().placeOnGround(game.world(), target.place.x + std::sin(target.turn) * 9.0f,
+    const Target target = battle.targets()[0];
+    game.match().player().placeOnGround(game.waitingWorld(), target.place.x + std::sin(target.turn) * 9.0f,
                                         target.place.z - std::cos(target.turn) * 9.0f);
     player.wait(0.5f);
     const auto aimAt = [&](float height) {
@@ -448,7 +446,7 @@ int main(int argc, char** argv) {
     }
     player.tap(bag + 1098.0f, 654.0f);
     CHECK(game.popup() == Popup::kSettings);
-    player.tap(middle, 760.0f);
+    player.tap(middle, 790.0f);
     CHECK(game.popup() == Popup::kBag);
     player.tap(bag + 1130.0f, 60.0f);
     CHECK(game.popup() == Popup::kNone);
@@ -461,6 +459,14 @@ int main(int argc, char** argv) {
     player.tap(-444.0f, 742.0f);
     CHECK(battle.bag().grenades() == 1);
     player.wait(3.0f);
+    // Lean to both sides and back.
+    player.tap(60.0f + 178.0f, 344.0f);
+    CHECK(game.match().lean() < -0.9f);
+    player.tap(60.0f + 284.0f, 344.0f);
+    CHECK(game.match().lean() > 0.9f);
+    player.picture("32-lean");
+    player.tap(60.0f + 284.0f, 344.0f);
+    CHECK(std::fabs(game.match().lean()) < 0.1f);
     // A menu in the middle of a throw keeps the grenade.
     player.frame({{PointerEvent::Type::kDown, 4, at(player.width() - 444.0f, 742.0f)}});
     player.wait(0.2f);
@@ -476,8 +482,63 @@ int main(int argc, char** argv) {
     battle.bag().hurt(100.0f);
     player.tap(122.0f, 458.0f);
     CHECK(battle.bag().healing());
-    player.wait(3.2f);
+    player.wait(1.0f);
+    player.picture("33-healing");
+    player.wait(2.0f);
+    player.picture("34-healed");
+    player.wait(0.4f);
     CHECK_NEAR(battle.bag().health(), 175.0f);
+
+    // Out of the plane, down to the island.
+    // START NOW ends the waiting. Nothing from the practice is kept.
+    player.tap(middle, 196.0f);
+    CHECK(game.match().phase() == Match::Phase::kPlaying);
+    CHECK(!battle.bag().owns(Weapon::kRifle) && battle.bag().health() == Inventory::kFullHealth);
+    CHECK(game.match().fightersAlive() == 32);
+    player.keepAlive = true;  // bots may shoot during the next steps
+    const Player& hero = game.match().player();
+    CHECK(hero.travel() == Travel::kPlane);
+    player.wait(8.0f);
+    player.picture("12-plane");
+    player.tap(-274.0f, 390.0f);
+    CHECK(hero.travel() == Travel::kFalling);
+    player.wait(0.5f);
+    player.picture("13-falling");
+    for (float t = 0.0f; t < 40.0f && hero.travel() != Travel::kGliding; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    CHECK(hero.travel() == Travel::kGliding);
+    for (float t = 0.0f; t < 40.0f && hero.travel() == Travel::kGliding; t += 0.2f) {
+        player.wait(0.2f);
+    }
+
+    // Walk with the stick, turn with a second finger, then use every movement button.
+    game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
+    game.match().lookTo(0.0f, -0.1f);
+    const Vec3 before = hero.position();
+    const float stick = 40.0f * 900.0f / kHeight + 210.0f;
+    player.frame({{PointerEvent::Type::kDown, 1, at(stick, 690.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 1, at(stick, 590.0f)}});
+    player.wait(1.0f);
+    CHECK(hero.position().z < before.z - 3.0f);
+    const float yaw = game.match().yaw();
+    player.frame({{PointerEvent::Type::kDown, 2, at(1200.0f, 300.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 2, at(1300.0f, 300.0f)}});
+    CHECK(game.match().yaw() > yaw + 0.3f);
+    player.picture("14-walking");
+    player.frame({{PointerEvent::Type::kUp, 1, {}}, {PointerEvent::Type::kUp, 2, {}}});
+    player.wait(0.5f);
+    player.tap(-116.0f, 780.0f);
+    CHECK(hero.stance() == Stance::kCrouch);
+    player.tap(-278.0f, 812.0f);
+    CHECK(hero.stance() == Stance::kProne);
+    player.picture("15-prone");
+    player.tap(-98.0f, 620.0f);  // jump first gets up
+    CHECK(hero.stance() == Stance::kStand);
+    player.frame({{PointerEvent::Type::kDown, 3, at(player.width() - 98.0f, 620.0f)}});
+    player.frame({{PointerEvent::Type::kUp, 3, {}}});
+    CHECK(hero.travel() == Travel::kAir);
+    player.wait(1.0f);
 
     // The big map, and pause with the way back to the lobby.
     player.tap(188.0f, 138.0f);
@@ -509,21 +570,38 @@ int main(int argc, char** argv) {
     player.wait(0.1f);
     CHECK(game.popup() == Popup::kNone);
 
-    // Without health the match is over. TRY AGAIN starts a new one.
+    // Without health the match is over. PLAY AGAIN starts a new one.
+    player.keepAlive = false;
+    const int coins = game.save().coins;
     battle.bag().hurt(500.0f);
     player.wait(2.4f);
     CHECK(game.popup() == Popup::kOut);
+    CHECK(!game.match().won() && game.match().rank() > 1);
+    CHECK(game.save().coins > coins);
     player.picture("24-eliminated");
-    player.tap(middle + 168.0f, 634.0f);
+    player.tap(middle + 168.0f, 684.0f);
     CHECK(game.popup() == Popup::kNone);
     for (float t = 0.0f; t < 10.0f && game.screen() != Screen::kMatch; t += 0.2f) {
         player.wait(0.2f);
     }
     CHECK(game.screen() == Screen::kMatch);
     CHECK(!game.match().eliminated() && battle.bag().health() == Inventory::kFullHealth);
-    game.backPressed();
-    player.wait(0.1f);
-    player.tap(middle, 598.0f);
+    // The last one on the island wins.
+    player.tap(middle, 196.0f);
+    game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
+    player.keepAlive = true;
+    player.wait(0.6f);
+    CHECK(!game.match().won());
+    for (Bot& bot : game.match().bots().list()) {
+        bot.alive = false;
+    }
+    player.wait(1.0f);
+    CHECK(game.match().won() && game.match().rank() == 1);
+    player.picture("35-won");
+    player.wait(3.0f);
+    CHECK(game.popup() == Popup::kOut && game.save().wins == 1);
+    player.picture("36-winner");
+    player.tap(middle - 168.0f, 684.0f);
     CHECK(game.screen() == Screen::kLobby);
     CHECK(game.popup() == Popup::kNone);
 

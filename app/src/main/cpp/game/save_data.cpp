@@ -8,7 +8,7 @@
 namespace totoyo {
 namespace {
 
-constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky", "pack"};
+constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky", "pack", "drop"};
 constexpr int kMostCoins = 9999999;
 
 std::string itemKey(Shelf shelf, std::size_t item) {
@@ -63,11 +63,14 @@ std::string SaveData::toText() const {
         << "quality=" << quality << "\n"
         << "frameRate=" << fps << "\n"
         << "lookSpeed=" << lookSpeed << "\n"
+        << "bots=" << bots << "\n"
+        << "wins=" << wins << "\n"
         << "sound=" << sound << "\n"
         << "effects=" << (effects ? 1 : 0) << "\n"
         << "showFps=" << (showFps ? 1 : 0) << "\n"
         << "giftDay=" << lastGiftDay << "\n"
         << "dataOffered=" << (dataOffered ? 1 : 0) << "\n";
+    out << controls.toText();
     for (const std::string& key : bought) {
         out << "own=" << key << "\n";
     }
@@ -95,6 +98,10 @@ SaveData SaveData::fromText(const std::string& text) {
             }
             continue;
         }
+        if (key == "control") {
+            save.controls.readLine(value);
+            continue;
+        }
         if (key == "wear") {
             wear.insert(value);
             continue;
@@ -117,6 +124,10 @@ SaveData SaveData::fromText(const std::string& text) {
         } else if (key == "frameRate" && (number == 0 || number == 30 || number == 60 ||
                                           number == 90 || number == 120)) {
             save.fps = limited(0, 120);
+        } else if (key == "bots") {
+            save.bots = limited(0, 2);
+        } else if (key == "wins") {
+            save.wins = limited(0, 1000000);
         } else if (key == "sound") {
             save.sound = limited(0, 2);
         } else if (key == "lookSpeed") {

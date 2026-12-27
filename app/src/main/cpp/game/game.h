@@ -46,13 +46,14 @@ public:
     Mixer& mixer() { return mixer_; }
 
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
-    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky,
+    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls,
                        kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
     Match& match() { return match_; }
     const WorldMap& world() const { return world_; }
+    const WorldMap& waitingWorld() const { return waitingWorld_; }
 
 private:
     struct Gpu {
@@ -67,7 +68,7 @@ private:
         GLuint sky = 0;
     };
     // What the side panel in the lobby shows.
-    enum class Wardrobe { kClosed, kStore, kOutfits, kBlades, kPets, kSkies, kPacks };
+    enum class Wardrobe { kClosed, kStore, kOutfits, kBlades, kPets, kSkies, kPacks, kDrops };
     struct Choice {
         Shelf shelf = Shelf::kOutfit;
         std::size_t item = 0;
@@ -104,6 +105,10 @@ private:
     void drawPopup(Ui& ui);
     void drawSettings(Ui& ui, Rect box);
     void drawLucky(Ui& ui, Rect box);
+    void drawResult(Ui& ui, Rect box);
+    void drawControlEditor(Ui& ui);  // in control_editor.cpp
+    // Pays the coins for a match once.
+    void reward();
 
     // The backpack screen of the match, in backpack_screen.cpp.
     enum class BagPage { kBackpack, kCharacter, kVehicle };
@@ -153,7 +158,10 @@ private:
 
     Matchmaking matchmaking_;
     WorldMap world_;
-    Match match_{world_};
+    WorldMap waitingWorld_;
+    Match match_{world_, waitingWorld_};
+    int reward_ = -1;          // coins of the last match, -1: not paid yet
+    std::size_t editing_ = 1;  // the chosen control in the editor
     bool worldBuilt_ = false;
     Wardrobe wardrobe_ = Wardrobe::kClosed;
     Choice preview_;

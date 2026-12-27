@@ -1,18 +1,23 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 #include "audio/sounds.h"
 #include "game/battle.h"
+#include "game/bots.h"
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
 #include "scenes/hero_motion.h"
 #include "scenes/thumbnails.h"
+#include "ui/control_layout.h"
 #include "ui/match_controls.h"
 #include "ui/ui.h"
+#include "world/navigation.h"
 #include "world/player.h"
+#include "world/safe_zone.h"
 #include "world/world_map.h"
 #include "world/world_view.h"
 
@@ -21,20 +26,41 @@ namespace totoyo {
 // GPU models that only the match needs.
 struct MatchModels {
     WorldView world;
+    WorldView waiting;
     BattleModels battle;
     Thumbnails pictures;
     Mesh plane;
     Mesh parachute;
+    // Bots share a few looks, each with a simple form for the distance.
+    static constexpr std::size_t kLooks = 8;
+    std::array<Hero, kLooks> fighters;
+    std::array<Hero, kLooks> farFighters;
+    std::array<Mesh, kDrops.size()> stars;
+    std::array<Mesh, kDrops.size()> comets;
+    std::array<Mesh, kDrops.size()> waves;
+    Mesh plus;
+    Mesh wall;  // edge of the safe zone, 1 wide and 1 high
 
     void build();
 };
 
-// One visit to the island: the flight, the jump, moving around and fighting.
+// One match: waiting for players on a small island, the flight, the jump and the fight until
+// only one team is left.
 class Match {
 public:
-    explicit Match(const WorldMap& world) : world_(world) {}
+    Match(const WorldMap& island, const WorldMap& waiting)
+        : island_(island), waiting_(waiting), islandWays_(island), waitingWays_(waiting) {}
 
-    void start(uint32_t seed);
+    enum class Phase { kWaiting, kPlaying };
+    static constexpr float kWaitSeconds = 32.0f;
+
+    // Begins on the waiting island.
+    void start(uint32_t seed, int teamSize, BotLevel level);
+    // More time on the waiting island, for tests.
+    void holdWaiting() { waitLeft_ = 1000.0f; }
+    float lean() const { return lean_; }
+    // Ends the waiting: everybody is in the plane.
+    void beginFlight();
     // events may come from many fingers. With active off the world stands still behind a menu.
     void update(Ui& ui, const std::vector<PointerEvent>& events, float unitsPerPixel, bool active,
                 float lookSpeed, float stepSeconds);
@@ -46,15 +72,32 @@ public:
     void drop(Loot loot, int amount);
     // Look of the backpack, a place in kPacks.
     void setPackDesign(std::size_t design) { packDesign_ = design; }
-    void drawMap(Ui& ui, Rect rect) const;
+    // Look of the way down, a place in kDrops.
+    void setDropStyle(std::size_t style) { dropStyle_ = style; }
+    void setControls(const ControlLayout& layout) { layout_ = layout; }
+    void drawMap(Ui& ui, Rect rect, const MatchModels& models) const;
 
     bool wantsPause() const { return controls_.pressed(MatchButton::kPause); }
     bool wantsMap() const { return controls_.pressed(MatchButton::kMap); }
     bool wantsBag() const { return controls_.pressed(MatchButton::kBag); }
+    Phase phase() const { return phase_; }
+    const SafeZone& zone() const { return zone_; }
+    Bots& bots() { return bots_; }
+    const Bots& bots() const { return bots_; }
+    // The match is over for the player: won or eliminated.
+    bool finished() const { return won_ || eliminated_; }
+    bool won() const { return won_; }
+    float sinceFinished() const { return sinceFinished_; }
+    int rank() const { return rank_; }
+    int kills() const { return kills_; }
+    float secondsPlayed() const { return played_; }
+    int teamsAlive() const { return bots_.teamsAlive(!eliminated_); }
+    int teamsAtStart() const { return teamsAtStart_; }
+    int fightersAlive() const { return bots_.alive() + (eliminated_ ? 0 : 1); }
+    // Name of who ended the match for the player. Empty for the zone or a fall.
+    const std::string& endedBy() const { return endedBy_; }
     // True from the moment the player has no health left.
     bool eliminated() const { return eliminated_; }
-    // Seconds since then.
-    float sinceEliminated() const { return sinceEliminated_; }
 
     const Battle& battle() const { return battle_; }
     Battle& battle() { return battle_; }
@@ -75,7 +118,45 @@ public:
     Vec3 eye() const { return camera_.eye; }
 
 private:
+    struct Mote {
+        enum class Kind { kStar, kPlus, kWave };
+        Kind kind = Kind::kStar;
+        std::size_t style = 0;
+        Vec3 place;
+        Vec3 velocity;
+        float size = 0.1f;
+        float age = 0.0f;
+        float life = 1.0f;
+        float turn = 0.0f;
+    };
+    struct Feed {
+        std::string by;
+        std::string victim;
+        Icon icon = Icon::kRifle;
+        int mine = 0;  // 1 the player did it, 2 it was done to the player
+        float age = 0.0f;
+    };
+
+    float random();
+    const WorldMap& here() const { return phase_ == Phase::kWaiting ? waiting_ : island_; }
+    Bots::Scene scene();
+    void updateFighters(float stepSeconds);
+    void applyHits();
+    void updateZone(float stepSeconds);
+    void updateMotes(float stepSeconds);
+    void trail(const Player& body, std::size_t style, Travel before, float amount, float stepSeconds);
+    void burst(Vec3 place, std::size_t style, int count, float speed);
+    void finish(bool won);
     void updateCamera(float stepSeconds);
+    void drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
+    void drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
+    void drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,
+                   float seconds) const;
+    void drawZone(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
+    void drawStatus(Ui& ui) const;
+    void drawFeed(Ui& ui) const;
+    void drawTeam(Ui& ui, const SceneRenderer& renderer) const;
+    std::string nameOf(int fighter) const;
     void updateBattle(float stepSeconds);
     bool onFeet() const;
     Mat4 playerPlace() const;
@@ -88,7 +169,36 @@ private:
     void drawCompass(Ui& ui) const;
     void drawMiniMap(Ui& ui, GLuint mapPicture) const;
 
-    const WorldMap& world_;
+    const WorldMap& island_;
+    const WorldMap& waiting_;
+    Navigation islandWays_;
+    Navigation waitingWays_;
+    Phase phase_ = Phase::kWaiting;
+    Bots bots_;
+    SafeZone zone_;
+    ControlLayout layout_;
+    std::vector<Mote> motes_;
+    std::vector<Feed> feed_;
+    uint32_t seed_ = 1;
+    uint32_t state_ = 1;
+    float waitLeft_ = 0.0f;
+    float flash_ = 0.0f;       // white light when the scene changes
+    float played_ = 0.0f;
+    float sinceFinished_ = 0.0f;
+    float outside_ = 0.0f;     // seconds outside of the zone
+    float shownHealth_ = Inventory::kFullHealth;
+    float gain_ = 0.0f;        // health that was just added
+    float sinceGain_ = 10.0f;
+    float lean_ = 0.0f;
+    int leanTo_ = 0;
+    int kills_ = 0;
+    int rank_ = 0;
+    int teamsAtStart_ = 32;
+    bool won_ = false;
+    bool inZone_ = true;
+    std::string endedBy_;
+    std::vector<Travel> botTravel_;
+    std::size_t dropStyle_ = 0;
     Player player_;
     HeroMotion motion_;
     HeroPose pose_;
@@ -102,7 +212,6 @@ private:
     float pivotHeight_ = 1.5f;
     float aim_ = 0.0f;        // 0 to 1 while the camera moves to the weapon
     float sinceShot_ = 10.0f;
-    float sinceEliminated_ = 0.0f;
     int stepsHeard_ = 0;
     std::size_t packDesign_ = 0;
     Travel lastTravel_ = Travel::kPlane;

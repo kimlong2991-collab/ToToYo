@@ -8,6 +8,8 @@
 #include "tests/check.h"
 #include "ui/match_controls.h"
 #include "world/player.h"
+#include "world/navigation.h"
+#include "world/safe_zone.h"
 #include "world/world_map.h"
 
 using namespace totoyo;
@@ -43,7 +45,7 @@ void groundHasNoSteps(const WorldMap& world) {
 }
 
 void buildingsStandWell(const WorldMap& world) {
-    CHECK(world.buildings().size() > 25);
+    CHECK(world.buildings().size() > 40);
     CHECK(world.places().size() == 7);
     const auto& buildings = world.buildings();
     for (std::size_t i = 0; i < buildings.size(); ++i) {
@@ -157,19 +159,19 @@ void speedsAndDirectionsAreRight(const WorldMap& world) {
     CHECK(north.z < start.z - 5.0f && std::fabs(north.x - start.x) < 0.6f);
     const Vec3 east = walk(world, player, 3.14159265f / 2.0f, 1.5f).position();
     CHECK(east.x > start.x + 5.0f && std::fabs(east.z - start.z) < 0.6f);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 5.0f);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f, true).speed(), 7.4f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 5.6f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f, true).speed(), 8.4f);
 
     PlayerInput crouch;
     crouch.crouch = true;
     player.update(world, crouch, kFrame);
     CHECK(player.stance() == Stance::kCrouch);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 2.4f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 2.9f);
     PlayerInput prone;
     prone.prone = true;
     player.update(world, prone, kFrame);
     CHECK(player.stance() == Stance::kProne);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 1.1f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 1.35f);
     // Sprinting gets the player up.
     CHECK(walk(world, player, 0.0f, 1.0f, true).stance() == Stance::kStand);
 }
@@ -311,8 +313,9 @@ void fingersWorkTogether() {
     ui.begin({1600, 900, 0, 0}, {}, 0.0f);
     MatchControls controls;
     const auto frame = [&](std::vector<PointerEvent> events) {
-        controls.layout(ui, {{MatchButton::kJump, 1500.0f, 560.0f, 70.0f, 0.0f},
-                             {MatchButton::kRifle, 1400.0f, 60.0f, 30.0f, 130.0f}});
+        controls.layout({{MatchButton::kJump, 1500.0f, 560.0f, 70.0f, 0.0f},
+                             {MatchButton::kRifle, 1400.0f, 60.0f, 30.0f, 130.0f}},
+                        {MatchButton::kStick, 234.0f, 690.0f, 118.0f, 0.0f});
         controls.update(events, 1.0f);
     };
     frame({});
@@ -345,6 +348,70 @@ void fingersWorkTogether() {
     CHECK(!controls.pressed(MatchButton::kRifle));
 }
 
+void botsFindTheirWay(const WorldMap& world) {
+    Navigation navigation(world);
+    int tried = 0;
+    for (const Vec3 spot : world.lootSpots()) {
+        if (spot.y - world.groundAt(spot.x, spot.z) > 1.0f) {
+            continue;  // upper floors are for players
+        }
+        ++tried;
+        Vec3 from = spot + Vec3{18.0f, 0.0f, 14.0f};
+        from.y = navigation.floorAt(from.x, from.z);
+        std::vector<Vec3> way;
+        CHECK(navigation.find(from, spot, &way));
+        CHECK(!way.empty() && std::hypot(way.back().x - spot.x, way.back().z - spot.z) < 1.2f);
+    }
+    CHECK(tried > 80);
+    // Far goals give the first part, and the sea has no way.
+    std::vector<Vec3> way;
+    CHECK(navigation.find({20.0f, 7.0f, 40.0f}, {150.0f, 0.0f, -150.0f}, &way));
+    CHECK(way.back().x > 40.0f && way.back().z < 20.0f);
+    CHECK(!navigation.isOpen(345.0f, 0.0f));
+}
+
+void zoneGetsSmaller(const WorldMap& world) {
+    for (uint32_t seed = 1; seed < 30; ++seed) {
+        SafeZone zone;
+        zone.start(world, seed);
+        Circle before = zone.now();
+        float seconds = 0.0f;
+        while (!zone.finished() && seconds < 1000.0f) {
+            // The next circle is always inside the current one.
+            const float gap = std::hypot(zone.next().x - zone.now().x, zone.next().z - zone.now().z);
+            CHECK(gap + zone.next().radius < zone.now().radius + 0.1f);
+            zone.update(0.1f);
+            seconds += 0.1f;
+            CHECK(zone.now().radius <= before.radius + 1e-3f);
+            before = zone.now();
+        }
+        CHECK(seconds > 300.0f && seconds < 520.0f);
+        CHECK(zone.now().radius == 0.0f);
+        CHECK(world.groundAt(zone.now().x, zone.now().z) > -0.5f);
+    }
+}
+
+void waitingIslandIsReady() {
+    WorldMap world;
+    world.generate(WorldMap::Kind::kWaiting);
+    CHECK(world.targetStands().size() == 12);
+    CHECK(world.lootSpots().size() >= 8);
+    Player player;
+    player.placeOnGround(world, 0.0f, 8.0f);
+    CHECK(player.position().y > 1.0f);
+    // The sea is all around.
+    for (int i = 0; i < 24; ++i) {
+        const float a = static_cast<float>(i) * 0.2618f;
+        CHECK(world.groundAt(std::cos(a) * 95.0f, std::sin(a) * 95.0f) < 0.0f);
+    }
+    // The targets can be seen from the tables.
+    for (const WorldMap::Stand& stand : world.targetStands()) {
+        const Vec3 from{0.0f, world.groundAt(0.0f, -13.0f) + 1.5f, -13.0f};
+        const Vec3 way = stand.place + Vec3{0.0f, 1.1f, 0.0f} - from;
+        CHECK(!world.cast(from, normalize(way), length(way) - 0.3f).hit);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -362,5 +429,8 @@ int main() {
     randomWalkNeverBreaks(world);
     cameraPathStopsAtWalls(world);
     fingersWorkTogether();
+    botsFindTheirWay(world);
+    zoneGetsSmaller(world);
+    waitingIslandIsReady();
     return finishTests("world_tests");
 }

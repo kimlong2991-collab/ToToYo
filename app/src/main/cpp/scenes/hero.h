@@ -25,6 +25,11 @@ struct HeroPose {
     float legSwing[2] = {0.0f, 0.0f};
     float legOut[2] = {0.05f, 0.05f};
     float knee[2] = {0.0f, 0.0f};
+    float ankle[2] = {0.0f, 0.0f};  // toes up is positive
+    float roll = 0.0f;      // the whole body leans into a curve, to the right is positive
+    float sideLean = 0.0f;  // only the upper body leans, to look around a corner
+    float tip = 0.0f;       // turns it towards the mouth
+    int inHand = -1;        // a Gear that the right hand holds, for example a drink
     float breath = 0.0f;
     bool bladeInHand = true;  // otherwise it is worn on the back
 
@@ -45,7 +50,10 @@ struct HeroPose {
 // The player's character: stiff parts moved by joints, so any pose or animation is possible.
 class Hero {
 public:
-    void build(const Item& outfit, const Item& blade);
+    static constexpr Color kSilverHair = rgb(0xEDEFFA);
+    void build(const Item& outfit, const Item& blade, Color hair = kSilverHair);
+    // A simple form of the same character, for the distance.
+    void buildFar(const Item& outfit, Color hair);
     void destroy();
     // gear is needed only when something is held or worn.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
@@ -55,10 +63,11 @@ public:
 
 private:
     enum Part { kHips, kChest, kHead, kUpperArmLeft, kUpperArmRight, kForearmLeft, kForearmRight,
-                kThighLeft, kThighRight, kShinLeft, kShinRight, kScarf, kHilt, kEdge, kPartCount };
+                kThighLeft, kThighRight, kShinLeft, kShinRight, kFootLeft, kFootRight, kScarf, kHilt, kEdge, kPartCount };
 
     std::array<Mesh, kPartCount> parts_;
     Vec3 bladeLight_;
+    bool far_ = false;
 };
 
 }  // namespace totoyo

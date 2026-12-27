@@ -12,6 +12,8 @@ add_library(totoyo_game STATIC
     core/mat4.cpp
     game/backpack_screen.cpp
     game/battle.cpp
+    game/bots.cpp
+    game/control_editor.cpp
     game/data_pack.cpp
     game/game.cpp
     game/inventory.cpp
@@ -34,9 +36,12 @@ add_library(totoyo_game STATIC
     scenes/props.cpp
     scenes/thumbnails.cpp
     scenes/title_scene.cpp
+    ui/control_layout.cpp
     ui/match_controls.cpp
     ui/ui.cpp
+    world/navigation.cpp
     world/player.cpp
+    world/safe_zone.cpp
     world/world_map.cpp
     world/world_view.cpp)
 target_include_directories(totoyo_game PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

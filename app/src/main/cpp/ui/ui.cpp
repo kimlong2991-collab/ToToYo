@@ -17,6 +17,7 @@ constexpr float kLeastWidth = 1560.0f;
 void Ui::begin(const ScreenSize& screen, const std::vector<PointerEvent>& events,
                float stepSeconds) {
     clicks_ = 0;
+    fingerMove_ = {};
     unitsPerPixel_ = std::max(kDesignHeight / static_cast<float>(screen.height),
                               kLeastWidth / static_cast<float>(screen.width));
     width_ = static_cast<float>(screen.width) * unitsPerPixel_;
@@ -39,6 +40,13 @@ void Ui::begin(const ScreenSize& screen, const std::vector<PointerEvent>& events
         }
         event.pixels = {event.pixels.x * unitsPerPixel_, event.pixels.y * unitsPerPixel_};
         events_.push_back(event);
+        if (event.type == PointerEvent::Type::kMove) {
+            fingerMove_.x += event.pixels.x - finger_.x;
+            fingerMove_.y += event.pixels.y - finger_.y;
+        }
+        if (event.type != PointerEvent::Type::kCancel) {
+            finger_ = event.pixels;
+        }
         if (event.type == PointerEvent::Type::kUp || event.type == PointerEvent::Type::kCancel) {
             pointer_ = -1;
         }
@@ -230,6 +238,19 @@ void Ui::progressBar(Rect rect, float amount) {
         draw_.glow(fill, colors::kGold.withAlpha(0.45f), 14.0f, 2.0f, inner);
         draw_.panel(fill, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 2.0f, inner});
     }
+}
+
+float Ui::slider(std::string_view name, Rect rect, float value) {
+    const float radius = rect.h * 0.5f;
+    if (touch(name, rect.grown(10.0f)).held) {
+        value = std::clamp((finger_.x - rect.x - radius) / (rect.w - radius * 2.0f), 0.0f, 1.0f);
+    }
+    const Rect line{rect.x + radius, rect.centerY() - 6.0f, rect.w - radius * 2.0f, 12.0f};
+    draw_.panel(line, {colors::kNavy, colors::kNavy, colors::kSoft.withAlpha(0.5f), 2.0f, 6.0f, 0.0f});
+    draw_.panel({line.x, line.y, line.w * value, line.h}, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 6.0f, 0.0f});
+    const float x = line.x + line.w * value;
+    draw_.panel({x - radius, rect.y, rect.h, rect.h}, {colors::kWhite, rgb(0xD8E2FF), colors::kInk, 2.0f, radius, 0.0f});
+    return value;
 }
 
 int Ui::choices(std::string_view name, const std::vector<std::string_view>& texts, int chosen,

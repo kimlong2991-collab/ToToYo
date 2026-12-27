@@ -5,10 +5,10 @@
 
 namespace totoyo {
 
-void MatchControls::layout(const Ui& ui, std::vector<Button> buttons) {
+void MatchControls::layout(std::vector<Button> buttons, const Button& stick) {
     buttons_ = std::move(buttons);
-    stickHome_ = {ui.left() + 210.0f, ui.height() - 210.0f};
-    stickAreaRight_ = ui.width() * 0.40f;
+    stickHome_ = {stick.x, stick.y};
+    stickRadius_ = stick.radius;
     const bool steering = std::any_of(fingers_.begin(), fingers_.end(),
                                       [](const Finger& f) { return f.job == Job::kStick; });
     if (!steering) {
@@ -25,8 +25,8 @@ void MatchControls::release() {
 }
 
 void MatchControls::steer(Point2 at) {
-    const float x = (at.x - stickCenter_.x) / kStickRadius;
-    const float y = (stickCenter_.y - at.y) / kStickRadius;
+    const float x = (at.x - stickCenter_.x) / stickRadius_;
+    const float y = (stickCenter_.y - at.y) / stickRadius_;
     const float push = std::hypot(x, y);
     const float scale = push > 1.0f ? 1.0f / push : 1.0f;
     // A small dead zone, so a resting thumb does not move the player.
@@ -55,10 +55,12 @@ void MatchControls::touchDown(int id, Point2 at) {
     }
     const bool steering = std::any_of(fingers_.begin(), fingers_.end(),
                                       [](const Finger& f) { return f.job == Job::kStick; });
-    if (!steering && at.x < stickAreaRight_ && at.y > 380.0f) {
+    // Also around the stick, because a thumb does not land exactly.
+    if (!steering && std::fabs(at.x - stickHome_.x) < stickRadius_ * 2.6f &&
+        std::fabs(at.y - stickHome_.y) < stickRadius_ * 2.4f) {
         finger.job = Job::kStick;
         // The stick comes to the thumb, unless the thumb is already on it.
-        if (std::hypot(at.x - stickHome_.x, at.y - stickHome_.y) > kStickRadius) {
+        if (std::hypot(at.x - stickHome_.x, at.y - stickHome_.y) > stickRadius_) {
             stickCenter_ = at;
         }
         steer(at);
@@ -125,8 +127,8 @@ bool MatchControls::held(MatchButton id) const {
 }
 
 Point2 MatchControls::stickKnob() const {
-    return {stickCenter_.x + moveX_ * kStickRadius * 0.72f,
-            stickCenter_.y - moveY_ * kStickRadius * 0.72f};
+    return {stickCenter_.x + moveX_ * stickRadius_ * 0.72f,
+            stickCenter_.y - moveY_ * stickRadius_ * 0.72f};
 }
 
 }  // namespace totoyo

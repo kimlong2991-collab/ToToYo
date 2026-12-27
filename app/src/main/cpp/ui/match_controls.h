@@ -9,6 +9,7 @@ namespace totoyo {
 enum class MatchButton {
     kNone, kJump, kCrouch, kProne, kSprint, kAct, kPause, kMap,
     kFire, kFireLeft, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kPistol, kFists,
+    kLeanLeft, kLeanRight, kSkip, kStick,
     kPick0, kPick1, kPick2, kPick3, kPick4, kPick5  // rows of the item list
 };
 
@@ -25,7 +26,7 @@ public:
     };
 
     // Places the buttons. Call before update, each frame, with the buttons in use.
-    void layout(const Ui& ui, std::vector<Button> buttons);
+    void layout(std::vector<Button> buttons, const Button& stick);
     void update(const std::vector<PointerEvent>& events, float unitsPerPixel);
     // Lifts all fingers, for example when a menu opens.
     void release();
@@ -43,7 +44,7 @@ public:
     const std::vector<Button>& buttons() const { return buttons_; }
     Point2 stickCenter() const { return stickCenter_; }
     Point2 stickKnob() const;
-    static constexpr float kStickRadius = 118.0f;
+    float stickRadius() const { return stickRadius_; }
 
 private:
     enum class Job { kStick, kLook, kButton };
@@ -63,7 +64,7 @@ private:
     std::vector<MatchButton> pressed_;
     Point2 stickHome_{0.0f, 0.0f};
     Point2 stickCenter_{0.0f, 0.0f};
-    float stickAreaRight_ = 600.0f;
+    float stickRadius_ = 118.0f;
     float moveX_ = 0.0f;
     float moveY_ = 0.0f;
     float lookX_ = 0.0f;

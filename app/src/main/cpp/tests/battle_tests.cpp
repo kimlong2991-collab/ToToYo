@@ -11,6 +11,7 @@
 
 #include "audio/mixer.h"
 #include "game/battle.h"
+#include "game/bots.h"
 #include "scenes/hero_motion.h"
 #include "tests/check.h"
 #include "world/player.h"
@@ -54,7 +55,7 @@ void raysAgreeWithTheWorld(const WorldMap& world) {
 
 void lootIsFairAndReachable(const WorldMap& world) {
     const std::vector<LootItem> items = spreadLoot(world, 5);
-    CHECK(items.size() > 80);
+    CHECK(items.size() > 120);
     std::set<Loot> kinds;
     for (const LootItem& item : items) {
         kinds.insert(item.loot);
@@ -67,7 +68,6 @@ void lootIsFairAndReachable(const WorldMap& world) {
     CHECK(kinds.size() == kLootCount);
     const std::vector<LootItem> same = spreadLoot(world, 5);
     CHECK(same.size() == items.size() && same.back().loot == items.back().loot);
-    CHECK(world.targetStands().size() > 20);
 }
 
 void bagHasLimits() {
@@ -329,11 +329,11 @@ void legsStayCalm(const WorldMap& world) {
         run(30.0f, 0.10f, false, &most);
         most = 0.0f;
         const int steps = run(6.0f, 1.3f, false, &most);
-        CHECK(most < 17.0f);              // radians per second
-        CHECK(steps > 6 && steps < 30);  // at most five steps per second
+        CHECK(most < 26.0f);              // radians per second
+        CHECK(steps > 6 && steps < 36);  // at most six steps per second
         most = 0.0f;
         run(6.0f, 1.3f, true, &most);
-        CHECK(most < 30.0f);
+        CHECK(most < 36.0f);
     }
 }
 
@@ -399,6 +399,69 @@ void mixerIsCleanAndCalm(const std::string& assets) {
     CHECK(loudest(0, 24000, 0) < 0.001f);
 }
 
+void botsPlayWholeMatches(const WorldMap& world) {
+    for (const int teamSize : {1, 4}) {
+        Navigation navigation(world);
+        Bots bots;
+        Battle battle;
+        SafeZone zone;
+        Player hero;
+        const Flight flight = Flight::across(0.37f);
+        hero.board(flight);
+        bots.gather(77, teamSize, BotLevel::kNormal);
+        CHECK(bots.list().size() == 31);
+        battle.start(world, 5);
+        zone.start(world, 5);
+        const Bots::Scene scene{&world, &navigation, &battle, &zone, &hero, false};
+        bots.boardPlane(scene, flight);
+        std::vector<SoundCue> cues;
+        constexpr float kStep = 1.0f / 30.0f;
+        int armedAtTwoMinutes = 0;
+        int knockouts = 0;
+        float seconds = 0.0f;
+        for (; seconds < 600.0f && bots.teamsAlive(false) > 1; seconds += kStep) {
+            std::vector<Body>& bodies = battle.bodies();
+            bodies.resize(32);
+            for (std::size_t i = 0; i < 31; ++i) {
+                const Bot& bot = bots.list()[i];
+                bodies[i + 1] = {bot.body.position(), bot.eye(), bot.team, bot.alive && bot.body.travel() != Travel::kPlane};
+                // Nobody falls through the world or walks out of it.
+                const Vec3 at = bot.body.position();
+                CHECK(at.y > -Player::kSwimDepth - 0.01f && at.y > world.groundAt(at.x, at.z) - 0.6f);
+                CHECK(bot.bag.used() <= bot.bag.space());
+            }
+            cues.clear();
+            bots.update(scene, kStep, cues);
+            BattleInput input;
+            input.handsFree = false;
+            input.feet = {0.0f, -500.0f, 0.0f};
+            battle.update(world, input, kStep, cues);
+            zone.update(kStep);
+            for (const Hit& hit : battle.takeHits()) {
+                CHECK(hit.grenade || hit.by != hit.victim);  // only an own grenade can hurt
+                const auto& list = bots.list();
+                if (!hit.grenade) {
+                    CHECK(list[static_cast<std::size_t>(hit.by - 1)].team != list[static_cast<std::size_t>(hit.victim - 1)].team);
+                }
+                knockouts += bots.hurt(hit.victim, hit.damage * 0.6f, hit.by, scene) ? 1 : 0;
+            }
+            for (int number = 1; number <= 31; ++number) {
+                const Bot& bot = bots.list()[static_cast<std::size_t>(number - 1)];
+                if (bot.alive && bot.body.travel() != Travel::kPlane && zone.now().outside(bot.body.position()) > 0.0f) {
+                    bots.hurt(number, zone.damage() * kStep, -1, scene);
+                }
+            }
+            if (seconds < 120.0f && seconds + kStep >= 120.0f) {
+                armedAtTwoMinutes = static_cast<int>(std::count_if(bots.list().begin(), bots.list().end(),
+                                                                   [](const Bot& b) { return b.alive && b.armed(); }));
+            }
+        }
+        CHECK(seconds > 120.0f && seconds < 500.0f);  // not too short, and it always ends
+        CHECK(armedAtTwoMinutes * 3 > bots.alive());
+        CHECK(knockouts > 12);
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -408,15 +471,18 @@ int main(int argc, char** argv) {
     }
     WorldMap world;
     world.generate();
+    WorldMap range;  // the waiting island has the targets
+    range.generate(WorldMap::Kind::kWaiting);
     raysAgreeWithTheWorld(world);
     lootIsFairAndReachable(world);
     bagHasLimits();
     weaponsFireEquallyFast();
-    shotsHitTargets(world);
-    wallsStopBullets(world);
-    grenadesExplodeOnce(world);
+    shotsHitTargets(range);
+    wallsStopBullets(range);
+    grenadesExplodeOnce(range);
     lootWaitsForAChoice(world);
     legsStayCalm(world);
+    botsPlayWholeMatches(world);
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");
 }

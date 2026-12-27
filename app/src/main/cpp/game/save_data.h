@@ -7,6 +7,7 @@
 #include <string>
 
 #include "game/catalog.h"
+#include "ui/control_layout.h"
 
 namespace totoyo {
 
@@ -20,6 +21,9 @@ struct SaveData {
     int quality = 1;                              // 0 low, 1 medium, 2 high
     int fps = 0;                                  // 30, 60, 90, 120 or 0: as fast as the screen
     int sound = 2;                                // 0 off, 1 quiet, 2 normal
+    int bots = 1;                                 // 0 easy, 1 normal, 2 hard
+    ControlLayout controls;
+    int wins = 0;
     int lookSpeed = 1;                            // 0 slow, 1 normal, 2 fast
     bool effects = true;
     bool showFps = false;
