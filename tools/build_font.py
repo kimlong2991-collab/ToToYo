@@ -1,0 +1,195 @@
+#!/usr/bin/env python3
+"""Builds app/src/main/assets/ui.font: text and icons as one distance-field picture.
+
+Run it only after changing a font or an icon:  python3 tools/build_font.py
+Needs: pip install pillow numpy opencv-python-headless
+"""
+import math
+import struct
+from pathlib import Path
+
+import cv2
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+HERE = Path(__file__).parent
+OUT = HERE.parent / "app/src/main/assets/ui.font"
+ATLAS = 1024
+GLYPH_PX = 68       # size of one em in the atlas
+SPREAD = 9          # distance range around an edge, in atlas pixels
+SCALE = 8           # glyphs are drawn this much larger first
+CHARS = [chr(c) for c in range(32, 127)]
+
+
+def distance_field(mask):
+    """mask: large 0/255 picture whose size is a multiple of SCALE."""
+    inside = cv2.distanceTransform((mask > 127).astype(np.uint8), cv2.DIST_L2, 5)
+    outside = cv2.distanceTransform((mask <= 127).astype(np.uint8), cv2.DIST_L2, 5)
+    signed = (inside - outside) / SCALE
+    small = cv2.resize(signed, (mask.shape[1] // SCALE, mask.shape[0] // SCALE),
+                       interpolation=cv2.INTER_AREA)
+    return np.clip(127.5 + small / SPREAD * 127.5, 0, 255).astype(np.uint8)
+
+
+def text_glyphs(path, space=1.0):
+    em = GLYPH_PX * SCALE
+    font = ImageFont.truetype(str(path), em)
+    glyphs = []
+    for char in CHARS:
+        advance = font.getlength(char) / em * (space if char == " " else 1.0)
+        left, top, right, bottom = font.getbbox(char, anchor="ls")
+        if right <= left or bottom <= top:
+            glyphs.append((ord(char), None, 0.0, 0.0, advance))
+            continue
+        pad = SPREAD * SCALE
+        width = math.ceil((right - left + 2 * pad) / SCALE) * SCALE
+        height = math.ceil((bottom - top + 2 * pad) / SCALE) * SCALE
+        picture = Image.new("L", (width, height), 0)
+        ImageDraw.Draw(picture).text((pad - left, pad - top), char, 255, font, anchor="ls")
+        glyphs.append((ord(char), distance_field(np.asarray(picture)),
+                       (left - pad) / em, (top - pad) / em, advance))
+    kerning = []
+    single = {c: font.getlength(c) for c in CHARS}
+    for a in CHARS:
+        for b in CHARS:
+            k = (font.getlength(a + b) - single[a] - single[b]) / em
+            if abs(k) > 0.008:
+                kerning.append((ord(a), ord(b), k))
+    capital = -font.getbbox("H", anchor="ls")[1] / em
+    return glyphs, kerning, capital
+
+
+# ---- Icons: original shapes on a 100 x 100 board. "+" adds a shape, "-" cuts it out. ----
+
+def circle(x, y, r):
+    return [(x + r * math.cos(a), y + r * math.sin(a))
+            for a in np.linspace(0, 2 * math.pi, 72, endpoint=False)]
+
+
+def ellipse(x, y, rx, ry, turn=0.0):
+    c, s = math.cos(turn), math.sin(turn)
+    points = [(rx * math.cos(a), ry * math.sin(a))
+              for a in np.linspace(0, 2 * math.pi, 72, endpoint=False)]
+    return [(x + px * c - py * s, y + px * s + py * c) for px, py in points]
+
+
+def box(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+
+
+def person(x, y, k):
+    head = circle(x, y - 24 * k, 15 * k)
+    body = [(x + 27 * k * math.cos(a), y + 26 * k + 30 * k * math.sin(a))
+            for a in np.linspace(math.pi, 2 * math.pi, 40)]
+    return head, body
+
+
+def gear():
+    shape = []
+    for i in range(8):
+        a = i * math.pi / 4
+        for offset, r in ((-0.26, 33), (-0.17, 44), (0.17, 44), (0.26, 33)):
+            shape.append((50 + r * math.cos(a + offset), 50 + r * math.sin(a + offset)))
+    return [("+", shape), ("-", circle(50, 50, 14))]
+
+
+def team():
+    ops = []
+    for x, y, k in ((22, 54, 0.72), (78, 54, 0.72)):
+        ops += [("+", part) for part in person(x, y, k)]
+    head, body = person(50, 56, 1.0)
+    cut_head, cut_body = person(50, 56, 1.18)
+    return ops + [("-", cut_head), ("-", cut_body), ("+", head), ("+", body)]
+
+
+ICONS = [
+    ("gear", gear()),
+    ("cart", [("+", [(6, 16), (22, 16), (26, 28), (94, 28), (82, 62), (34, 62), (38, 70),
+                     (84, 70), (84, 78), (32, 78), (16, 24), (6, 24)]),
+              ("+", circle(42, 88, 8)), ("+", circle(74, 88, 8))]),
+    ("gift", [("+", box(14, 46, 86, 90)), ("+", box(8, 28, 92, 42)),
+              ("-", box(44, 28, 56, 90)), ("+", ellipse(34, 18, 17, 10, 0.5)),
+              ("+", ellipse(66, 18, 17, 10, -0.5)), ("-", ellipse(34, 18, 8, 4, 0.5)),
+              ("-", ellipse(66, 18, 8, 4, -0.5))]),
+    ("person", [("+", part) for part in person(50, 50, 1.35)]),
+    ("sword", [("+", [(90, 8), (92, 26), (42, 76), (26, 60), (76, 10)]),
+               ("+", [(14, 54), (20, 48), (54, 82), (48, 88)]),
+               ("+", [(26, 66), (36, 76), (18, 94), (8, 84)])]),
+    ("paw", [("+", ellipse(50, 68, 24, 20)), ("+", ellipse(18, 46, 10, 14, -0.3)),
+             ("+", ellipse(38, 26, 10, 15, -0.1)), ("+", ellipse(62, 26, 10, 15, 0.1)),
+             ("+", ellipse(82, 46, 10, 14, 0.3))]),
+    ("team", team()),
+    ("download", [("+", box(41, 8, 59, 44)), ("+", [(24, 42), (76, 42), (50, 70)]),
+                  ("+", [(10, 62), (22, 62), (22, 80), (78, 80), (78, 62), (90, 62), (90, 92),
+                         (10, 92)])]),
+    ("play", [("+", [(22, 10), (88, 50), (22, 90)])]),
+    ("back", [("+", [(62, 10), (78, 24), (50, 50), (78, 76), (62, 90), (20, 50)])]),
+    ("check", [("+", [(8, 54), (22, 40), (40, 58), (78, 16), (92, 30), (40, 86)])]),
+    ("lock", [("+", box(18, 44, 82, 92)), ("+", circle(50, 40, 27)), ("-", circle(50, 40, 15)),
+              ("+", box(18, 48, 82, 92)), ("-", circle(50, 66, 8)), ("-", box(46, 66, 54, 82))]),
+    ("coin", [("+", circle(50, 50, 44)), ("-", circle(50, 50, 35)),
+              ("+", [(28, 28), (72, 28), (69, 42), (57, 42), (57, 76), (43, 76), (43, 42),
+                     (31, 42)])]),
+    ("pause", [("+", box(20, 12, 42, 88)), ("+", box(58, 12, 80, 88))]),
+    ("close", [("+", [(20, 8), (50, 38), (80, 8), (92, 20), (62, 50), (92, 80), (80, 92),
+                      (50, 62), (20, 92), (8, 80), (38, 50), (8, 20)])]),
+    ("sky", [("+", circle(66, 34, 22)), ("-", circle(36, 58, 25)), ("-", box(20, 60, 96, 90)),
+             ("+", circle(36, 60, 20)), ("+", circle(60, 64, 17)), ("+", circle(78, 72, 12)),
+             ("+", circle(20, 72, 12)), ("+", box(20, 68, 78, 84))]),
+    ("info", [("+", circle(50, 50, 44)), ("-", circle(50, 27, 7)), ("-", box(43, 41, 57, 78))]),
+]
+
+
+def icon_glyphs():
+    em = GLYPH_PX * SCALE
+    pad = SPREAD * SCALE
+    size = em + 2 * pad
+    glyphs = []
+    for index, (_, operations) in enumerate(ICONS):
+        picture = Image.new("L", (size, size), 0)
+        draw = ImageDraw.Draw(picture)
+        for sign, points in operations:
+            draw.polygon([(pad + x * em / 100, pad + y * em / 100) for x, y in points],
+                         fill=255 if sign == "+" else 0)
+        glyphs.append((index, distance_field(np.asarray(picture)), -pad / em, -pad / em, 1.0))
+    return glyphs, [], 1.0
+
+
+def main():
+    faces = [# Wider spaces, because thick outlines eat into the gaps.
+             text_glyphs(HERE / "fonts/Aileron-BlackItalic.otf", space=1.7),
+             text_glyphs(HERE / "fonts/Aileron-Bold.otf"), icon_glyphs()]
+
+    # Pack tallest first, in rows.
+    atlas = np.zeros((ATLAS, ATLAS), np.uint8)
+    places = {}
+    boxes = [(field.shape[0], field.shape[1], face, i, field)
+             for face, (glyphs, _, _) in enumerate(faces)
+             for i, (_, field, *_rest) in enumerate(glyphs) if field is not None]
+    x = y = row = 1
+    for height, width, face, i, field in sorted(boxes, key=lambda b: (-b[0], -b[1], b[2], b[3])):
+        if x + width + 1 > ATLAS:
+            x, y, row = 1, y + row + 1, 0
+        if y + height + 1 > ATLAS:
+            raise SystemExit("The atlas is full: lower GLYPH_PX")
+        atlas[y:y + height, x:x + width] = field
+        places[(face, i)] = (x, y, width, height)
+        x += width + 1
+        row = max(row, height)
+
+    out = bytearray(b"TFT1")
+    out += struct.pack("<HHff", ATLAS, len(faces), GLYPH_PX, SPREAD)
+    for face, (glyphs, kerning, capital) in enumerate(faces):
+        out += struct.pack("<HHf", len(glyphs), len(kerning), capital)
+        for i, (code, _, left, top, advance) in enumerate(glyphs):
+            out += struct.pack("<HHHHHfff", code, *places.get((face, i), (0, 0, 0, 0)),
+                               left, top, advance)
+        for a, b, k in kerning:
+            out += struct.pack("<HHf", a, b, k)
+    out += atlas.tobytes()
+    OUT.write_bytes(out)
+    print(f"{OUT.name}: {len(out)} bytes, atlas used to row {y + row} of {ATLAS}")
+
+
+if __name__ == "__main__":
+    main()

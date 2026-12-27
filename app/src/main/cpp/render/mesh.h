@@ -1,0 +1,90 @@
+#pragma once
+
+#include <GLES3/gl3.h>
+
+#include <cstdint>
+#include <functional>
+#include <utility>
+#include <vector>
+
+#include "core/color.h"
+#include "core/mat4.h"
+
+namespace totoyo {
+
+struct MeshVertex {
+    Vec3 position;
+    int8_t normal[4];
+    int8_t outline[4];  // direction that the ink outline grows in
+    Color color;
+};
+
+struct Point2 {
+    float x = 0.0f;
+    float y = 0.0f;
+};
+
+// Builds low-poly models from simple shapes. Every shape uses the current paint and place.
+// Places may move, turn, mirror and scale evenly.
+class MeshBuilder {
+public:
+    // glow 0 takes all light from the sun, 1 ignores it. In between softens the shading.
+    void paint(Color color, float glow = 0.0f) { color_ = color.withAlpha(glow); }
+    void paintGlowing(Color color) { paint(color, 1.0f); }
+    void place(const Mat4& transform) { transform_ = transform; }
+
+    // taper is the size of the top compared with the bottom.
+    void box(Vec3 center, Vec3 size, float taperX = 1.0f, float taperZ = 1.0f);
+    // Upright round shape with a radius at the bottom and at the top. Ends are closed.
+    void cylinder(Vec3 bottom, float height, float bottomRadius, float topRadius, int sides,
+                  bool smooth = true);
+    // bend, if given, reshapes the ball: it gets a unit-ball point and returns the new one.
+    void ball(Vec3 center, Vec3 radii, int slices, int stacks, bool smooth = true,
+              const std::function<Vec3(Vec3)>& bend = {});
+    // Round tube through the points. radius is asked for at 0 (start) to 1 (end).
+    void tube(const std::vector<Vec3>& points, const std::function<float(float)>& radius,
+              int sides);
+    // Flat outline in x and y, given thickness in z and centered on z = 0.
+    void plate(const std::vector<Point2>& outline, float thickness);
+    // One-sided quad, corners in counter-clockwise order.
+    void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d);
+
+    const std::vector<MeshVertex>& vertices() const { return vertices_; }
+    const std::vector<uint32_t>& indices() const { return indices_; }
+
+private:
+    using Surface = std::function<Vec3(float u, float v)>;
+
+    uint32_t add(Vec3 position, Vec3 normal, Vec3 outline);
+    void triangle(uint32_t a, uint32_t b, uint32_t c);
+    void flatFace(const std::vector<Vec3>& corners, Vec3 middle);
+    void surface(const Surface& shape, const std::function<Vec3(float v)>& middle, int slices,
+                 int stacks, bool smooth);
+
+    std::vector<MeshVertex> vertices_;
+    std::vector<uint32_t> indices_;
+    Mat4 transform_ = Mat4::identity();
+    Color color_{255, 255, 255, 0};
+};
+
+// A model stored on the GPU. All calls need a current OpenGL context.
+class Mesh {
+public:
+    Mesh() = default;
+    ~Mesh() { destroy(); }
+    Mesh(Mesh&& other) noexcept { *this = std::move(other); }
+    Mesh& operator=(Mesh&& other) noexcept;
+
+    void upload(const MeshBuilder& builder);
+    void destroy();
+    void draw() const;
+    int triangleCount() const { return indexCount_ / 3; }
+
+private:
+    GLuint vertexArray_ = 0;
+    GLuint vertexBuffer_ = 0;
+    GLuint indexBuffer_ = 0;
+    GLsizei indexCount_ = 0;
+};
+
+}  // namespace totoyo

@@ -3,7 +3,8 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 1 of 6.** The app draws one turning triangle that glows while you touch it.
+**Current phase: 2 of 6.** Loading, title, 3D lobby with characters, pets and a store, settings,
+finding players, match loading, local save, and a game data download that can pause and resume.
 
 | Phase | Content |
 | --- | --- |
@@ -41,7 +42,19 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
     cmake --build build-host
     ctest --test-dir build-host --output-on-failure
 
-`render_tests` saves its picture as `build-host/triangle.ppm`.
+`play_tests` taps through every menu and saves a picture of each screen in `build-host/screens`.
+
+## Game data
+
+The app offers a download with three painted lobby skies (9.4 MB). It comes from the release
+`data-1` of the public repo `ToToYo-data` in the same GitHub account. `push-totoyo.sh` creates
+that repo and uploads the file. The app installs only a file with the exact size and SHA-256
+written in `data/gamedata.properties`.
+
+To change the data: raise `VERSION` in `tools/build_data_pack.py`, run
+`python3 tools/build_data_pack.py data`, copy the printed values into `data/gamedata.properties`,
+and publish the new file. Never replace a file that is already published, because older apps
+still expect it.
 
 ## Signed release build (optional)
 
@@ -65,9 +78,14 @@ The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
 
 | Path | Content |
 | --- | --- |
-| `app/src/main/cpp/core` | Math and timing, no Android code |
-| `app/src/main/cpp/render` | OpenGL ES drawing |
+| `app/src/main/cpp/core` | Math, colors and timing |
+| `app/src/main/cpp/render` | OpenGL ES drawing: cel shading, sky, water, text and panels |
+| `app/src/main/cpp/scenes` | 3D models and the title and lobby worlds |
+| `app/src/main/cpp/ui` | Buttons and other controls |
+| `app/src/main/cpp/game` | Game flow, screens, save file, matchmaking, game data |
 | `app/src/main/cpp/platform` | Android window, input and main loop |
 | `app/src/main/cpp/tests` | Tests that run on a computer |
-| `app/src/main/kotlin` | Kotlin host |
+| `app/src/main/kotlin` | Kotlin host and the downloader |
+| `data` | Version and checksum of the game data |
+| `tools` | Scripts that make the font file and the game data |
 | `scripts/check_apk.sh` | Checks the finished APK |

@@ -3,12 +3,15 @@
 #include <game-activity/native_app_glue/android_native_app_glue.h>
 #include <time.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <vector>
 
-#include "platform/egl_window.h"
 #include "core/frame_clock.h"
 #include "core/log.h"
-#include "render/triangle_renderer.h"
+#include "game/game.h"
+#include "platform/android_host.h"
+#include "platform/egl_window.h"
 
 namespace totoyo {
 namespace {
@@ -21,14 +24,16 @@ int64_t nowNanos() {
 
 class App {
 public:
-    explicit App(android_app* app) : app_(app) {
+    explicit App(android_app* app) : app_(app), host_(app->activity), game_(host_) {
         app_->userData = this;
         app_->onAppCmd = [](android_app* source, int32_t command) {
             static_cast<App*>(source->userData)->onCommand(command);
         };
-        // The game has no key controls yet, so Back and volume go to Android as normal.
+        // Volume goes to Android as normal. Back comes through MainActivity.
         android_app_set_key_event_filter(app_, [](const GameActivityKeyEvent*) { return false; });
     }
+
+    ~App() { game_.releaseGpu(); }
 
     void run() {
         while (true) {
@@ -37,14 +42,18 @@ public:
                 return;
             }
             readTouches();
+            while (AndroidHost::takeBackPress()) {
+                game_.backPressed();
+            }
             if (canDraw()) {
                 frame();
             }
+            events_.clear();
         }
     }
 
 private:
-    bool canDraw() const { return resumed_ && window_.attached() && sceneReady_; }
+    bool canDraw() const { return resumed_ && window_.attached() && gameReady_; }
 
     // Handles everything Android has queued. Sleeps, using no battery, while there is
     // nothing to draw.
@@ -77,7 +86,9 @@ private:
                 break;
             case APP_CMD_PAUSE:
                 resumed_ = false;
-                touched_ = false;
+                // Fingers may be lifted while the app is away.
+                events_.push_back({PointerEvent::Type::kCancel, 0, {}});
+                game_.paused();
                 break;
             default:
                 break;
@@ -85,19 +96,24 @@ private:
     }
 
     void attachWindow() {
-        switch (window_.attach(app_->window)) {
-            case EglWindow::AttachResult::kContextCreated:
-                // Old GPU handles died with the old context, so start from a clean object.
-                scene_ = TriangleRenderer();
-                sceneReady_ = scene_.create();
-                break;
-            case EglWindow::AttachResult::kContextKept:
-                break;
-            case EglWindow::AttachResult::kFailed:
-                LOG_ERROR("Could not connect OpenGL to the window");
-                break;
+        EglWindow::AttachResult result = window_.attach(app_->window);
+        if (result == EglWindow::AttachResult::kContextLost) {
+            game_.releaseGpu();
+            gameReady_ = false;
+            result = window_.attach(app_->window);
+        }
+        if (result == EglWindow::AttachResult::kContextCreated) {
+            gameReady_ = game_.createGpu();
+        } else if (result != EglWindow::AttachResult::kContextKept) {
+            LOG_ERROR("Could not connect OpenGL to the window");
         }
         clock_.reset();
+    }
+
+    void addEvent(PointerEvent::Type type, const GameActivityPointerAxes& pointer) {
+        events_.push_back({type, pointer.id,
+                           {GameActivityPointerAxes_getX(&pointer),
+                            GameActivityPointerAxes_getY(&pointer)}});
     }
 
     void readTouches() {
@@ -106,13 +122,32 @@ private:
             return;
         }
         for (uint64_t i = 0; i < input->motionEventsCount; ++i) {
-            switch (input->motionEvents[i].action & AMOTION_EVENT_ACTION_MASK) {
+            const GameActivityMotionEvent& event = input->motionEvents[i];
+            const auto changed = static_cast<uint32_t>(
+                (event.action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT);
+            const uint32_t count = std::min<uint32_t>(
+                event.pointerCount, GAMEACTIVITY_MAX_NUM_POINTERS_IN_MOTION_EVENT);
+            switch (event.action & AMOTION_EVENT_ACTION_MASK) {
                 case AMOTION_EVENT_ACTION_DOWN:
-                    touched_ = true;
+                case AMOTION_EVENT_ACTION_POINTER_DOWN:
+                    if (changed < count) {
+                        addEvent(PointerEvent::Type::kDown, event.pointers[changed]);
+                    }
                     break;
                 case AMOTION_EVENT_ACTION_UP:
+                case AMOTION_EVENT_ACTION_POINTER_UP:
+                    if (changed < count) {
+                        addEvent(PointerEvent::Type::kUp, event.pointers[changed]);
+                    }
+                    break;
+                case AMOTION_EVENT_ACTION_MOVE:
+                    for (uint32_t p = 0; p < count; ++p) {
+                        addEvent(PointerEvent::Type::kMove, event.pointers[p]);
+                    }
+                    break;
                 case AMOTION_EVENT_ACTION_CANCEL:
-                    touched_ = false;
+                    events_.push_back({PointerEvent::Type::kCancel, 0, {}});
                     break;
                 default:
                     break;
@@ -122,25 +157,42 @@ private:
     }
 
     void frame() {
-        scene_.update(clock_.tick(nowNanos()), touched_);
+        waitForNextFrame();
+        ScreenSize screen;
+        window_.size(&screen.width, &screen.height);
+        ARect cutout{};
+        GameActivity_getWindowInsets(app_->activity, GAMECOMMON_INSETS_TYPE_DISPLAY_CUTOUT, &cutout);
+        screen.cutLeft = cutout.left;
+        screen.cutRight = cutout.right;
 
-        int width = 0;
-        int height = 0;
-        window_.size(&width, &height);
-        scene_.draw(width, height);
-
-        if (window_.swap() != EglWindow::SwapResult::kOk) {
+        game_.frame(clock_.tick(nowNanos()), screen, events_, 0);
+        if (!window_.swap()) {
             attachWindow();
         }
     }
 
+    // Keeps to the frame rate from the settings on fast screens, which saves battery.
+    void waitForNextFrame() {
+        const int64_t frameNanos = 1000000000LL / game_.fpsLimit();
+        const int64_t now = nowNanos();
+        // Waking up a little early leaves the exact moment to the screen itself.
+        const int64_t wait = nextFrame_ - now - 1500000;
+        if (wait > 0 && wait <= frameNanos) {
+            const timespec sleep{0, static_cast<long>(wait)};
+            nanosleep(&sleep, nullptr);
+        }
+        nextFrame_ = std::max(nextFrame_ + frameNanos, nowNanos());
+    }
+
     android_app* app_;
-    EglWindow window_;
-    TriangleRenderer scene_;
+    AndroidHost host_;
+    EglWindow window_;  // before game_, so the context outlives the game's GPU objects
+    Game game_;
     FrameClock clock_;
-    bool sceneReady_ = false;
+    std::vector<PointerEvent> events_;
+    int64_t nextFrame_ = 0;
+    bool gameReady_ = false;
     bool resumed_ = false;
-    bool touched_ = false;
 };
 
 }  // namespace

@@ -1,9 +1,17 @@
+#include <cstring>
+#include <fstream>
+#include <string>
+
 #include "core/frame_clock.h"
 #include "core/mat4.h"
+#include "game/data_pack.h"
+#include "game/matchmaking.h"
+#include "game/save_data.h"
+#include "render/font.h"
+#include "render/mesh.h"
 #include "tests/check.h"
 
-using totoyo::FrameClock;
-using totoyo::Mat4;
+using namespace totoyo;
 
 namespace {
 
@@ -21,12 +29,7 @@ void clockLimitsLongStalls() {
     clock.tick(0);
     CHECK_NEAR(clock.tick(5000 * kMillisecond), FrameClock::kMaxStepSeconds);
     CHECK_NEAR(clock.tick(5010 * kMillisecond), 0.010f);
-}
-
-void clockNeverRunsBackwards() {
-    FrameClock clock;
-    clock.tick(100 * kMillisecond);
-    CHECK_NEAR(clock.tick(50 * kMillisecond), 0.0f);
+    CHECK_NEAR(clock.tick(4000 * kMillisecond), 0.0f);
 }
 
 void clockIgnoresTimeBeforeReset() {
@@ -37,52 +40,214 @@ void clockIgnoresTimeBeforeReset() {
     CHECK_NEAR(clock.tick(80 * kMillisecond), 0.020f);
 }
 
-void identityChangesNothing() {
-    const Mat4 rotation = Mat4::rotationZ(0.7f);
-    const Mat4 left = Mat4::identity() * rotation;
-    const Mat4 right = rotation * Mat4::identity();
-    for (int row = 0; row < 4; ++row) {
-        for (int column = 0; column < 4; ++column) {
-            CHECK_NEAR(left.at(row, column), rotation.at(row, column));
-            CHECK_NEAR(right.at(row, column), rotation.at(row, column));
+void checkPoint(Vec3 actual, Vec3 expected) {
+    CHECK_NEAR(actual.x, expected.x);
+    CHECK_NEAR(actual.y, expected.y);
+    CHECK_NEAR(actual.z, expected.z);
+}
+
+void rotationsFollowTheRightHand() {
+    constexpr float kQuarter = 3.14159265f / 2.0f;
+    checkPoint(Mat4::rotationX(kQuarter).transformPoint({0, 1, 0}), {0, 0, 1});
+    checkPoint(Mat4::rotationY(kQuarter).transformPoint({0, 0, 1}), {1, 0, 0});
+    checkPoint(Mat4::rotationZ(kQuarter).transformPoint({1, 0, 0}), {0, 1, 0});
+}
+
+void multiplyAppliesRightSideFirst() {
+    const Mat4 move = Mat4::translation({5, 0, 0});
+    const Mat4 grow = Mat4::scaling({2, 2, 2});
+    checkPoint((move * grow).transformPoint({1, 0, 0}), {7, 0, 0});
+    checkPoint((grow * move).transformPoint({1, 0, 0}), {12, 0, 0});
+}
+
+void cameraLooksDownMinusZ() {
+    const Mat4 view = Mat4::lookAt({0, 0, 5}, {0, 0, 0}, {0, 1, 0});
+    checkPoint(view.transformPoint({0, 0, 0}), {0, 0, -5});
+    checkPoint(view.transformPoint({1, 2, 5}), {1, 2, 0});
+}
+
+void meshesFaceOutwards() {
+    // Every triangle of a shape around the origin must turn its front away from it, also when
+    // the shape is mirrored. Otherwise it would be invisible.
+    for (const float mirror : {1.0f, -1.0f}) {
+        MeshBuilder b;
+        b.place(Mat4::scaling({mirror, 1.0f, 1.0f}));
+        b.box({}, {2, 1, 1}, 0.5f, 0.5f);
+        b.ball({}, {1, 2, 1}, 10, 8);
+        b.ball({}, {1, 2, 1}, 7, 5, false);
+        b.cylinder({0, -1, 0}, 2, 1, 0.4f, 9);
+        b.plate({{-1, -1}, {1, -1}, {1, 1}, {-1, 1}}, 0.5f);
+        const auto& v = b.vertices();
+        const auto& i = b.indices();
+        CHECK(!i.empty() && i.size() % 3 == 0);
+        for (std::size_t t = 0; t < i.size(); t += 3) {
+            const Vec3 p0 = v[i[t]].position;
+            const Vec3 p1 = v[i[t + 1]].position;
+            const Vec3 p2 = v[i[t + 2]].position;
+            const Vec3 facing = cross(p1 - p0, p2 - p0);
+            if (length(facing) > 1e-5f) {
+                CHECK(dot(facing, p0 + p1 + p2) > 0.0f);
+            }
         }
     }
 }
 
-void quarterTurnMovesXToY() {
-    const Mat4 turn = Mat4::rotationZ(3.14159265f / 2.0f);
-    CHECK_NEAR(turn.at(0, 0), 0.0f);
-    CHECK_NEAR(turn.at(1, 0), 1.0f);
-    CHECK_NEAR(turn.at(0, 1), -1.0f);
+void plateFillsAHollowOutline() {
+    // An L shape: 3 squares of size 1 on each side, front and back.
+    MeshBuilder b;
+    b.plate({{0, 0}, {2, 0}, {2, 1}, {1, 1}, {1, 2}, {0, 2}}, 0.1f);
+    float front = 0.0f;
+    const auto& v = b.vertices();
+    const auto& i = b.indices();
+    for (std::size_t t = 0; t < i.size(); t += 3) {
+        const Vec3 facing = cross(v[i[t + 1]].position - v[i[t]].position,
+                                  v[i[t + 2]].position - v[i[t]].position);
+        front += facing.z > 0.0f ? facing.z * 0.5f : 0.0f;
+    }
+    CHECK_NEAR(front, 3.0f);
 }
 
-void orthographicMapsEdgesToClipSpace() {
-    const Mat4 view = Mat4::orthographic(0.0f, 1600.0f, 900.0f, 0.0f, -1.0f, 1.0f);
-    CHECK_NEAR(view.at(0, 3), -1.0f);
-    CHECK_NEAR(view.at(0, 0) * 1600.0f + view.at(0, 3), 1.0f);
-    CHECK_NEAR(view.at(1, 3), 1.0f);
-    CHECK_NEAR(view.at(1, 1) * 900.0f + view.at(1, 3), -1.0f);
+void saveSurvivesARoundTrip() {
+    SaveData save;
+    save.coins = 5000;
+    save.teamSize = 4;
+    save.fps = 30;
+    save.quality = 2;
+    save.effects = false;
+    save.playerNumber = 1234;
+    CHECK(save.buy(Shelf::kOutfit, 1));
+    save.wear(Shelf::kOutfit, 1);
+    save.takeGift(20000);
+    const SaveData copy = SaveData::fromText(save.toText());
+    CHECK(copy.toText() == save.toText());
+    CHECK(copy.owns(Shelf::kOutfit, 1));
+    CHECK(copy.wornOn(Shelf::kOutfit) == 1);
+    CHECK(copy.coins == 5000 - kOutfits[1].price + kDailyGift);
 }
 
-void multiplyAppliesRightSideFirst() {
-    const Mat4 scaleX = Mat4::orthographic(-2.0f, 2.0f, -1.0f, 1.0f, -1.0f, 1.0f);
-    const Mat4 turn = Mat4::rotationZ(3.14159265f / 2.0f);
-    // Turning first sends X to Y, which the X scale then leaves alone.
-    CHECK_NEAR((scaleX * turn).at(1, 0), 1.0f);
-    // Scaling first halves X before it is turned.
-    CHECK_NEAR((turn * scaleX).at(1, 0), 0.5f);
+void damagedSaveStillLoads() {
+    const SaveData save = SaveData::fromText(
+        "coins=-50\nquality=99\nteam=3\nfps=1000\nown=outfit/nothing\nwear=pet/panda\n"
+        "garbage\n=\ncoins\nplayer=abc\n");
+    CHECK(save.coins == 0);
+    CHECK(save.quality == 2);
+    CHECK(save.teamSize == 1);
+    CHECK(save.fps == 60);
+    CHECK(save.bought.empty());
+    CHECK(save.wornOn(Shelf::kPet) == 0);  // not owned, so not worn
+}
+
+void buyingNeedsEnoughCoins() {
+    SaveData save;
+    save.coins = kOutfits[1].price - 1;
+    CHECK(!save.buy(Shelf::kOutfit, 1));
+    CHECK(save.coins == kOutfits[1].price - 1);
+    save.coins += 1;
+    CHECK(save.buy(Shelf::kOutfit, 1));
+    CHECK(save.coins == 0);
+    CHECK(save.buy(Shelf::kOutfit, 1));  // already owned: nothing more to pay
+    CHECK(save.coins == 0);
+}
+
+void giftComesOncePerDay() {
+    SaveData save;
+    const int before = save.coins;
+    save.takeGift(100);
+    save.takeGift(100);
+    save.takeGift(99);  // setting the clock back gives nothing
+    CHECK(save.coins == before + kDailyGift);
+    CHECK(save.giftReady(101));
+}
+
+void saveFileIsWritten(const std::string& folder) {
+    const std::string path = folder + "/core_tests.save";
+    SaveData save;
+    save.coins = 777;
+    CHECK(writeSave(path, save));
+    CHECK(readSave(path).coins == 777);
+    CHECK(!writeSave(folder + "/no/such/folder/save", save));
+    CHECK(readSave(folder + "/nothing here").coins == SaveData().coins);
+}
+
+void matchmakingFillsAndCancels() {
+    for (uint32_t seed = 1; seed < 50; ++seed) {
+        Matchmaking matchmaking;
+        matchmaking.start(seed);
+        int filled = 0;
+        for (int i = 0; i < 60 * 30; ++i) {
+            const int before = matchmaking.found();
+            filled += matchmaking.update(1.0f / 60.0f) ? 1 : 0;
+            CHECK(matchmaking.found() >= before);
+            CHECK(matchmaking.found() <= Matchmaking::kPlayers);
+        }
+        CHECK(filled == 1);
+        CHECK(!matchmaking.searching());
+    }
+    Matchmaking cancelled;
+    cancelled.start(5);
+    cancelled.update(1.0f);
+    cancelled.cancel();
+    for (int i = 0; i < 1000; ++i) {
+        CHECK(!cancelled.update(0.1f));
+    }
+}
+
+void damagedPacksAreRefused(const std::string& folder) {
+    const std::string path = folder + "/core_tests.pak";
+    const auto write = [&](const std::string& bytes) {
+        std::ofstream(path, std::ios::binary) << bytes;
+    };
+    const auto number = [](uint32_t value) {
+        return std::string(reinterpret_cast<const char*>(&value), 4);
+    };
+    std::string name = "a/file";
+    name.resize(48, '\0');
+    const std::string head = std::string("TTYPAK1\0", 8) + number(1) + name;
+    DataPack pack;
+
+    write(head + number(68) + number(5) + "hello");
+    CHECK(pack.open(path));
+    const std::vector<uint8_t> data = pack.load("a/file");
+    CHECK(std::string(data.begin(), data.end()) == "hello");
+    CHECK(pack.load("other").empty());
+
+    write(head + number(68) + number(6) + "hello");  // longer than the file
+    CHECK(!pack.open(path));
+    CHECK(!pack.isOpen());
+    write(head + number(0xFFFFFFF0u) + number(0x20) + "hello");  // would wrap around
+    CHECK(!pack.open(path));
+    write(std::string("TTYPAK1\0", 8) + number(4000));  // list is cut off
+    CHECK(!pack.open(path));
+    write("not a pack at all");
+    CHECK(!pack.open(path));
+    CHECK(!pack.open(folder + "/nothing here"));
+}
+
+void damagedFontIsRefused() {
+    Font font;
+    CHECK(!font.parse({}));
+    CHECK(!font.parse({'T', 'F', 'T', '1', 0, 4}));
 }
 
 }  // namespace
 
-int main() {
+int main(int, char** argv) {
+    const std::string folder = argv[1];
     clockMeasuresNormalFrames();
     clockLimitsLongStalls();
-    clockNeverRunsBackwards();
     clockIgnoresTimeBeforeReset();
-    identityChangesNothing();
-    quarterTurnMovesXToY();
-    orthographicMapsEdgesToClipSpace();
+    rotationsFollowTheRightHand();
     multiplyAppliesRightSideFirst();
+    cameraLooksDownMinusZ();
+    meshesFaceOutwards();
+    plateFillsAHollowOutline();
+    saveSurvivesARoundTrip();
+    damagedSaveStillLoads();
+    buyingNeedsEnoughCoins();
+    giftComesOncePerDay();
+    saveFileIsWritten(folder);
+    matchmakingFillsAndCancels();
+    damagedPacksAreRefused(folder);
+    damagedFontIsRefused();
     return finishTests("core_tests");
 }

@@ -1,0 +1,350 @@
+#include "render/mesh.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+namespace totoyo {
+namespace {
+
+constexpr float kPi = 3.14159265f;
+
+void pack(Vec3 direction, int8_t (&out)[4]) {
+    out[0] = static_cast<int8_t>(std::lround(direction.x * 127.0f));
+    out[1] = static_cast<int8_t>(std::lround(direction.y * 127.0f));
+    out[2] = static_cast<int8_t>(std::lround(direction.z * 127.0f));
+    out[3] = 0;
+}
+
+float turn(Point2 a, Point2 b, Point2 c) {
+    return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+// Cuts a simple outline into triangles by removing one corner ("ear") at a time.
+std::vector<int> triangulate(const std::vector<Point2>& outline) {
+    std::vector<int> left(outline.size());
+    for (std::size_t i = 0; i < left.size(); ++i) {
+        left[i] = static_cast<int>(i);
+    }
+    const auto point = [&](int i) { return outline[static_cast<std::size_t>(i)]; };
+    std::vector<int> result;
+    while (left.size() >= 3) {
+        bool cut = false;
+        for (std::size_t i = 0; i < left.size(); ++i) {
+            const int a = left[(i + left.size() - 1) % left.size()];
+            const int b = left[i];
+            const int c = left[(i + 1) % left.size()];
+            if (turn(point(a), point(b), point(c)) <= 0.0f) {
+                continue;
+            }
+            const bool blocked = std::any_of(left.begin(), left.end(), [&](int p) {
+                return p != a && p != b && p != c && turn(point(a), point(b), point(p)) >= 0.0f &&
+                       turn(point(b), point(c), point(p)) >= 0.0f &&
+                       turn(point(c), point(a), point(p)) >= 0.0f;
+            });
+            if (blocked) {
+                continue;
+            }
+            result.insert(result.end(), {a, b, c});
+            left.erase(left.begin() + static_cast<std::ptrdiff_t>(i));
+            cut = true;
+            break;
+        }
+        if (!cut) {
+            break;  // The outline crosses itself or has no area left.
+        }
+    }
+    return result;
+}
+
+}  // namespace
+
+uint32_t MeshBuilder::add(Vec3 position, Vec3 normal, Vec3 outline) {
+    MeshVertex vertex{};
+    vertex.position = transform_.transformPoint(position);
+    pack(normalize(transform_.transformDirection(normal)), vertex.normal);
+    pack(normalize(transform_.transformDirection(outline)), vertex.outline);
+    vertex.color = color_;
+    vertices_.push_back(vertex);
+    return static_cast<uint32_t>(vertices_.size() - 1);
+}
+
+void MeshBuilder::triangle(uint32_t a, uint32_t b, uint32_t c) {
+    // A mirrored place turns triangles inside out, so make them face their normal again.
+    const Vec3 facing = cross(vertices_[b].position - vertices_[a].position,
+                              vertices_[c].position - vertices_[a].position);
+    Vec3 normal{};
+    for (const uint32_t i : {a, b, c}) {
+        const int8_t* n = vertices_[i].normal;
+        normal = normal + Vec3{static_cast<float>(n[0]), static_cast<float>(n[1]),
+                               static_cast<float>(n[2])};
+    }
+    if (dot(facing, normal) < 0.0f) {
+        std::swap(b, c);
+    }
+    indices_.insert(indices_.end(), {a, b, c});
+}
+
+void MeshBuilder::flatFace(const std::vector<Vec3>& corners, Vec3 middle) {
+    Vec3 normal = normalize(cross(corners[1] - corners[0], corners[2] - corners[0]));
+    if (dot(normal, corners[0] - middle) < 0.0f) {
+        normal = normal * -1.0f;
+    }
+    std::vector<uint32_t> ids;
+    for (const Vec3 corner : corners) {
+        ids.push_back(add(corner, normal, corner - middle));
+    }
+    for (std::size_t i = 2; i < ids.size(); ++i) {
+        triangle(ids[0], ids[i - 1], ids[i]);
+    }
+}
+
+void MeshBuilder::box(Vec3 center, Vec3 size, float taperX, float taperZ) {
+    const auto corner = [&](int x, int y, int z) {
+        const float narrowX = y > 0 ? taperX : 1.0f;
+        const float narrowZ = y > 0 ? taperZ : 1.0f;
+        return center + Vec3{static_cast<float>(x) * size.x * 0.5f * narrowX,
+                             static_cast<float>(y) * size.y * 0.5f,
+                             static_cast<float>(z) * size.z * 0.5f * narrowZ};
+    };
+    for (const int s : {-1, 1}) {
+        flatFace({corner(s, -1, -1), corner(s, 1, -1), corner(s, 1, 1), corner(s, -1, 1)}, center);
+        flatFace({corner(-1, s, -1), corner(1, s, -1), corner(1, s, 1), corner(-1, s, 1)}, center);
+        flatFace({corner(-1, -1, s), corner(1, -1, s), corner(1, 1, s), corner(-1, 1, s)}, center);
+    }
+}
+
+void MeshBuilder::surface(const Surface& shape, const std::function<Vec3(float v)>& middle,
+                          int slices, int stacks, bool smooth) {
+    const auto at = [&](int i, int j) {
+        return shape(static_cast<float>(i) / static_cast<float>(slices),
+                     static_cast<float>(j) / static_cast<float>(stacks));
+    };
+    if (!smooth) {
+        for (int j = 0; j < stacks; ++j) {
+            const Vec3 inside = middle((static_cast<float>(j) + 0.5f) / static_cast<float>(stacks));
+            for (int i = 0; i < slices; ++i) {
+                const Vec3 a = at(i, j);
+                const Vec3 b = at(i + 1, j);
+                const Vec3 c = at(i + 1, j + 1);
+                const Vec3 d = at(i, j + 1);
+                if (length(a - b) > 1e-5f) {
+                    flatFace(length(c - d) > 1e-5f ? std::vector<Vec3>{a, b, c, d}
+                                                   : std::vector<Vec3>{a, b, c},
+                             inside);
+                } else if (length(c - d) > 1e-5f) {
+                    flatFace({a, c, d}, inside);
+                }
+            }
+        }
+        return;
+    }
+    constexpr float kStep = 0.004f;
+    const auto base = static_cast<uint32_t>(vertices_.size());
+    for (int j = 0; j <= stacks; ++j) {
+        for (int i = 0; i <= slices; ++i) {
+            const float u = static_cast<float>(i) / static_cast<float>(slices);
+            const float v = static_cast<float>(j) / static_cast<float>(stacks);
+            const Vec3 position = shape(u, v);
+            const Vec3 outward = normalize(position - middle(v));
+            const Vec3 alongU = shape(u + kStep, v) - shape(u - kStep, v);
+            const Vec3 alongV =
+                shape(u, std::min(v + kStep, 1.0f)) - shape(u, std::max(v - kStep, 0.0f));
+            // At the poles there is no slope around, so point straight out.
+            Vec3 normal = length(alongU) > 1e-5f ? normalize(cross(alongU, alongV), outward)
+                                                 : outward;
+            if (dot(normal, outward) < 0.0f) {
+                normal = normal * -1.0f;
+            }
+            add(position, normal, normal);
+        }
+    }
+    const auto row = static_cast<uint32_t>(slices + 1);
+    for (uint32_t j = 0; j < static_cast<uint32_t>(stacks); ++j) {
+        for (uint32_t i = 0; i < static_cast<uint32_t>(slices); ++i) {
+            const uint32_t a = base + j * row + i;
+            triangle(a, a + 1, a + row + 1);
+            triangle(a, a + row + 1, a + row);
+        }
+    }
+}
+
+void MeshBuilder::cylinder(Vec3 bottom, float height, float bottomRadius, float topRadius,
+                           int sides, bool smooth) {
+    const auto shape = [=](float u, float v) {
+        const float angle = u * 2.0f * kPi;
+        const float r = bottomRadius + (topRadius - bottomRadius) * v;
+        return bottom + Vec3{std::cos(angle) * r, height * v, std::sin(angle) * r};
+    };
+    surface(shape, [=](float v) { return bottom + Vec3{0.0f, height * v, 0.0f}; }, sides, 1,
+            smooth);
+    const Vec3 middle = bottom + Vec3{0.0f, height * 0.5f, 0.0f};
+    for (const float v : {0.0f, 1.0f}) {
+        if ((v > 0.5f ? topRadius : bottomRadius) < 1e-4f) {
+            continue;
+        }
+        std::vector<Vec3> cap;
+        for (int i = 0; i < sides; ++i) {
+            cap.push_back(shape(static_cast<float>(i) / static_cast<float>(sides), v));
+        }
+        flatFace(cap, middle);
+    }
+}
+
+void MeshBuilder::ball(Vec3 center, Vec3 radii, int slices, int stacks, bool smooth,
+                       const std::function<Vec3(Vec3)>& bend) {
+    const auto shape = [&](float u, float v) {
+        const float around = u * 2.0f * kPi;
+        const float down = v * kPi;
+        Vec3 p{std::sin(down) * std::cos(around), std::cos(down), std::sin(down) * std::sin(around)};
+        if (bend) {
+            p = bend(p);
+        }
+        return center + Vec3{p.x * radii.x, p.y * radii.y, p.z * radii.z};
+    };
+    surface(shape, [&](float) { return center; }, slices, stacks, smooth);
+}
+
+void MeshBuilder::tube(const std::vector<Vec3>& points, const std::function<float(float)>& radius,
+                       int sides) {
+    const auto spans = static_cast<float>(points.size() - 1);
+    const auto spine = [&](float v) {
+        const float t = std::clamp(v, 0.0f, 1.0f) * spans;
+        const auto i = std::min(static_cast<std::size_t>(t), points.size() - 2);
+        return mix(points[i], points[i + 1], t - static_cast<float>(i));
+    };
+    const auto shape = [&](float u, float v) {
+        const Vec3 along = normalize(spine(v + 0.03f) - spine(v - 0.03f));
+        const Vec3 side = normalize(
+            cross(along, std::fabs(along.y) < 0.9f ? Vec3{0.0f, 1.0f, 0.0f} : Vec3{1.0f, 0.0f, 0.0f}));
+        const Vec3 up = cross(side, along);
+        const float angle = u * 2.0f * kPi;
+        return spine(v) + (side * std::cos(angle) + up * std::sin(angle)) * radius(v);
+    };
+    surface(shape, spine, sides, static_cast<int>(points.size() - 1) * 2, true);
+    for (const float v : {0.0f, 1.0f}) {
+        if (radius(v) < 1e-4f) {
+            continue;
+        }
+        std::vector<Vec3> cap;
+        for (int i = 0; i < sides; ++i) {
+            cap.push_back(shape(static_cast<float>(i) / static_cast<float>(sides), v));
+        }
+        flatFace(cap, spine(0.5f));
+    }
+}
+
+void MeshBuilder::plate(const std::vector<Point2>& outline, float thickness) {
+    std::vector<Point2> points = outline;
+    float area = 0.0f;
+    Vec3 middle{};
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const Point2 a = points[i];
+        const Point2 b = points[(i + 1) % points.size()];
+        area += a.x * b.y - b.x * a.y;
+        middle = middle + Vec3{a.x, a.y, 0.0f} * (1.0f / static_cast<float>(points.size()));
+    }
+    if (area < 0.0f) {
+        std::reverse(points.begin(), points.end());
+    }
+    const float half = thickness * 0.5f;
+    const std::vector<int> triangles = triangulate(points);
+    for (const float side : {-1.0f, 1.0f}) {
+        const auto base = static_cast<uint32_t>(vertices_.size());
+        for (const Point2 p : points) {
+            const Vec3 position{p.x, p.y, half * side};
+            add(position, {0.0f, 0.0f, side}, position - middle);
+        }
+        for (std::size_t i = 0; i < triangles.size(); i += 3) {
+            triangle(base + static_cast<uint32_t>(triangles[i]),
+                     base + static_cast<uint32_t>(triangles[i + 1]),
+                     base + static_cast<uint32_t>(triangles[i + 2]));
+        }
+    }
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        const Point2 a = points[i];
+        const Point2 b = points[(i + 1) % points.size()];
+        const Vec3 normal{b.y - a.y, a.x - b.x, 0.0f};
+        const auto corner = [&](Point2 p, float z) {
+            const Vec3 position{p.x, p.y, z};
+            return add(position, normal, position - middle);
+        };
+        const uint32_t v0 = corner(a, -half);
+        const uint32_t v1 = corner(b, -half);
+        const uint32_t v2 = corner(b, half);
+        const uint32_t v3 = corner(a, half);
+        triangle(v0, v1, v2);
+        triangle(v0, v2, v3);
+    }
+}
+
+void MeshBuilder::quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+    const Vec3 normal = cross(b - a, c - a);
+    const uint32_t v0 = add(a, normal, normal);
+    const uint32_t v1 = add(b, normal, normal);
+    const uint32_t v2 = add(c, normal, normal);
+    const uint32_t v3 = add(d, normal, normal);
+    triangle(v0, v1, v2);
+    triangle(v0, v2, v3);
+}
+
+Mesh& Mesh::operator=(Mesh&& other) noexcept {
+    std::swap(vertexArray_, other.vertexArray_);
+    std::swap(vertexBuffer_, other.vertexBuffer_);
+    std::swap(indexBuffer_, other.indexBuffer_);
+    std::swap(indexCount_, other.indexCount_);
+    return *this;
+}
+
+void Mesh::upload(const MeshBuilder& builder) {
+    destroy();
+    const auto& vertices = builder.vertices();
+    const auto& indices = builder.indices();
+    indexCount_ = static_cast<GLsizei>(indices.size());
+
+    glGenVertexArrays(1, &vertexArray_);
+    glGenBuffers(1, &vertexBuffer_);
+    glGenBuffers(1, &indexBuffer_);
+    glBindVertexArray(vertexArray_);
+    glBindBuffer(GL_ARRAY_BUFFER, vertexBuffer_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(MeshVertex)),
+                 vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, indexBuffer_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)), indices.data(),
+                 GL_STATIC_DRAW);
+
+    const auto attribute = [](GLuint index, GLint count, GLenum type, GLboolean normalized,
+                              std::size_t offset) {
+        glEnableVertexAttribArray(index);
+        glVertexAttribPointer(index, count, type, normalized, sizeof(MeshVertex),
+                              reinterpret_cast<const void*>(offset));
+    };
+    attribute(0, 3, GL_FLOAT, GL_FALSE, offsetof(MeshVertex, position));
+    attribute(1, 4, GL_BYTE, GL_TRUE, offsetof(MeshVertex, normal));
+    attribute(2, 4, GL_BYTE, GL_TRUE, offsetof(MeshVertex, outline));
+    attribute(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(MeshVertex, color));
+    glBindVertexArray(0);
+}
+
+void Mesh::destroy() {
+    if (vertexArray_ != 0) {
+        glDeleteBuffers(1, &vertexBuffer_);
+        glDeleteBuffers(1, &indexBuffer_);
+        glDeleteVertexArrays(1, &vertexArray_);
+    }
+    vertexArray_ = 0;
+    vertexBuffer_ = 0;
+    indexBuffer_ = 0;
+    indexCount_ = 0;
+}
+
+void Mesh::draw() const {
+    if (indexCount_ == 0) {
+        return;
+    }
+    glBindVertexArray(vertexArray_);
+    glDrawElements(GL_TRIANGLES, indexCount_, GL_UNSIGNED_INT, nullptr);
+}
+
+}  // namespace totoyo

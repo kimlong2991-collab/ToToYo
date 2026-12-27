@@ -1,28 +1,77 @@
 package com.totoyo.game
 
+import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
+import androidx.activity.OnBackPressedCallback
+import androidx.annotation.Keep
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
+import java.io.File
 
-/** Thin host: sets up a full-screen window. All game code is C++ in libtotoyo.so. */
+/**
+ * Thin host: a full-screen window, the Back button and the download of the game data.
+ * All game code is C++ in libtotoyo.so.
+ */
+@Keep
 class MainActivity : GameActivity() {
+
+    private lateinit var downloader: GameDataDownloader
+
+    // C++ functions, in android_host.cpp.
+    private external fun onBackPress()
+    private external fun onDownloadStatus(state: Int, done: Long, total: Long)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         drawBehindCameraCutout()
+
+        // The game reads the status at its start, so look before it runs.
+        downloader = GameDataDownloader(
+            folder = File(filesDir, "gamedata"),
+            url = BuildConfig.DATA_URL,
+            size = BuildConfig.DATA_SIZE,
+            sha256 = BuildConfig.DATA_SHA256,
+            onStatus = ::onDownloadStatus,
+        )
+        downloader.refresh()
+
         super.onCreate(savedInstanceState)
         hideSystemBars()
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = onBackPress()
+        })
+    }
+
+    override fun onDestroy() {
+        downloader.pause()
+        super.onDestroy()
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) hideSystemBars()
+        if (!hasFocus) return
+        hideSystemBars()
+        // Some phones show the gesture bar again right after the app opens.
+        window.decorView.postDelayed(::hideSystemBars, 600)
+        window.decorView.postDelayed(::hideSystemBars, 2_500)
     }
+
+    // The next three are called by C++ on the game thread.
+
+    @Keep
+    fun startDownload() = downloader.start()
+
+    @Keep
+    fun pauseDownload() = downloader.pause()
+
+    @Keep
+    fun connectionCostsMoney(): Boolean =
+        getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: false
 
     private fun drawBehindCameraCutout() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return

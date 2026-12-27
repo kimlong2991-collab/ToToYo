@@ -2,6 +2,11 @@
 
 #include <GLES3/gl3.h>
 
+#include <utility>
+#include <vector>
+
+#include "core/mat4.h"
+
 namespace totoyo {
 
 // Owns one linked OpenGL program. create(), destroy() and use() need a current context.
@@ -12,10 +17,23 @@ public:
     void destroy();
 
     void use() const { glUseProgram(id_); }
-    GLint uniform(const char* name) const { return glGetUniformLocation(id_, name); }
+    // The program must be in use.
+    void set(const char* name, float value) const { glUniform1f(uniform(name), value); }
+    void set(const char* name, int value) const { glUniform1i(uniform(name), value); }
+    void set(const char* name, float x, float y) const { glUniform2f(uniform(name), x, y); }
+    void set(const char* name, Vec3 value) const {
+        glUniform3f(uniform(name), value.x, value.y, value.z);
+    }
+    void set(const char* name, const Mat4& value) const {
+        glUniformMatrix4fv(uniform(name), 1, GL_FALSE, value.data());
+    }
 
 private:
+    GLint uniform(const char* name) const;
+
     GLuint id_ = 0;
+    // Asking the driver for a place is slow on some phones, so answers are kept.
+    mutable std::vector<std::pair<const char*, GLint>> places_;
 };
 
 }  // namespace totoyo

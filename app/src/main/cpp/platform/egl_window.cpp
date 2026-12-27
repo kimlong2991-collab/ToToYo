@@ -3,14 +3,16 @@
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
 
-#include <initializer_list>
-
 #include "core/log.h"
 
 namespace totoyo {
 
 EglWindow::~EglWindow() {
-    destroy();
+    detach();
+    destroyContext();
+    if (display_ != EGL_NO_DISPLAY) {
+        eglTerminate(display_);
+    }
 }
 
 bool EglWindow::openDisplay() {
@@ -23,29 +25,30 @@ bool EglWindow::openDisplay() {
         display_ = EGL_NO_DISPLAY;
         return false;
     }
-
-    // Prefer a 24-bit depth buffer and accept 16-bit on older GPUs.
-    for (const EGLint depthBits : {24, 16}) {
-        const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
-                                     EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
-                                     EGL_RED_SIZE,        8,
-                                     EGL_GREEN_SIZE,      8,
-                                     EGL_BLUE_SIZE,       8,
-                                     EGL_DEPTH_SIZE,      depthBits,
-                                     EGL_NONE};
-        EGLint count = 0;
-        if (eglChooseConfig(display_, attributes, &config_, 1, &count) == EGL_TRUE && count > 0) {
-            return true;
-        }
+    // The 3D world has its own depth buffer, so the window needs none.
+    const EGLint attributes[] = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT_KHR,
+                                 EGL_SURFACE_TYPE,    EGL_WINDOW_BIT,
+                                 EGL_RED_SIZE,        8,
+                                 EGL_GREEN_SIZE,      8,
+                                 EGL_BLUE_SIZE,       8,
+                                 EGL_NONE};
+    EGLint count = 0;
+    if (eglChooseConfig(display_, attributes, &config_, 1, &count) != EGL_TRUE || count < 1) {
+        LOG_ERROR("No OpenGL ES 3.0 screen format found");
+        eglTerminate(display_);
+        display_ = EGL_NO_DISPLAY;
+        return false;
     }
-    LOG_ERROR("No OpenGL ES 3.0 screen format found");
-    eglTerminate(display_);
-    display_ = EGL_NO_DISPLAY;
-    return false;
+    return true;
 }
 
 EglWindow::AttachResult EglWindow::attach(ANativeWindow* window) {
     detach();
+    if (contextLost_) {
+        contextLost_ = false;
+        destroyContext();
+        return AttachResult::kContextLost;
+    }
     if (window == nullptr || !openDisplay()) {
         return AttachResult::kFailed;
     }
@@ -60,9 +63,10 @@ EglWindow::AttachResult EglWindow::attach(ANativeWindow* window) {
         if (eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE) {
             return AttachResult::kContextKept;
         }
-        LOG_INFO("OpenGL context was lost, making a new one");
-        eglDestroyContext(display_, context_);
-        context_ = EGL_NO_CONTEXT;
+        LOG_INFO("OpenGL context was lost: 0x%x", eglGetError());
+        detach();
+        destroyContext();
+        return AttachResult::kContextLost;
     }
 
     const EGLint contextAttributes[] = {EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE};
@@ -70,7 +74,8 @@ EglWindow::AttachResult EglWindow::attach(ANativeWindow* window) {
     if (context_ == EGL_NO_CONTEXT ||
         eglMakeCurrent(display_, surface_, surface_, context_) != EGL_TRUE) {
         LOG_ERROR("OpenGL ES 3.0 context failed: 0x%x", eglGetError());
-        destroy();
+        detach();
+        destroyContext();
         return AttachResult::kFailed;
     }
     eglSwapInterval(display_, 1);
@@ -88,32 +93,21 @@ void EglWindow::detach() {
     surface_ = EGL_NO_SURFACE;
 }
 
-void EglWindow::destroy() {
-    detach();
-    if (display_ == EGL_NO_DISPLAY) {
-        return;
-    }
+void EglWindow::destroyContext() {
     if (context_ != EGL_NO_CONTEXT) {
         eglDestroyContext(display_, context_);
         context_ = EGL_NO_CONTEXT;
     }
-    eglTerminate(display_);
-    display_ = EGL_NO_DISPLAY;
 }
 
-EglWindow::SwapResult EglWindow::swap() {
+bool EglWindow::swap() {
     if (eglSwapBuffers(display_, surface_) == EGL_TRUE) {
-        return SwapResult::kOk;
+        return true;
     }
     const EGLint error = eglGetError();
     LOG_ERROR("eglSwapBuffers failed: 0x%x", error);
-    if (error == EGL_CONTEXT_LOST) {
-        detach();
-        eglDestroyContext(display_, context_);
-        context_ = EGL_NO_CONTEXT;
-        return SwapResult::kContextLost;
-    }
-    return SwapResult::kSurfaceLost;
+    contextLost_ = error == EGL_CONTEXT_LOST;
+    return false;
 }
 
 void EglWindow::size(int* width, int* height) const {

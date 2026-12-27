@@ -6,24 +6,45 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Shared by the phone build and the desktop tests.
-add_library(totoyo_core STATIC core/frame_clock.cpp core/mat4.cpp)
-target_include_directories(totoyo_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_options(totoyo_core PRIVATE -Wall -Wextra)
-
-add_library(totoyo_render STATIC render/shader_program.cpp render/triangle_renderer.cpp)
-target_link_libraries(totoyo_render PUBLIC totoyo_core)
-target_compile_options(totoyo_render PRIVATE -Wall -Wextra)
+add_library(totoyo_game STATIC
+    core/frame_clock.cpp
+    core/mat4.cpp
+    game/data_pack.cpp
+    game/game.cpp
+    game/matchmaking.cpp
+    game/save_data.cpp
+    game/screens.cpp
+    render/font.cpp
+    render/mesh.cpp
+    render/scene_renderer.cpp
+    render/scene_target.cpp
+    render/shader_program.cpp
+    render/ui_renderer.cpp
+    scenes/hero.cpp
+    scenes/lobby_scene.cpp
+    scenes/pets.cpp
+    scenes/props.cpp
+    scenes/title_scene.cpp
+    ui/ui.cpp)
+target_include_directories(totoyo_game PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_compile_options(totoyo_game PRIVATE -Wall -Wextra)
+# Gradle passes the app's version name, so it is written in one place only.
+set(TOTOYO_VERSION "test" CACHE STRING "Version shown on the title screen")
+target_compile_definitions(totoyo_game PRIVATE TOTOYO_VERSION="${TOTOYO_VERSION}")
 
 if(ANDROID)
-    set_target_properties(totoyo_core totoyo_render PROPERTIES POSITION_INDEPENDENT_CODE ON)
-    target_link_libraries(totoyo_render PUBLIC GLESv3 log)
+    set_target_properties(totoyo_game PROPERTIES POSITION_INDEPENDENT_CODE ON)
+    target_link_libraries(totoyo_game PUBLIC GLESv3 log)
 
     find_package(game-activity REQUIRED CONFIG)
 
-    add_library(totoyo SHARED platform/egl_window.cpp platform/android_main.cpp)
+    add_library(totoyo SHARED
+        platform/android_host.cpp
+        platform/android_main.cpp
+        platform/egl_window.cpp)
     target_compile_options(totoyo PRIVATE -Wall -Wextra)
     target_link_libraries(totoyo PRIVATE
-        totoyo_render
+        totoyo_game
         game-activity::game-activity_static
         EGL
         android)

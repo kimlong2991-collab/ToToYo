@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12 and newer: back up the save file only, not the large game data. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <include domain="file" path="totoyo.save" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="totoyo.save" />
+    </device-transfer>
+</data-extraction-rules>

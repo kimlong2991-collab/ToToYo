@@ -1,5 +1,7 @@
 #include "render/shader_program.h"
 
+#include <cstring>
+
 #include "core/log.h"
 
 namespace totoyo {
@@ -60,9 +62,21 @@ bool ShaderProgram::create(const char* vertexSource, const char* fragmentSource)
     return true;
 }
 
+GLint ShaderProgram::uniform(const char* name) const {
+    for (const auto& [known, place] : places_) {
+        if (std::strcmp(known, name) == 0) {
+            return place;
+        }
+    }
+    const GLint place = glGetUniformLocation(id_, name);
+    places_.emplace_back(name, place);  // names are always texts in the code, so they stay valid
+    return place;
+}
+
 void ShaderProgram::destroy() {
     glDeleteProgram(id_);
     id_ = 0;
+    places_.clear();
 }
 
 }  // namespace totoyo

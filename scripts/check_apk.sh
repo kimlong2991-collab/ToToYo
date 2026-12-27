@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that an APK really contains the game library for both phone types.
+# Checks that an APK really contains the game library for both phone types, and the font.
 # Usage: scripts/check_apk.sh path/to/app.apk path/to/ndk
 set -euo pipefail
 
@@ -11,7 +11,12 @@ entry="Java_com_google_androidgamesdk_GameActivity_initializeNativeCode"
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-unzip -q "$apk" 'lib/*' -d "$work"
+unzip -q "$apk" 'lib/*' 'assets/*' -d "$work"
+
+if [[ ! -s "$work/assets/ui.font" ]]; then
+    echo "Missing assets/ui.font in $apk" >&2
+    exit 1
+fi
 
 for abi in arm64-v8a armeabi-v7a; do
     for library in libtotoyo.so libc++_shared.so; do

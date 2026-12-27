@@ -31,7 +31,7 @@ jobs:
 
       - name: Build tests
         run: |
-          cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
           cmake --build build-host
 
       - name: Run tests

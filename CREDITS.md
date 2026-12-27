@@ -1,13 +1,16 @@
 # Credits
 
-## Artwork, sound and fonts
+## Artwork and fonts
 
 | Item | Source | License |
 | --- | --- | --- |
-| App icon (`ic_launcher_foreground.xml`) | Original, made for ToToYo | Belongs to the ToToYo project |
+| All 3D models: hero, pets, island, temple, vehicles, props | Original, built in code (`scenes/`) | Belongs to the ToToYo project |
+| Painted lobby skies in the game data | Original, painted by `tools/build_data_pack.py` | Belongs to the ToToYo project |
+| Interface, ToToYo logo, icons and app icon | Original, made for ToToYo | Belongs to the ToToYo project |
+| Aileron font (Black Italic, Bold) | Sora Sagano, [dotcolon.net](https://dotcolon.net/font/aileron/) | CC0 1.0 (`tools/fonts/LICENSE-CC0.txt`) |
 
-Nothing from Free Fire or any other game is used. Every asset added later must be original or
-CC0 and must be listed here.
+Nothing from any other game is used. Every asset added later must be original or CC0 and must
+be listed here.
 
 ## Libraries
 
