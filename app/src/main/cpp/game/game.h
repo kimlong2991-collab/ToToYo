@@ -7,6 +7,7 @@
 
 #include "game/data_pack.h"
 #include "game/host.h"
+#include "game/match.h"
 #include "game/matchmaking.h"
 #include "game/save_data.h"
 #include "render/font.h"
@@ -40,11 +41,13 @@ public:
 
     int fpsLimit() const { return save_.fps; }
 
-    enum class Screen { kLoading, kTitle, kLobby, kMatchLoading };
-    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kMatchReady, kQuit };
+    enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
+    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
+    Match& match() { return match_; }
+    const WorldMap& world() const { return world_; }
 
 private:
     struct Gpu {
@@ -55,6 +58,7 @@ private:
         Pet pet;
         TitleScene title;
         LobbyScene lobby;
+        MatchModels match;
         GLuint sky = 0;
     };
     // What the side panel in the lobby shows.
@@ -71,6 +75,7 @@ private:
 
     void step(float stepSeconds);
     void stepLoading(float stepSeconds);
+    void stepMatchLoading(float stepSeconds);
     void stepDownload();
     void handleBack();
 
@@ -117,6 +122,9 @@ private:
     float matchLoad_ = 0.0f;
 
     Matchmaking matchmaking_;
+    WorldMap world_;
+    Match match_{world_};
+    bool worldBuilt_ = false;
     Wardrobe wardrobe_ = Wardrobe::kClosed;
     Choice preview_;
     float panelOpen_ = 0.0f;

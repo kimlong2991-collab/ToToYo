@@ -1,0 +1,48 @@
+#pragma once
+
+#include <GLES3/gl3.h>
+
+#include <vector>
+
+#include "render/mesh.h"
+#include "render/scene_renderer.h"
+#include "world/world_map.h"
+
+namespace totoyo {
+
+// Draws a WorldMap. The island is cut into square pieces: only visible ones are drawn, and
+// distant ones use simple shapes.
+class WorldView {
+public:
+    // Builds a few pieces per call, so a loading bar can move. Returns true when all are done.
+    bool buildSome(const WorldMap& world, int pieces);
+    float progress() const { return static_cast<float>(next_) / (kPieces * kPieces); }
+    void destroy();
+
+    void draw(SceneRenderer& renderer, Vec3 eye) const;
+    // Picture of the whole island from above, north up. It covers the full map size.
+    GLuint mapPicture() const { return mapPicture_; }
+
+private:
+    static constexpr int kCellsPerPiece = 16;
+    static constexpr int kPieces = WorldMap::kCells / kCellsPerPiece;
+    static constexpr float kPieceSize = WorldMap::kCell * kCellsPerPiece;
+
+    struct Piece {
+        Mesh ground;
+        Mesh groundFar;
+        Mesh things;
+        Mesh thingsFar;
+        Vec3 center;
+        float radius = 0.0f;
+    };
+
+    void buildPiece(const WorldMap& world, int column, int row);
+    void buildMapPicture(const WorldMap& world);
+
+    std::vector<Piece> pieces_;
+    int next_ = 0;
+    GLuint mapPicture_ = 0;
+};
+
+}  // namespace totoyo

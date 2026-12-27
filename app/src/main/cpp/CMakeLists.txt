@@ -11,6 +11,7 @@ add_library(totoyo_game STATIC
     core/mat4.cpp
     game/data_pack.cpp
     game/game.cpp
+    game/match.cpp
     game/matchmaking.cpp
     game/save_data.cpp
     game/screens.cpp
@@ -21,11 +22,16 @@ add_library(totoyo_game STATIC
     render/shader_program.cpp
     render/ui_renderer.cpp
     scenes/hero.cpp
+    scenes/hero_motion.cpp
     scenes/lobby_scene.cpp
     scenes/pets.cpp
     scenes/props.cpp
     scenes/title_scene.cpp
-    ui/ui.cpp)
+    ui/match_controls.cpp
+    ui/ui.cpp
+    world/player.cpp
+    world/world_map.cpp
+    world/world_view.cpp)
 target_include_directories(totoyo_game PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_compile_options(totoyo_game PRIVATE -Wall -Wextra)
 # Gradle passes the app's version name, so it is written in one place only.

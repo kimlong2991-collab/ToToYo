@@ -1,0 +1,83 @@
+#pragma once
+
+#include <cmath>
+
+#include "core/vec3.h"
+#include "world/world_map.h"
+
+namespace totoyo {
+
+struct PlayerInput {
+    // Stick: x to the right, y forward, each from -1 to 1, seen from the camera.
+    float moveX = 0.0f;
+    float moveY = 0.0f;
+    float lookYaw = 0.0f;    // where the camera looks: 0 north, growing to the east
+    float lookPitch = 0.0f;  // up is positive
+    bool sprint = false;
+    bool jump = false;    // also leaves the plane and opens the parachute
+    bool crouch = false;  // changes between crouching and standing
+    bool prone = false;   // changes between lying and standing
+};
+
+enum class Travel { kPlane, kFalling, kGliding, kGround, kAir, kSwimming };
+enum class Stance { kStand, kCrouch, kProne };
+
+// The cargo plane that crosses the island once.
+struct Flight {
+    Vec3 start;
+    Vec3 direction;  // length 1, level
+    float length = 0.0f;
+    float done = 0.0f;
+
+    static constexpr float kHeight = 190.0f;
+    static constexpr float kSpeed = 42.0f;
+    // direction picks one of the ways across the island, from 0 to 1.
+    static Flight across(float direction);
+    Vec3 position() const { return start + direction * done; }
+    bool overIsland() const;
+};
+
+// Moves the player: plane, free fall, parachute, walking, jumping and swimming.
+class Player {
+public:
+    void board(const Flight& flight);
+    void placeOnGround(const WorldMap& world, float x, float z);
+    void update(const WorldMap& world, const PlayerInput& input, float stepSeconds);
+
+    Vec3 position() const { return position_; }  // at the feet
+    Vec3 velocity() const { return velocity_; }
+    float heading() const { return heading_; }   // where the body faces, like lookYaw
+    Travel travel() const { return travel_; }
+    Stance stance() const { return stance_; }
+    float speed() const { return std::hypot(velocity_.x, velocity_.z); }
+    // Meters walked or crawled, so the legs match the ground.
+    float walked() const { return walked_; }
+    float height() const;
+    float heightOverGround(const WorldMap& world) const;
+    const Flight& flight() const { return flight_; }
+    bool sprinting() const { return sprinting_; }
+    // Seconds since the feet touched the ground after a jump or landing.
+    float sinceLanding() const { return sinceLanding_; }
+
+    static constexpr float kRadius = 0.36f;
+    static constexpr float kSwimDepth = 1.25f;
+
+private:
+    void updateAir(const WorldMap& world, const PlayerInput& input, float step);
+    void updateFeet(const WorldMap& world, const PlayerInput& input, float step);
+    void moveSideways(const WorldMap& world, float step, float stepHeight);
+    void tryStance(const WorldMap& world, Stance stance);
+    static float heightOf(Stance stance);
+
+    Flight flight_;
+    Vec3 position_;
+    Vec3 velocity_;
+    float heading_ = 0.0f;
+    float walked_ = 0.0f;
+    float sinceLanding_ = 10.0f;
+    Travel travel_ = Travel::kGround;
+    Stance stance_ = Stance::kStand;
+    bool sprinting_ = false;
+};
+
+}  // namespace totoyo

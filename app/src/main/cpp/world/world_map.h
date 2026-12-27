@@ -1,0 +1,136 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+#include "core/color.h"
+#include "core/vec3.h"
+
+namespace totoyo {
+
+// A solid block with straight sides. Walls, floors, stairs and furniture are made of these.
+struct Block {
+    Vec3 low;
+    Vec3 high;
+    Color color;
+};
+
+// A solid upright cylinder: tree trunks, rocks, posts.
+struct Pillar {
+    float x = 0.0f;
+    float z = 0.0f;
+    float radius = 0.0f;
+    float bottom = 0.0f;
+    float top = 0.0f;
+};
+
+// Something drawn with a model. Its solid part, if any, is a Pillar or a Block.
+struct Decoration {
+    enum class Kind { kPine, kPalm, kRoundTree, kBlossom, kRock, kBush, kGrass, kLighthouse, kMast };
+    Kind kind = Kind::kPine;
+    Vec3 place;
+    float size = 1.0f;
+    float turn = 0.0f;
+    int seed = 0;
+};
+
+// The outside of a whole building, drawn instead of its blocks when it is far away.
+struct Building {
+    Vec3 low;
+    Vec3 high;
+    Color wall;
+    Color roof;
+};
+
+struct Place {
+    const char* name;
+    float x;
+    float z;
+    float radius;
+    float height;
+};
+
+// The island: ground, buildings and trees, and what the player can stand on or bump into.
+// It has no drawing code. The same seed always gives the same island.
+//
+// Units are meters. y is up, the sea is at y = 0, north is -z and east is +x.
+class WorldMap {
+public:
+    static constexpr float kCell = 4.0f;
+    static constexpr int kCells = 240;                         // per side
+    static constexpr float kHalfSize = kCell * kCells * 0.5f;  // the map goes from - to + this
+
+    void generate();
+    bool ready() const { return !heights_.empty(); }
+
+    // Height of the ground exactly as it is drawn, without buildings.
+    float groundAt(float x, float z) const;
+    Vec3 groundNormalAt(float x, float z) const;
+    Color groundColor(float x, float z) const;
+    float cornerHeight(int column, int row) const;
+
+    // Highest thing to stand on at this place that is not above limit.
+    float floorAt(float x, float z, float radius, float limit) const;
+    // Lowest thing above the head: the bottom of a block that is higher than from.
+    float ceilingAt(float x, float z, float radius, float from) const;
+    // Moves the upright cylinder out of everything solid. Blocks with a top at or below
+    // feet + step do not push, because they can be stepped on.
+    Vec3 pushOut(Vec3 feet, float radius, float height, float step) const;
+    // How far a small ball gets from one point towards another, from 0 to 1.
+    float clearPath(Vec3 from, Vec3 to, float radius) const;
+
+    const std::vector<Block>& blocks() const { return blocks_; }
+    const std::vector<Decoration>& decorations() const { return decorations_; }
+    const std::vector<Building>& buildings() const { return buildings_; }
+    const std::vector<Place>& places() const { return places_; }
+
+private:
+    friend class BuildingPlan;
+
+    struct Bucket {
+        std::vector<uint32_t> blocks;
+        std::vector<uint32_t> pillars;
+    };
+    struct Footprint {
+        float x, z, halfX, halfZ;
+    };
+    static constexpr float kBucketSize = 16.0f;
+    static constexpr int kBuckets = 60;
+
+    float random();
+    float shapeAt(float x, float z) const;
+    float roadDistance(float x, float z) const;
+    bool isFree(float x, float z, float halfX, float halfZ, float margin) const;
+    void reserve(float x, float z, float halfX, float halfZ);
+
+    void addBlock(Vec3 low, Vec3 high, Color color);
+    void addPillar(const Pillar& pillar);
+    void forBuckets(float x, float z, float radius,
+                    const std::function<void(const Bucket&)>& visit) const;
+
+    void buildTown(const Place& place, int houses, int mostStoreys);
+    void buildHarbor(const Place& place);
+    void buildTemple(const Place& place);
+    void buildCamp(const Place& place);
+    void buildFarm(const Place& place);
+    void buildLighthouse(const Place& place);
+    void buildSignalHill(const Place& place);
+    void scatterNature();
+    void house(float x, float z, float width, float depth, int storeys, int quarterTurns);
+    void warehouse(float x, float z, int quarterTurns);
+    void crateStack(float x, float z, int count);
+
+    std::vector<float> heights_;
+    std::vector<Block> blocks_;
+    std::vector<Pillar> pillars_;
+    std::vector<Decoration> decorations_;
+    std::vector<Building> buildings_;
+    std::vector<Place> places_;
+    std::vector<Footprint> footprints_;
+    std::vector<Bucket> buckets_;
+    uint32_t state_ = 1;
+};
+
+}  // namespace totoyo

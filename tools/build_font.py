@@ -15,7 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).parent
 OUT = HERE.parent / "app/src/main/assets/ui.font"
 ATLAS = 1024
-GLYPH_PX = 68       # size of one em in the atlas
+GLYPH_PX = 64       # size of one em in the atlas
 SPREAD = 9          # distance range around an edge, in atlas pixels
 SCALE = 8           # glyphs are drawn this much larger first
 CHARS = [chr(c) for c in range(32, 127)]
@@ -84,6 +84,18 @@ def person(x, y, k):
     return head, body
 
 
+def limb(start, end, r):
+    angle = math.atan2(end[1] - start[1], end[0] - start[0])
+    points = [(start[0] + r * math.cos(a), start[1] + r * math.sin(a))
+              for a in np.linspace(angle + math.pi / 2, angle + math.pi * 1.5, 12)]
+    return points + [(end[0] + r * math.cos(a), end[1] + r * math.sin(a))
+                     for a in np.linspace(angle - math.pi / 2, angle + math.pi / 2, 12)]
+
+
+def figure(head, limbs):
+    return [("+", circle(*head, 11))] + [("+", limb(*part)) for part in limbs]
+
+
 def gear():
     shape = []
     for i in range(8):
@@ -137,6 +149,35 @@ ICONS = [
              ("+", circle(36, 60, 20)), ("+", circle(60, 64, 17)), ("+", circle(78, 72, 12)),
              ("+", circle(20, 72, 12)), ("+", box(20, 68, 78, 84))]),
     ("info", [("+", circle(50, 50, 44)), ("-", circle(50, 27, 7)), ("-", box(43, 41, 57, 78))]),
+    # Little figures: a head and limbs with round ends.
+    ("run", figure((60, 14), [((56, 30), (46, 56), 9), ((46, 56), (66, 68), 6.5),
+                              ((66, 68), (62, 92), 6), ((46, 56), (34, 76), 6.5),
+                              ((34, 76), (12, 78), 6), ((56, 33), (38, 38), 5.5),
+                              ((38, 38), (28, 54), 5), ((56, 33), (72, 46), 5.5),
+                              ((72, 46), (86, 36), 5)])),
+    ("jump", figure((50, 22), [((50, 38), (50, 58), 9), ((50, 58), (34, 70), 6.5),
+                               ((34, 70), (38, 90), 6), ((50, 58), (68, 68), 6.5),
+                               ((68, 68), (62, 86), 6), ((50, 40), (30, 30), 5.5),
+                               ((30, 30), (22, 10), 5), ((50, 40), (70, 30), 5.5),
+                               ((70, 30), (78, 10), 5)])),
+    ("crouch", figure((60, 28), [((56, 44), (40, 66), 9.5), ((40, 66), (64, 64), 6.5),
+                                 ((64, 64), (60, 90), 6), ((40, 66), (46, 88), 6.5),
+                                 ((46, 88), (24, 90), 6), ((56, 47), (76, 56), 5.5),
+                                 ((76, 56), (88, 48), 5)])),
+    ("prone", figure((82, 48), [((68, 60), (40, 66), 8.5), ((40, 66), (22, 70), 6.5),
+                                ((22, 70), (6, 72), 6), ((40, 66), (26, 56), 6),
+                                ((26, 56), (12, 60), 5.5), ((68, 62), (76, 76), 5.5),
+                                ((76, 76), (92, 76), 5)])),
+    ("parachute", [("+", [(50 + 44 * math.cos(a), 44 + 38 * math.sin(a))
+                          for a in np.linspace(math.pi, 2 * math.pi, 40)]),
+                   ("-", ellipse(20, 46, 12, 7)), ("-", ellipse(50, 46, 13, 8)),
+                   ("-", ellipse(80, 46, 12, 7)),
+                   ("+", limb((8, 44), (47, 78), 1.8)), ("+", limb((92, 44), (53, 78), 1.8)),
+                   ("+", limb((37, 44), (49, 78), 1.8)), ("+", limb((63, 44), (51, 78), 1.8)),
+                   ("+", box(42, 74, 58, 94))]),
+    ("map", [("+", [(6, 20), (34, 10), (34, 80), (6, 90)]), ("+", [(38, 10), (62, 20), (62, 90),
+                                                                  (38, 80)]),
+             ("+", [(66, 20), (94, 10), (94, 80), (66, 90)])]),
 ]
 
 

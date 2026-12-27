@@ -82,9 +82,9 @@ std::string makeTinyPack(const std::string& folder) {
     return path;
 }
 
-class Player {
+class Tester {
 public:
-    Player(Game& game, std::string folder) : game_(game), folder_(std::move(folder)) {}
+    Tester(Game& game, std::string folder) : game_(game), folder_(std::move(folder)) {}
 
     void frame(const std::vector<PointerEvent>& events = {}) {
         // The first frame also shows that a camera hole on the left moves the buttons.
@@ -106,6 +106,7 @@ public:
         frame({{PointerEvent::Type::kUp, 0, at}});
         wait(0.6f);
     }
+    float width() const { return static_cast<float>(kWidth) / kHeight * 900.0f; }
     float middle() const { return static_cast<float>(kWidth) / kHeight * 450.0f; }
 
     void picture(const char* name) {
@@ -175,7 +176,7 @@ int main(int argc, char** argv) {
     host.pack = argc > 3 ? argv[3] : makeTinyPack(pictures);
     Game game(host);
     CHECK(game.createGpu());
-    Player player(game, pictures);
+    Tester player(game, pictures);
     const float middle = player.middle();
 
     player.wait(1.6f);
@@ -255,11 +256,13 @@ int main(int argc, char** argv) {
     player.tap(690.0f, 58.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
-    player.tap(middle + 40.0f, 378.0f);
+    player.tap(middle + 40.0f, 337.0f);
     CHECK(game.fpsLimit() == 30);
-    player.tap(middle + 335.0f, 294.0f);
+    player.tap(middle + 335.0f, 253.0f);
     CHECK(game.save().quality == 2);
-    player.tap(middle, 684.0f);
+    player.tap(middle + 335.0f, 421.0f);
+    CHECK(game.save().lookSpeed == 2);
+    player.tap(middle, 719.0f);
     CHECK(game.popup() == Popup::kNone);
 
     // Team size, then search, cancel and search again until the match loads.
@@ -279,14 +282,77 @@ int main(int argc, char** argv) {
         waited += 0.1f;
     }
     CHECK(game.screen() == Screen::kMatchLoading);
-    player.wait(2.0f);
+    player.wait(1.5f);
     player.picture("11-match-loading");
-    player.wait(3.5f);
-    CHECK(game.screen() == Screen::kLobby);
-    CHECK(game.popup() == Popup::kMatchReady);
-    player.picture("12-match-ready");
-    player.tap(middle, 610.0f);
+    for (float t = 0.0f; t < 30.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+        player.wait(0.2f);
+    }
+
+    // Out of the plane, down to the island.
+    CHECK(game.screen() == Screen::kMatch);
+    const Player& hero = game.match().player();
+    CHECK(hero.travel() == Travel::kPlane);
+    player.wait(9.0f);
+    player.picture("12-plane");
+    player.tap(-214.0f, 690.0f);
+    CHECK(hero.travel() == Travel::kFalling);
+    player.wait(0.5f);
+    player.picture("13-falling");
+    for (float t = 0.0f; t < 40.0f && hero.travel() != Travel::kGliding; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    CHECK(hero.travel() == Travel::kGliding);
+    for (float t = 0.0f; t < 40.0f && hero.travel() == Travel::kGliding; t += 0.2f) {
+        player.wait(0.2f);
+    }
+
+    // Walk with the stick, turn with a second finger, then use every movement button.
+    game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
+    game.match().lookTo(0.0f, -0.1f);
+    const Vec3 before = hero.position();
+    const float scale = static_cast<float>(kHeight) / 900.0f;
+    const auto at = [scale](float x, float y) { return Point2{x * scale, y * scale}; };
+    const float stick = 40.0f * 900.0f / kHeight + 210.0f;
+    player.frame({{PointerEvent::Type::kDown, 1, at(stick, 690.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 1, at(stick, 590.0f)}});
+    player.wait(1.0f);
+    CHECK(hero.position().z < before.z - 3.0f);
+    const float yaw = game.match().yaw();
+    player.frame({{PointerEvent::Type::kDown, 2, at(1200.0f, 300.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 2, at(1300.0f, 300.0f)}});
+    CHECK(game.match().yaw() > yaw + 0.3f);
+    player.picture("14-walking");
+    player.frame({{PointerEvent::Type::kUp, 1, {}}, {PointerEvent::Type::kUp, 2, {}}});
+    player.wait(0.5f);
+    player.tap(-120.0f, 745.0f);
+    CHECK(hero.stance() == Stance::kCrouch);
+    player.tap(-286.0f, 800.0f);
+    CHECK(hero.stance() == Stance::kProne);
+    player.picture("15-prone");
+    player.tap(-120.0f, 560.0f);  // jump first gets up
+    CHECK(hero.stance() == Stance::kStand);
+    player.frame({{PointerEvent::Type::kDown, 3, at(player.width() - 120.0f, 560.0f)}});
+    player.frame({{PointerEvent::Type::kUp, 3, {}}});
+    CHECK(hero.travel() == Travel::kAir);
+    player.wait(1.0f);
+
+    // The big map, and pause with the way back to the lobby.
+    player.tap(188.0f, 138.0f);
+    CHECK(game.popup() == Popup::kMap);
+    player.picture("16-map");
+    player.tap(middle, 450.0f);
     CHECK(game.popup() == Popup::kNone);
+    game.paused();
+    CHECK(game.popup() == Popup::kPause);
+    const Vec3 still = hero.position();
+    player.wait(0.3f);
+    CHECK_NEAR(hero.position().z, still.z);
+    player.picture("17-pause");
+    player.tap(middle, 480.0f);
+    CHECK(game.popup() == Popup::kSettings);
+    game.backPressed();
+    player.wait(0.1f);
+    CHECK(game.popup() == Popup::kPause);
 
     // Android may throw the OpenGL context away. The game must come back by itself.
     eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
@@ -295,7 +361,10 @@ int main(int argc, char** argv) {
     CHECK(newContext());
     CHECK(game.createGpu());
     player.wait(0.2f);
-    player.picture("13-lobby-restored");
+    player.picture("18-match-restored");
+    player.tap(middle, 598.0f);
+    CHECK(game.screen() == Screen::kLobby);
+    CHECK(game.popup() == Popup::kNone);
 
     // A new start finds the saved choices.
     game.paused();

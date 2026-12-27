@@ -15,6 +15,8 @@ constexpr const char* kTips[] = {
     "Reload before you push.",
     "Watch the safe zone timer.",
     "Crouch to be harder to hit.",
+    "Push the stick far forward to sprint.",
+    "Tap the small map to see the whole island.",
 };
 
 std::string format(const char* pattern, int a, int b = 0) {
@@ -426,9 +428,21 @@ void Game::drawWardrobe(Ui& ui) {
 }
 
 void Game::drawPopup(Ui& ui) {
+    if (popup_ == Popup::kMap) {
+        // The whole screen closes the map, which is quicker than finding a button.
+        const float side = ui.height() - 60.0f;
+        const Rect rect{(ui.width() - side) * 0.5f, 30.0f, side, side};
+        match_.drawMap(ui, rect);
+        ui.label("Tap to close", rect.right() + 24.0f, rect.bottom() - 20.0f, 26.0f, colors::kSoft);
+        if (ui.touch("map", {0.0f, 0.0f, ui.width(), ui.height()}).clicked) {
+            popup_ = Popup::kNone;
+        }
+        return;
+    }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
                        popup_ == Popup::kCredits;
-    const Point2 size = large ? Point2{860.0f, 600.0f} : Point2{720.0f, 400.0f};
+    const Point2 size = large ? Point2{860.0f, 670.0f}
+                              : Point2{720.0f, popup_ == Popup::kPause ? 500.0f : 400.0f};
     const Rect box{(ui.width() - size.x) * 0.5f, (ui.height() - size.y) * 0.5f, size.x, size.y};
     ui.draw().glow(box, Color{0, 4, 20, 160}, 60.0f, 12.0f);
     PanelStyle style{Color{28, 42, 92, 250}, Color{11, 18, 48, 250}, colors::kLine, 3.0f, 12.0f, 0.0f};
@@ -441,7 +455,8 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kCredits: heading = "CREDITS"; break;
         case Popup::kGameData: heading = "GAME DATA"; break;
         case Popup::kGift: heading = "DAILY GIFT"; break;
-        case Popup::kMatchReady: heading = "MATCH FOUND"; break;
+        case Popup::kPause: heading = "PAUSED"; break;
+        case Popup::kMap: heading = ""; break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
     ui.title(heading, box.centerX(), box.y + 54.0f, 48.0f, colors::kWhite);
@@ -455,7 +470,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kSettings:
             drawSettings(ui, box);
             if (ui.button("settings done", "DONE", single, blue)) {
-                popup_ = Popup::kNone;
+                popup_ = screen_ == Screen::kMatch ? Popup::kPause : Popup::kNone;
                 store();
             }
             break;
@@ -488,14 +503,23 @@ void Game::drawPopup(Ui& ui) {
             }
             break;
         }
-        case Popup::kMatchReady:
-            drawMessage(ui, box, {"The match is ready, but the island", "is still being built.",
-                                  "Walking around it comes in Phase 3."});
-            if (ui.button("match done", "BACK TO LOBBY", {single.x - 40.0f, single.y, 380.0f, 76.0f},
-                          blue)) {
+        case Popup::kMap: break;
+        case Popup::kPause: {
+            Rect row{box.centerX() - 210.0f, box.y + 116.0f, 420.0f, 92.0f};
+            if (ui.button("pause resume", "RESUME", row, colors::kGold, 40.0f)) {
                 popup_ = Popup::kNone;
             }
+            row.y += 118.0f;
+            if (ui.button("pause settings", "SETTINGS", row, blue, 40.0f)) {
+                popup_ = Popup::kSettings;
+            }
+            row.y += 118.0f;
+            if (ui.button("pause leave", "LEAVE MATCH", row, colors::kRed, 40.0f)) {
+                popup_ = Popup::kNone;
+                go(Screen::kLobby);
+            }
             break;
+        }
         case Popup::kQuit:
             drawMessage(ui, box, {"Your progress is saved."});
             if (ui.button("quit yes", "LEAVE", first, colors::kRed)) {
@@ -521,7 +545,7 @@ void Game::drawMessage(Ui& ui, Rect box, const std::vector<std::string_view>& li
 }
 
 void Game::drawSettings(Ui& ui, Rect box) {
-    float y = box.y + 112.0f;
+    float y = box.y + 106.0f;
     const auto row = [&](std::string_view name, const std::vector<std::string_view>& texts,
                          int chosen) {
         ui.label(name, box.x + 52.0f, y + 32.0f, 30.0f);
@@ -532,6 +556,7 @@ void Game::drawSettings(Ui& ui, Rect box) {
     };
     save_.quality = row("Graphics", {"Low", "Medium", "High"}, save_.quality);
     save_.fps = row("Frame rate", {"30 FPS", "60 FPS"}, save_.fps == 60 ? 1 : 0) == 1 ? 60 : 30;
+    save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
     save_.effects = row("Falling petals", {"Off", "On"}, save_.effects ? 1 : 0) == 1;
     save_.showFps = row("Show FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
 }

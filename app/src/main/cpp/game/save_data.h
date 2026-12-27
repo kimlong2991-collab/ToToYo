@@ -19,6 +19,7 @@ struct SaveData {
     int teamSize = 1;                             // 1, 2 or 4
     int quality = 1;                              // 0 low, 1 medium, 2 high
     int fps = 60;                                 // 30 or 60
+    int lookSpeed = 1;                            // 0 slow, 1 normal, 2 fast
     bool effects = true;
     bool showFps = false;
     int64_t lastGiftDay = -1;

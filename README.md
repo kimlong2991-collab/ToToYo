@@ -3,8 +3,9 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 2 of 6.** Loading, title, 3D lobby with characters, pets and a store, settings,
-finding players, match loading, local save, and a game data download that can pause and resume.
+**Current phase: 3 of 6.** After the menus the match now opens on a real island: a plane flight,
+free fall and parachute, then walking, sprinting, jumping, crouching, lying down and swimming
+between seven places, with houses to enter, stairs to climb, a small map, a full map and a compass.
 
 | Phase | Content |
 | --- | --- |
@@ -42,7 +43,8 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
     cmake --build build-host
     ctest --test-dir build-host --output-on-failure
 
-`play_tests` taps through every menu and saves a picture of each screen in `build-host/screens`.
+`world_tests` walks into every house, climbs its stairs and tries to break through walls.
+`play_tests` taps through every menu, jumps out of the plane, walks and saves a picture of each screen in `build-host/screens`.
 
 ## Game data
 
@@ -81,7 +83,8 @@ The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
 | `app/src/main/cpp/core` | Math, colors and timing |
 | `app/src/main/cpp/render` | OpenGL ES drawing: cel shading, sky, water, text and panels |
 | `app/src/main/cpp/scenes` | 3D models and the title and lobby worlds |
-| `app/src/main/cpp/ui` | Buttons and other controls |
+| `app/src/main/cpp/world` | The island, collisions, player movement and island drawing |
+| `app/src/main/cpp/ui` | Buttons, menus and the touch controls of the match |
 | `app/src/main/cpp/game` | Game flow, screens, save file, matchmaking, game data |
 | `app/src/main/cpp/platform` | Android window, input and main loop |
 | `app/src/main/cpp/tests` | Tests that run on a computer |

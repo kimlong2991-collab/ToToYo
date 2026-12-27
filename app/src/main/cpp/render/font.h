@@ -13,7 +13,8 @@ enum class Face { kTitle, kBody, kIcons };
 // Same order as ICONS in tools/build_font.py.
 enum class Icon : uint8_t {
     kGear, kCart, kGift, kPerson, kSword, kPaw, kTeam, kDownload, kPlay, kBack, kCheck, kLock,
-    kCoin, kPause, kClose, kSky, kInfo, kCount
+    kCoin, kPause, kClose, kSky, kInfo, kRun, kJump, kCrouch,
+    kProne, kParachute, kMap, kCount
 };
 
 struct Glyph {

@@ -62,6 +62,7 @@ std::string SaveData::toText() const {
         << "team=" << teamSize << "\n"
         << "quality=" << quality << "\n"
         << "fps=" << fps << "\n"
+        << "lookSpeed=" << lookSpeed << "\n"
         << "effects=" << (effects ? 1 : 0) << "\n"
         << "showFps=" << (showFps ? 1 : 0) << "\n"
         << "giftDay=" << lastGiftDay << "\n"
@@ -114,6 +115,8 @@ SaveData SaveData::fromText(const std::string& text) {
             save.quality = limited(0, 2);
         } else if (key == "fps" && (number == 30 || number == 60)) {
             save.fps = limited(30, 60);
+        } else if (key == "lookSpeed") {
+            save.lookSpeed = limited(0, 2);
         } else if (key == "effects") {
             save.effects = number != 0;
         } else if (key == "showFps") {

@@ -301,34 +301,7 @@ void plane(MeshBuilder& b) {
 }
 
 void paratrooper(MeshBuilder& b, Color canopy) {
-    // Canopy 4 wide, the jumper hangs at the origin.
-    b.place(Mat4::identity());
-    constexpr int kPanels = 10;
-    for (int i = 0; i < kPanels; ++i) {
-        const float a0 = static_cast<float>(i) / kPanels * 2.0f * kPi;
-        const float a1 = static_cast<float>(i + 1) / kPanels * 2.0f * kPi;
-        b.paint(i % 2 == 0 ? canopy : rgb(0xF7F7FF));
-        constexpr int kSteps = 4;
-        for (int s = 0; s < kSteps; ++s) {
-            const auto point = [&](float a, int step) {
-                const float t = static_cast<float>(step) / kSteps * kPi * 0.47f;
-                return Vec3{std::cos(a) * std::sin(t) * 2.0f, 3.3f + std::cos(t) * 1.25f,
-                            std::sin(a) * std::sin(t) * 2.0f};
-            };
-            const Vec3 p0 = point(a0, s);
-            const Vec3 p1 = point(a1, s);
-            const Vec3 p2 = point(a1, s + 1);
-            const Vec3 p3 = point(a0, s + 1);
-            b.quad(p0, p1, p2, p3);
-            b.paint(shade(i % 2 == 0 ? canopy : rgb(0xF7F7FF), -0.35f));
-            b.quad(p0, p3, p2, p1);
-            b.paint(i % 2 == 0 ? canopy : rgb(0xF7F7FF));
-        }
-        b.paint(rgb(0xE8ECF8));
-        const Vec3 edge{std::cos(a0) * 1.98f, 3.40f, std::sin(a0) * 1.98f};
-        b.tube({{0.0f, 0.75f, 0.0f}, mix({0.0f, 0.75f, 0.0f}, edge, 0.5f), edge},
-               [](float) { return 0.012f; }, 3);
-    }
+    parachute(b, canopy);
     b.paint(rgb(0x2B3350));
     b.box({0.0f, 0.42f, 0.0f}, {0.42f, 0.62f, 0.28f}, 1.1f, 1.0f);
     b.box({0.0f, 0.48f, -0.24f}, {0.34f, 0.46f, 0.22f});
@@ -340,6 +313,92 @@ void paratrooper(MeshBuilder& b, Color canopy) {
                [](float) { return 0.065f; }, 6);
         b.tube({{0.11f * side, 0.14f, 0.0f}, {0.14f * side, -0.14f, 0.12f}, {0.14f * side, -0.46f, 0.0f}},
                [](float) { return 0.085f; }, 6);
+    }
+}
+
+void lighthouse(MeshBuilder& b, const Mat4& place, float unit) {
+    b.place(place);
+    for (int i = 0; i < 5; ++i) {
+        const float t = static_cast<float>(i);
+        b.paint(i % 2 == 0 ? rgb(0xF7F7FF) : rgb(0xD9202C));
+        b.cylinder({0.0f, unit * 4.6f * t, 0.0f}, unit * 4.6f, unit * (3.6f - 0.36f * t),
+                   unit * (3.24f - 0.36f * t), 12);
+    }
+    b.paint(rgb(0x2B3350));
+    b.cylinder({0.0f, unit * 23.0f, 0.0f}, unit * 0.7f, unit * 2.7f, unit * 2.7f, 12);
+    b.paintGlowing(rgb(0xFFE27A));
+    b.cylinder({0.0f, unit * 23.7f, 0.0f}, unit * 2.4f, unit * 1.4f, unit * 1.4f, 10);
+    b.paint(rgb(0xD9202C));
+    b.cylinder({0.0f, unit * 26.1f, 0.0f}, unit * 2.4f, unit * 2.3f, 0.0f, 12);
+}
+
+void mast(MeshBuilder& b, const Mat4& place) {
+    b.place(place);
+    constexpr float kTop = 26.0f;
+    for (int leg = 0; leg < 4; ++leg) {
+        const float sx = leg % 2 == 0 ? -1.0f : 1.0f;
+        const float sz = leg < 2 ? -1.0f : 1.0f;
+        b.paint(rgb(0xD9202C));
+        b.tube({{1.8f * sx, -1.0f, 1.8f * sz}, {0.25f * sx, kTop, 0.25f * sz}},
+               [](float v) { return 0.20f - 0.08f * v; }, 5);
+    }
+    for (int i = 1; i < 8; ++i) {
+        const float t = static_cast<float>(i) / 8.0f;
+        const float half = 1.8f - 1.55f * t;
+        b.paint(i % 2 == 0 ? rgb(0xF7F7FF) : rgb(0xD9202C));
+        for (const float side : {-1.0f, 1.0f}) {
+            b.box({0.0f, kTop * t, half * side}, {half * 2.0f, 0.16f, 0.12f});
+            b.box({half * side, kTop * t, 0.0f}, {0.12f, 0.16f, half * 2.0f});
+        }
+    }
+    b.paint(rgb(0xF7F7FF));
+    b.ball({0.7f, kTop - 4.0f, 0.0f}, {0.5f, 1.2f, 1.2f}, 10, 6);
+    b.cylinder({0.0f, kTop, 0.0f}, 5.0f, 0.10f, 0.05f, 6);
+    b.paintGlowing(rgb(0xFF5A4A));
+    b.ball({0.0f, kTop + 5.0f, 0.0f}, {0.28f, 0.28f, 0.28f}, 8, 6);
+}
+
+void roundTree(MeshBuilder& b, const Mat4& place, float height, Color leaves, int seed) {
+    b.place(place);
+    b.paint(kWood);
+    b.cylinder({}, height * 0.55f, height * 0.055f, height * 0.030f, 6);
+    const Vec3 crowns[] = {{0.0f, 0.78f, 0.0f}, {0.20f, 0.62f, 0.08f}, {-0.17f, 0.60f, 0.12f},
+                           {-0.02f, 0.58f, -0.20f}};
+    for (int i = 0; i < 4; ++i) {
+        const float r = height * (i == 0 ? 0.24f : 0.19f + 0.05f * chance(seed * 7 + i));
+        b.paint(shade(leaves, 0.20f * chance(seed * 3 + i) - 0.05f), 0.08f);
+        b.ball(crowns[i] * height, {r * 1.12f, r * 0.92f, r * 1.12f}, 7, 5, false);
+    }
+}
+
+void parachute(MeshBuilder& b, Color canopy) {
+    b.place(Mat4::identity());
+    constexpr int kPanels = 10;
+    const Color white = rgb(0xF7F7FF);
+    for (int i = 0; i < kPanels; ++i) {
+        const float a0 = static_cast<float>(i) / kPanels * 2.0f * kPi;
+        const float a1 = static_cast<float>(i + 1) / kPanels * 2.0f * kPi;
+        const Color color = i % 2 == 0 ? canopy : white;
+        constexpr int kSteps = 4;
+        for (int s = 0; s < kSteps; ++s) {
+            const auto point = [&](float a, int step) {
+                const float t = static_cast<float>(step) / kSteps * kPi * 0.47f;
+                return Vec3{std::cos(a) * std::sin(t) * 2.0f, 3.3f + std::cos(t) * 1.25f,
+                            std::sin(a) * std::sin(t) * 2.0f};
+            };
+            const Vec3 p0 = point(a0, s);
+            const Vec3 p1 = point(a1, s);
+            const Vec3 p2 = point(a1, s + 1);
+            const Vec3 p3 = point(a0, s + 1);
+            b.paint(color);
+            b.quad(p0, p1, p2, p3);
+            b.paint(shade(color, -0.35f));
+            b.quad(p0, p3, p2, p1);
+        }
+        b.paint(rgb(0xE8ECF8));
+        const Vec3 edge{std::cos(a0) * 1.98f, 3.40f, std::sin(a0) * 1.98f};
+        b.tube({{0.0f, 0.75f, 0.0f}, mix(Vec3{0.0f, 0.75f, 0.0f}, edge, 0.5f), edge},
+               [](float) { return 0.012f; }, 3);
     }
 }
 
@@ -436,19 +495,7 @@ void island(MeshBuilder& b, const Mat4& place, float radius, int seed) {
     }
     // Lighthouse on the highest side, the landmark of the island.
     const Vec3 spot{radius * 0.30f, 0.0f, -radius * 0.10f};
-    b.place(place * Mat4::translation({spot.x, ground(spot.x, spot.z) - unit, spot.z}));
-    for (int i = 0; i < 5; ++i) {
-        const float t = static_cast<float>(i);
-        b.paint(i % 2 == 0 ? rgb(0xF7F7FF) : rgb(0xD9202C));
-        b.cylinder({0.0f, unit * 4.6f * t, 0.0f}, unit * 4.6f, unit * (3.6f - 0.36f * t),
-                   unit * (3.24f - 0.36f * t), 12);
-    }
-    b.paint(rgb(0x2B3350));
-    b.cylinder({0.0f, unit * 23.0f, 0.0f}, unit * 0.7f, unit * 2.7f, unit * 2.7f, 12);
-    b.paintGlowing(rgb(0xFFE27A));
-    b.cylinder({0.0f, unit * 23.7f, 0.0f}, unit * 2.4f, unit * 1.4f, unit * 1.4f, 10);
-    b.paint(rgb(0xD9202C));
-    b.cylinder({0.0f, unit * 26.1f, 0.0f}, unit * 2.4f, unit * 2.3f, 0.0f, 12);
+    lighthouse(b, place * Mat4::translation({spot.x, ground(spot.x, spot.z) - unit, spot.z}), unit);
 }
 
 Environment environmentFor(std::size_t sky) {

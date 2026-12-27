@@ -1,0 +1,268 @@
+#include "world/player.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace totoyo {
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kGravity = 16.0f;
+constexpr float kJumpSpeed = 5.8f;
+constexpr float kStepHeight = 0.42f;
+constexpr float kParachuteHeight = 55.0f;  // it opens by itself this far above the ground
+
+float turnTowards(float from, float to, float most) {
+    const float difference = std::remainder(to - from, 2.0f * kPi);
+    return std::remainder(from + std::clamp(difference, -most, most), 2.0f * kPi);
+}
+
+Vec3 towards(Vec3 from, Vec3 to, float most) {
+    const Vec3 gap = to - from;
+    const float size = length(gap);
+    return size <= most ? to : from + gap * (most / size);
+}
+
+}  // namespace
+
+Flight Flight::across(float direction) {
+    const float angle = direction * 2.0f * kPi;
+    // A little beside the middle, so every flight sees other places.
+    const float beside = std::sin(direction * 40.0f) * 70.0f;
+    constexpr float kReach = 520.0f;
+    Flight flight;
+    flight.direction = {std::sin(angle), 0.0f, -std::cos(angle)};
+    const Vec3 side{-flight.direction.z, 0.0f, flight.direction.x};
+    flight.start = flight.direction * -kReach + side * beside + Vec3{0.0f, kHeight, 0.0f};
+    flight.length = kReach * 2.0f;
+    return flight;
+}
+
+bool Flight::overIsland() const {
+    const Vec3 at = position();
+    return std::hypot(at.x, at.z) < 330.0f;
+}
+
+float Player::heightOf(Stance stance) {
+    switch (stance) {
+        case Stance::kCrouch: return 1.25f;
+        case Stance::kProne: return 0.60f;
+        default: return 1.80f;
+    }
+}
+
+float Player::height() const {
+    return heightOf(stance_);
+}
+
+float Player::heightOverGround(const WorldMap& world) const {
+    return position_.y -
+           std::max(0.0f, world.floorAt(position_.x, position_.z, kRadius * 0.7f, position_.y + 0.1f));
+}
+
+void Player::board(const Flight& flight) {
+    *this = Player();
+    flight_ = flight;
+    travel_ = Travel::kPlane;
+    position_ = flight.position();
+    velocity_ = flight.direction * Flight::kSpeed;
+    heading_ = std::atan2(flight.direction.x, -flight.direction.z);
+}
+
+void Player::placeOnGround(const WorldMap& world, float x, float z) {
+    *this = Player();
+    position_ = {x, world.floorAt(x, z, kRadius * 0.7f, 1000.0f), z};
+}
+
+void Player::update(const WorldMap& world, const PlayerInput& input, float stepSeconds) {
+    // Short steps, so nothing is fast enough to pass through a wall.
+    const int steps = std::max(1, static_cast<int>(std::ceil(stepSeconds / 0.0167f - 0.01f)));
+    const float step = stepSeconds / static_cast<float>(steps);
+    PlayerInput now = input;
+    for (int i = 0; i < steps; ++i) {
+        sinceLanding_ += step;
+        flight_.done = std::min(flight_.done + Flight::kSpeed * step, flight_.length);
+        if (travel_ == Travel::kPlane) {
+            position_ = flight_.position();
+            const bool entered = flight_.done > flight_.length * 0.5f || flight_.overIsland();
+            const bool leaving = flight_.done > flight_.length * 0.5f && !flight_.overIsland();
+            if ((now.jump && entered) || leaving) {
+                travel_ = Travel::kFalling;
+                position_ = position_ + Vec3{0.0f, -4.0f, 0.0f};
+            }
+        } else if (travel_ == Travel::kFalling || travel_ == Travel::kGliding) {
+            updateAir(world, now, step);
+        } else {
+            updateFeet(world, now, step);
+        }
+        now.jump = now.crouch = now.prone = false;
+    }
+}
+
+void Player::updateAir(const WorldMap& world, const PlayerInput& input, float step) {
+    const Vec3 forward{std::sin(input.lookYaw), 0.0f, -std::cos(input.lookYaw)};
+    const Vec3 right{std::cos(input.lookYaw), 0.0f, std::sin(input.lookYaw)};
+    const bool falling = travel_ == Travel::kFalling;
+    if (falling && (input.jump || heightOverGround(world) < kParachuteHeight)) {
+        travel_ = Travel::kGliding;
+    }
+    // Looking down dives, looking up slows the fall.
+    const float dive = std::clamp(-input.lookPitch, -0.6f, 1.2f);
+    const float across = falling ? 17.0f : 11.0f;
+    const Vec3 wanted = (forward * input.moveY + right * input.moveX) * across +
+                        Vec3{0.0f, falling ? -(30.0f + 14.0f * dive) : -(6.0f + 3.0f * dive), 0.0f};
+    velocity_ = towards(velocity_, wanted, (falling ? 26.0f : 34.0f) * step);
+    heading_ = turnTowards(heading_, input.lookYaw, 3.0f * step);
+    position_ = position_ + velocity_ * step;
+
+    // The edge of the map holds the player back.
+    const float distance = std::hypot(position_.x, position_.z);
+    constexpr float kEdge = 440.0f;
+    if (distance > kEdge) {
+        position_.x *= kEdge / distance;
+        position_.z *= kEdge / distance;
+    }
+    const Vec3 pushed = world.pushOut(position_, kRadius, heightOf(Stance::kStand), 1.0f);
+    position_.x = pushed.x;
+    position_.z = pushed.z;
+    const float floor = world.floorAt(position_.x, position_.z, kRadius * 0.7f, position_.y + 1.0f);
+    if (position_.y <= std::max(floor, -kSwimDepth)) {
+        position_.y = std::max(floor, -kSwimDepth);
+        travel_ = floor < -kSwimDepth ? Travel::kSwimming : Travel::kGround;
+        velocity_ = {velocity_.x * 0.3f, 0.0f, velocity_.z * 0.3f};
+        sinceLanding_ = 0.0f;
+    }
+}
+
+void Player::tryStance(const WorldMap& world, Stance stance) {
+    // Getting up needs room above.
+    if (heightOf(stance) > height() &&
+        world.ceilingAt(position_.x, position_.z, kRadius * 0.9f, position_.y + 0.3f) <
+            position_.y + heightOf(stance)) {
+        return;
+    }
+    stance_ = stance;
+}
+
+void Player::moveSideways(const WorldMap& world, float step, float stepHeight) {
+    const Vec3 before = position_;
+    position_.x += velocity_.x * step;
+    position_.z += velocity_.z * step;
+    const Vec3 pushed = world.pushOut(position_, kRadius, height(), stepHeight);
+    position_.x = pushed.x;
+    position_.z = pushed.z;
+
+    // Rock faces are too steep to walk up.
+    const Vec3 normal = world.groundNormalAt(position_.x, position_.z);
+    const float ground = world.groundAt(position_.x, position_.z);
+    const Vec3 moved = position_ - before;
+    if (normal.y < 0.62f && dot(normal, {moved.x, 0.0f, moved.z}) < 0.0f &&
+        ground > position_.y - 0.5f && ground > world.groundAt(before.x, before.z)) {
+        position_ = before;
+    }
+    constexpr float kEdge = 400.0f;
+    const float distance = std::hypot(position_.x, position_.z);
+    if (distance > kEdge) {
+        position_.x *= kEdge / distance;
+        position_.z *= kEdge / distance;
+    }
+}
+
+void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float step) {
+    if (travel_ == Travel::kGround) {
+        if (input.crouch) {
+            tryStance(world, stance_ == Stance::kCrouch ? Stance::kStand : Stance::kCrouch);
+        } else if (input.prone) {
+            tryStance(world, stance_ == Stance::kProne ? Stance::kStand : Stance::kProne);
+        }
+    }
+
+    const Vec3 forward{std::sin(input.lookYaw), 0.0f, -std::cos(input.lookYaw)};
+    const Vec3 right{std::cos(input.lookYaw), 0.0f, std::sin(input.lookYaw)};
+    Vec3 wish = forward * input.moveY + right * input.moveX;
+    const float push = std::min(length(wish), 1.0f);
+    wish = push > 0.05f ? normalize(wish) : Vec3{};
+
+    // Sprinting works forwards only, and stands the player up.
+    sprinting_ = input.sprint && push > 0.6f && input.moveY > 0.4f && travel_ != Travel::kSwimming;
+    if (sprinting_ && travel_ == Travel::kGround && stance_ != Stance::kStand) {
+        tryStance(world, Stance::kStand);
+    }
+    sprinting_ = sprinting_ && stance_ == Stance::kStand;
+    float top = sprinting_ ? 7.4f : 1.6f + 3.4f * push;
+    if (travel_ == Travel::kSwimming) {
+        top = 2.6f;
+    } else if (stance_ == Stance::kCrouch) {
+        top = 2.4f;
+    } else if (stance_ == Stance::kProne) {
+        top = 1.1f;
+    }
+    const Vec3 wanted = push > 0.05f ? wish * top : Vec3{};
+    const Vec3 flat = towards({velocity_.x, 0.0f, velocity_.z}, wanted,
+                              (travel_ == Travel::kAir ? 9.0f : 38.0f) * step);
+    velocity_ = {flat.x, velocity_.y, flat.z};
+    if (push > 0.05f) {
+        heading_ = turnTowards(heading_, std::atan2(wish.x, -wish.z),
+                               (stance_ == Stance::kProne ? 3.5f : 11.0f) * step);
+    }
+
+    const Vec3 before = position_;
+    if (travel_ == Travel::kSwimming) {
+        velocity_.y = 0.0f;
+        position_.y = -kSwimDepth;
+        moveSideways(world, step, 1.6f);  // high enough to climb onto the pier and the beach
+        const float floor =
+            world.floorAt(position_.x, position_.z, kRadius * 0.7f, position_.y + 1.6f);
+        if (floor > -kSwimDepth + 0.1f && (floor < 0.4f || push > 0.05f)) {
+            position_.y = floor;
+            travel_ = Travel::kGround;
+        }
+    } else if (travel_ == Travel::kGround) {
+        moveSideways(world, step, kStepHeight);
+        const float floor =
+            world.floorAt(position_.x, position_.z, kRadius * 0.7f, position_.y + kStepHeight);
+        if (input.jump) {
+            if (stance_ != Stance::kStand) {
+                tryStance(world, Stance::kStand);
+            } else {
+                velocity_.y = kJumpSpeed;
+                travel_ = Travel::kAir;
+            }
+        } else if (floor < position_.y - 0.5f) {
+            velocity_.y = 0.0f;
+            travel_ = Travel::kAir;
+        }
+        if (travel_ == Travel::kGround) {
+            position_.y = floor;
+            velocity_.y = 0.0f;
+        }
+    }
+    if (travel_ == Travel::kAir) {
+        velocity_.y = std::max(velocity_.y - kGravity * step, -45.0f);
+        position_.y += velocity_.y * step;
+        moveSideways(world, step, 0.25f);
+        const float ceiling =
+            world.ceilingAt(position_.x, position_.z, kRadius * 0.7f, before.y + height() - 0.05f);
+        if (position_.y + height() > ceiling) {
+            position_.y = ceiling - height();
+            velocity_.y = std::min(velocity_.y, 0.0f);
+        }
+        const float floor =
+            world.floorAt(position_.x, position_.z, kRadius * 0.7f, before.y + 0.25f);
+        if (velocity_.y <= 0.0f && position_.y <= floor) {
+            position_.y = floor;
+            velocity_.y = 0.0f;
+            travel_ = Travel::kGround;
+            sinceLanding_ = 0.0f;
+        }
+    }
+    if (position_.y < -kSwimDepth && travel_ != Travel::kSwimming) {
+        position_.y = -kSwimDepth;
+        velocity_.y = 0.0f;
+        travel_ = Travel::kSwimming;
+        stance_ = Stance::kStand;
+    }
+    walked_ += std::hypot(position_.x - before.x, position_.z - before.z);
+}
+
+}  // namespace totoyo

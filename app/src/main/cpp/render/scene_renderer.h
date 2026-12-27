@@ -36,6 +36,8 @@ public:
     void destroy();
 
     void begin(const Camera& camera, const Environment& environment, float aspect, float seconds);
+    // False if a ball is completely outside the picture.
+    bool sees(Vec3 center, float radius) const;
     // skyTexture 0 draws the built-in sky. Otherwise it is a painted sky.
     void sky(GLuint skyTexture);
     void water(float height);
@@ -43,7 +45,7 @@ public:
     // Soft light around a mesh, drawn over the scene.
     void halo(const Mesh& mesh, const Mat4& model, Vec3 color, float width);
     // Dark round spot under a character.
-    void groundShadow(Vec3 center, float radius);
+    void groundShadow(Vec3 center, float radius, Vec3 normal = {0.0f, 1.0f, 0.0f});
 
 private:
     void useCamera(const ShaderProgram& program) const;

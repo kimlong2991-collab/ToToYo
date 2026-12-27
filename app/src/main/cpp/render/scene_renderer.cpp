@@ -109,7 +109,7 @@ void main() {
     float detail = 1.0 - smoothstep(18.0, 130.0, far);
     color += uShine * smoothstep(0.42, 0.50, ripple) * 0.30 * detail;
     color -= uShine * smoothstep(0.35, 0.60, -ripple) * 0.07 * detail;
-    color = mix(color, uLow, smoothstep(150.0, 900.0, far) * 0.75);
+    color = mix(color, uLow, smoothstep(120.0, 1400.0, far));
     fragColor = vec4(color, 1.0);
 }
 )";
@@ -198,11 +198,13 @@ void main() {
 constexpr char kShadowVertex[] = R"(#version 300 es
 uniform mat4 uViewProjection;
 uniform vec3 uCenter;
+uniform vec3 uNormal;
 uniform float uRadius;
 out vec2 vPlace;
 void main() {
     vPlace = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
-    vec3 world = uCenter + vec3(vPlace.x, 0.0, -vPlace.y) * uRadius;
+    vec3 along = normalize(vec3(uNormal.y, -uNormal.x, 0.0));
+    vec3 world = uCenter + (along * vPlace.x + cross(uNormal, along) * vPlace.y) * uRadius;
     gl_Position = uViewProjection * vec4(world, 1.0);
 }
 )";
@@ -281,6 +283,20 @@ void SceneRenderer::begin(const Camera& camera, const Environment& environment, 
     glClear(GL_DEPTH_BUFFER_BIT);
 }
 
+bool SceneRenderer::sees(Vec3 center, float radius) const {
+    const Vec3 to = center - camera_.eye;
+    const float depth = dot(to, forward_);
+    if (depth < -radius) {
+        return false;
+    }
+    // Distance to the slanted sides of the view. The slope makes them count for more.
+    const float tanX = tanY_ * aspect_;
+    const float sideways = std::fabs(dot(to, right_)) - depth * tanX;
+    const float upwards = std::fabs(dot(to, up_)) - depth * tanY_;
+    return sideways < radius * std::sqrt(1.0f + tanX * tanX) &&
+           upwards < radius * std::sqrt(1.0f + tanY_ * tanY_);
+}
+
 void SceneRenderer::useCamera(const ShaderProgram& program) const {
     program.use();
     program.set("uViewProjection", viewProjection_);
@@ -327,7 +343,11 @@ void SceneRenderer::mesh(const Mesh& mesh, const Mat4& model, float outlineWidth
         outlineProgram_.set("uWidth", outlineWidth);
         outlineProgram_.set("uFixed", 0.0f);
         glCullFace(GL_FRONT);
+        // Pushed back a little, so lines show around shapes but not between joined blocks.
+        glEnable(GL_POLYGON_OFFSET_FILL);
+        glPolygonOffset(2.0f, 12.0f);
         mesh.draw();
+        glDisable(GL_POLYGON_OFFSET_FILL);
     }
     useCamera(toonProgram_);
     toonProgram_.set("uModel", model);
@@ -362,9 +382,10 @@ void SceneRenderer::halo(const Mesh& mesh, const Mat4& model, Vec3 color, float 
     glDisable(GL_BLEND);
 }
 
-void SceneRenderer::groundShadow(Vec3 center, float radius) {
+void SceneRenderer::groundShadow(Vec3 center, float radius, Vec3 normal) {
     useCamera(shadowProgram_);
     shadowProgram_.set("uCenter", center);
+    shadowProgram_.set("uNormal", normal);
     shadowProgram_.set("uRadius", radius);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);

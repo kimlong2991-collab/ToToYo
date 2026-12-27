@@ -1,6 +1,7 @@
 #include "render/ui_renderer.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 
 namespace totoyo {
@@ -9,6 +10,7 @@ namespace {
 constexpr std::size_t kMostQuads = 4096;
 constexpr float kShapeMode = 0.0f;
 constexpr float kTextMode = 1.0f;
+constexpr float kPictureMode = 2.0f;
 
 constexpr char kVertexShader[] = R"(#version 300 es
 layout(location = 0) in vec2 aPosition;
@@ -40,8 +42,13 @@ in vec4 vColor;
 flat in vec4 vShape;
 flat in vec2 vMode;
 uniform sampler2D uAtlas;
+uniform sampler2D uPicture;
 out vec4 fragColor;
 void main() {
+    if (vMode.y > 1.5) {
+        fragColor = vec4(texture(uPicture, vPlace).rgb, 1.0);
+        return;
+    }
     float alpha;
     if (vMode.y > 0.5) {
         float d = texture(uAtlas, vPlace).r - 0.5 + vShape.x;
@@ -137,6 +144,9 @@ void UiRenderer::end() {
     program_.use();
     program_.set("uScreen", width_, height_);
     program_.set("uAtlas", 0);
+    program_.set("uPicture", 1);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, picture_);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, atlas_);
     glBindVertexArray(vertexArray_);
@@ -241,6 +251,33 @@ void UiRenderer::text(std::string_view text, float x, float y, const TextStyle& 
         run(style.outline, style.outlineWidth);
     }
     run(style.color, 0.0f);
+}
+
+void UiRenderer::picture(Rect rect, float u0, float v0, float u1, float v1) {
+    const float k = pixelsPerUnit_;
+    const auto corner = [&](float x, float y, float u, float v) {
+        return Vertex{x * k, y * k, u, v, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode};
+    };
+    add({corner(rect.x, rect.y, u0, v0), corner(rect.right(), rect.y, u1, v0),
+         corner(rect.right(), rect.bottom(), u1, v1), corner(rect.x, rect.bottom(), u0, v1)});
+}
+
+void UiRenderer::pictureCircle(float centerX, float centerY, float radius, float u, float v,
+                               float reach) {
+    const float k = pixelsPerUnit_;
+    constexpr int kSides = 64;
+    const auto edge = [&](int side) {
+        const float angle = static_cast<float>(side) / kSides * 6.2831853f;
+        const float c = std::cos(angle);
+        const float s = std::sin(angle);
+        return Vertex{(centerX + c * radius) * k, (centerY + s * radius) * k, u + c * reach,
+                      v + s * reach, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode};
+    };
+    const Vertex middle{centerX * k, centerY * k, u, v, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
+                        kPictureMode};
+    for (int i = 0; i < kSides; i += 2) {
+        add({middle, edge(i), edge(i + 1), edge(i + 2)});
+    }
 }
 
 void UiRenderer::icon(Icon icon, float centerX, float centerY, float size, Color color) {

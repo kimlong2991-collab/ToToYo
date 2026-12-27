@@ -47,6 +47,7 @@ public:
 
     float width() const { return width_; }
     float height() const { return height_; }
+    float unitsPerPixel() const { return unitsPerPixel_; }
     float left() const { return left_; }    // first free place right of a camera hole
     float right() const { return right_; }
 

@@ -1,0 +1,69 @@
+#pragma once
+
+#include <vector>
+
+#include "ui/ui.h"
+
+namespace totoyo {
+
+enum class MatchButton { kNone, kJump, kCrouch, kProne, kSprint, kAct, kPause, kMap };
+
+// Touch controls for the match. Every finger has its own job: one can steer while another looks
+// around and a third jumps.
+class MatchControls {
+public:
+    struct Button {
+        MatchButton id = MatchButton::kNone;
+        float x = 0.0f;
+        float y = 0.0f;
+        float radius = 0.0f;
+    };
+
+    // Places the buttons. Call before update, each frame, with the buttons in use.
+    void layout(const Ui& ui, std::vector<Button> buttons);
+    void update(const std::vector<PointerEvent>& events, float unitsPerPixel);
+    // Lifts all fingers, for example when a menu opens.
+    void release();
+
+    float moveX() const { return moveX_; }
+    float moveY() const { return moveY_; }  // forward is positive
+    // The stick is pushed far past its edge.
+    bool wantsSprint() const { return farPush_; }
+    // Finger movement on the free part of the screen since the last frame, in units.
+    float lookX() const { return lookX_; }
+    float lookY() const { return lookY_; }
+    bool pressed(MatchButton id) const;  // only in the frame of the touch
+    bool held(MatchButton id) const;
+
+    const std::vector<Button>& buttons() const { return buttons_; }
+    Point2 stickCenter() const { return stickCenter_; }
+    Point2 stickKnob() const;
+    static constexpr float kStickRadius = 118.0f;
+
+private:
+    enum class Job { kStick, kLook, kButton };
+    struct Finger {
+        int id = 0;
+        Job job = Job::kLook;
+        MatchButton button = MatchButton::kNone;
+        Point2 last;
+    };
+
+    void touchDown(int id, Point2 at);
+    void steer(Point2 at);
+    void lift(int id);
+
+    std::vector<Button> buttons_;
+    std::vector<Finger> fingers_;
+    std::vector<MatchButton> pressed_;
+    Point2 stickHome_{0.0f, 0.0f};
+    Point2 stickCenter_{0.0f, 0.0f};
+    float stickAreaRight_ = 600.0f;
+    float moveX_ = 0.0f;
+    float moveY_ = 0.0f;
+    float lookX_ = 0.0f;
+    float lookY_ = 0.0f;
+    bool farPush_ = false;
+};
+
+}  // namespace totoyo
