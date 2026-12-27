@@ -1,0 +1,15 @@
+.gradle/
+.idea/
+.kotlin/
+.cxx/
+build/
+build-host/
+local.properties
+*.iml
+*.apk
+*.aab
+
+# Never commit signing keys
+*.jks
+*.keystore
+*.p12

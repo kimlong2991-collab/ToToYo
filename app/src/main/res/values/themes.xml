@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- GameActivity extends AppCompatActivity, so an AppCompat theme is required. -->
+    <style name="Theme.ToToYo" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/night_navy</item>
+    </style>
+</resources>

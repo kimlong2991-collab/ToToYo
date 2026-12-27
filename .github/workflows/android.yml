@@ -1,0 +1,130 @@
+name: Android
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NDK_VERSION: "28.2.13676358"
+
+jobs:
+  test:
+    name: C++ tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Install software OpenGL ES
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake g++ ninja-build libegl-dev libgles-dev libegl-mesa0 libgl1-mesa-dri
+
+      - name: Build tests
+        run: |
+          cmake -S app/src/main/cpp -B build-host -G Ninja -DCMAKE_BUILD_TYPE=Debug
+          cmake --build build-host
+
+      - name: Run tests
+        run: ctest --test-dir build-host --output-on-failure
+
+  build:
+    name: Build APK
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Android SDK and NDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # "yes" is stopped early by design, so its exit code is ignored.
+          (yes || true) | "$sdkmanager" --licenses > /dev/null
+          "$sdkmanager" --install \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "cmake;3.22.1" \
+            "ndk;$NDK_VERSION"
+
+      # Android only installs an update signed with the same key. Reusing one throwaway debug
+      # key between runs lets a new debug APK install over the last one.
+      - name: Reuse debug signing key
+        uses: actions/cache@v6.1.0
+        with:
+          path: ~/.android/debug.keystore
+          key: debug-keystore-v1
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Check debug APK
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/ToToYo-debug.apk
+          bash scripts/check_apk.sh dist/ToToYo-debug.apk "$ANDROID_HOME/ndk/$NDK_VERSION"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ToToYo-debug-apk
+          path: dist/ToToYo-debug.apk
+          if-no-files-found: error
+
+      # The release build runs only when all four signing secrets exist.
+      - name: Look for release signing secrets
+        id: signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TOTOYO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TOTOYO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TOTOYO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TOTOYO_KEY_PASSWORD }}
+        run: |
+          if [[ -n "$KEYSTORE_BASE64" && -n "$KEYSTORE_PASSWORD" && -n "$KEY_ALIAS" && -n "$KEY_PASSWORD" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets are not set, so the release build is skipped."
+          fi
+
+      - name: Build signed release APK
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.TOTOYO_KEYSTORE_BASE64 }}
+          TOTOYO_KEYSTORE_FILE: ${{ runner.temp }}/totoyo-release.jks
+          TOTOYO_KEYSTORE_PASSWORD: ${{ secrets.TOTOYO_KEYSTORE_PASSWORD }}
+          TOTOYO_KEY_ALIAS: ${{ secrets.TOTOYO_KEY_ALIAS }}
+          TOTOYO_KEY_PASSWORD: ${{ secrets.TOTOYO_KEY_PASSWORD }}
+        run: |
+          trap 'rm -f "$TOTOYO_KEYSTORE_FILE"' EXIT
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TOTOYO_KEYSTORE_FILE"
+          ./gradlew --no-daemon --stacktrace assembleRelease
+          cp app/build/outputs/apk/release/app-release.apk dist/ToToYo-release.apk
+          bash scripts/check_apk.sh dist/ToToYo-release.apk "$ANDROID_HOME/ndk/$NDK_VERSION"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/ToToYo-release.apk
+
+      - name: Upload release APK
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ToToYo-release-apk
+          path: dist/ToToYo-release.apk
+          if-no-files-found: error

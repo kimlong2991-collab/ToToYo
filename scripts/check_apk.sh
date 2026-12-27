@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# Checks that an APK really contains the game library for both phone types.
+# Usage: scripts/check_apk.sh path/to/app.apk path/to/ndk
+set -euo pipefail
+
+apk="$1"
+ndk="$2"
+nm="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+# GameActivity's Java code looks this function up by name when the app starts.
+entry="Java_com_google_androidgamesdk_GameActivity_initializeNativeCode"
+
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+unzip -q "$apk" 'lib/*' -d "$work"
+
+for abi in arm64-v8a armeabi-v7a; do
+    for library in libtotoyo.so libc++_shared.so; do
+        if [[ ! -f "$work/lib/$abi/$library" ]]; then
+            echo "Missing lib/$abi/$library in $apk" >&2
+            exit 1
+        fi
+    done
+    "$nm" -D --defined-only "$work/lib/$abi/libtotoyo.so" > "$work/symbols.txt"
+    if ! grep -q " $entry\$" "$work/symbols.txt"; then
+        echo "lib/$abi/libtotoyo.so does not export $entry" >&2
+        exit 1
+    fi
+    echo "OK: $abi"
+done

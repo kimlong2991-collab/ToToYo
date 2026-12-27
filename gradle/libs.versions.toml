@@ -1,0 +1,16 @@
+# Every version is pinned here. Change a version only on purpose, then rebuild.
+[versions]
+agp = "8.13.2"
+kotlin = "2.3.0"
+appcompat = "1.7.1"
+core = "1.16.0"
+gamesActivity = "4.4.0"
+
+[libraries]
+androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
+androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
+androidx-games-activity = { module = "androidx.games:games-activity", version.ref = "gamesActivity" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
