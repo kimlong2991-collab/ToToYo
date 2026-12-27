@@ -16,6 +16,11 @@ target_link_libraries(world_tests PRIVATE totoyo_game)
 target_compile_options(world_tests PRIVATE -Wall -Wextra -Werror)
 add_test(NAME world_tests COMMAND world_tests)
 
+add_executable(battle_tests battle_tests.cpp)
+target_link_libraries(battle_tests PRIVATE totoyo_game)
+target_compile_options(battle_tests PRIVATE -Wall -Wextra -Werror)
+add_test(NAME battle_tests COMMAND battle_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../assets)
+
 # Plays through the menus with taps and saves a picture of every screen.
 add_executable(play_tests play_tests.cpp)
 target_link_libraries(play_tests PRIVATE totoyo_game ${EGL_LIBRARY})

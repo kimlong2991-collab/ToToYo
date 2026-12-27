@@ -12,6 +12,7 @@ namespace totoyo {
 namespace {
 
 // Written by Android's main thread and the download thread, read by the game thread.
+std::atomic<int> screenRate{60};
 std::atomic<int> backPresses{0};
 std::atomic<int> downloadState{0};
 std::atomic<int64_t> downloadDone{0};
@@ -114,6 +115,23 @@ bool AndroidHost::connectionCostsMoney() const {
     return result == JNI_TRUE;
 }
 
+int AndroidHost::fastestScreen() const {
+    return screenRate.load();
+}
+
+void AndroidHost::useFrameRate(int framesPerSecond) const {
+    if (env_ == nullptr) {
+        return;
+    }
+    const jclass type = env_->GetObjectClass(activity_->javaGameActivity);
+    const jmethodID id = env_->GetMethodID(type, "useFrameRate", "(I)V");
+    if (!forget()) {
+        env_->CallVoidMethod(activity_->javaGameActivity, id, static_cast<jint>(framesPerSecond));
+        forget();
+    }
+    env_->DeleteLocalRef(type);
+}
+
 int64_t AndroidHost::today() const {
     const time_t now = time(nullptr);
     tm local{};
@@ -146,6 +164,11 @@ bool AndroidHost::takeBackPress() {
 // Called by MainActivity.kt.
 extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onBackPress(JNIEnv*, jobject) {
     totoyo::backPresses.fetch_add(1);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onScreenRate(JNIEnv*, jobject,
+                                                                                 jint rate) {
+    totoyo::screenRate.store(rate);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onDownloadStatus(

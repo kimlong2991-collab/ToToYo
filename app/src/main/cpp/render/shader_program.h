@@ -21,6 +21,9 @@ public:
     void set(const char* name, float value) const { glUniform1f(uniform(name), value); }
     void set(const char* name, int value) const { glUniform1i(uniform(name), value); }
     void set(const char* name, float x, float y) const { glUniform2f(uniform(name), x, y); }
+    void set(const char* name, float x, float y, float z, float w) const {
+        glUniform4f(uniform(name), x, y, z, w);
+    }
     void set(const char* name, Vec3 value) const {
         glUniform3f(uniform(name), value.x, value.y, value.z);
     }

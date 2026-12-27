@@ -11,6 +11,7 @@
 #include "core/log.h"
 #include "game/game.h"
 #include "platform/android_host.h"
+#include "platform/audio_output.h"
 #include "platform/egl_window.h"
 
 namespace totoyo {
@@ -82,10 +83,13 @@ private:
                 break;
             case APP_CMD_RESUME:
                 resumed_ = true;
+                sound_.start();
+                askedRate_ = 0;  // Android may have changed the screen mode
                 clock_.reset();
                 break;
             case APP_CMD_PAUSE:
                 resumed_ = false;
+                sound_.stop();
                 // Fingers may be lifted while the app is away.
                 events_.push_back({PointerEvent::Type::kCancel, 0, {}});
                 game_.paused();
@@ -108,6 +112,7 @@ private:
             LOG_ERROR("Could not connect OpenGL to the window");
         }
         clock_.reset();
+        askedRate_ = 0;
     }
 
     void addEvent(PointerEvent::Type type, const GameActivityPointerAxes& pointer) {
@@ -157,6 +162,12 @@ private:
     }
 
     void frame() {
+        if (askedRate_ != game_.fpsLimit()) {
+            askedRate_ = game_.fpsLimit();
+            host_.useFrameRate(askedRate_);
+            window_.setFrameRate(app_->window, askedRate_);
+        }
+        sound_.keepAlive();
         waitForNextFrame();
         ScreenSize screen;
         window_.size(&screen.width, &screen.height);
@@ -173,6 +184,10 @@ private:
 
     // Keeps to the frame rate from the settings on fast screens, which saves battery.
     void waitForNextFrame() {
+        // At full speed the screen itself sets the pace.
+        if (game_.fpsLimit() >= host_.fastestScreen()) {
+            return;
+        }
         const int64_t frameNanos = 1000000000LL / game_.fpsLimit();
         const int64_t now = nowNanos();
         // Waking up a little early leaves the exact moment to the screen itself.
@@ -188,9 +203,11 @@ private:
     AndroidHost host_;
     EglWindow window_;  // before game_, so the context outlives the game's GPU objects
     Game game_;
+    AudioOutput sound_{game_.mixer()};  // after game_, so it stops first
     FrameClock clock_;
     std::vector<PointerEvent> events_;
     int64_t nextFrame_ = 0;
+    int askedRate_ = 0;
     bool gameReady_ = false;
     bool resumed_ = false;
 };

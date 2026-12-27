@@ -11,8 +11,7 @@ namespace {
 
 constexpr float kFadeSeconds = 0.22f;
 constexpr float kLeastLoadSeconds = 2.4f;
-constexpr float kMatchLoadSeconds = 3.0f;
-constexpr int kLoadSteps = 3;
+constexpr float kMatchLoadSeconds = 2.6f;
 
 }  // namespace
 
@@ -24,6 +23,14 @@ Game::Game(Host& host) : host_(host), save_(readSave(host.saveFile())) {
     if (!font_.parse(host_.loadAsset("ui.font"))) {
         LOG_ERROR("assets/ui.font is missing or damaged");
     }
+    if (!mixer_.load(host_.loadAsset("sounds.bin"))) {
+        LOG_ERROR("assets/sounds.bin is missing or damaged");
+    }
+}
+
+int Game::fpsLimit() const {
+    const int fastest = std::max(30, host_.fastestScreen());
+    return save_.fps == 0 ? fastest : std::min(save_.fps, fastest);
 }
 
 bool Game::createGpu() {
@@ -42,10 +49,8 @@ bool Game::createGpu() {
         // The context was replaced in the middle of the game: load everything again at once.
         gpu_->lobby.build();
         applySky();
-        if (screen_ == Screen::kMatch) {
-            gpu_->match.build();
-            worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
-        }
+        gpu_->match.build();
+        worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
     } else {
         loadStep_ = 0;
     }
@@ -144,16 +149,28 @@ void Game::applySky() {
 }
 
 void Game::stepLoading(float stepSeconds) {
-    // One piece of work per frame, so the bar keeps moving.
-    if (loadStep_ == 0) {
-        gpu_->lobby.build();
-    } else if (loadStep_ == 1) {
-        pack_.open(host_.dataFile());
-    } else if (loadStep_ == 2) {
-        applySky();
+    // One piece of work per frame, so the bar keeps moving. Step 5 repeats until the island is done.
+    bool done = true;
+    switch (loadStep_) {
+        case 0: gpu_->lobby.build(); break;
+        case 1: pack_.open(host_.dataFile()); break;
+        case 2: applySky(); break;
+        case 3:
+            if (!world_.ready()) {
+                world_.generate();
+            }
+            break;
+        case 4: gpu_->match.build(); break;
+        case 5:
+            worldBuilt_ = worldBuilt_ || gpu_->match.world.buildSome(world_, 4);
+            done = worldBuilt_;
+            break;
+        default: done = false; break;
     }
-    loadStep_ = std::min(loadStep_ + 1, kLoadSteps);
-    const float ready = static_cast<float>(loadStep_) / kLoadSteps;
+    loadStep_ += done ? 1 : 0;
+    // The first steps are a third of the work, the island is the rest.
+    const float ready = worldBuilt_ ? 1.0f
+                                    : 0.06f * static_cast<float>(loadStep_) + 0.65f * gpu_->match.world.progress();
     loadShown_ = std::min(ready, loadShown_ + stepSeconds / kLeastLoadSeconds);
     if (loadShown_ >= 1.0f && nextScreen_ == Screen::kLoading) {
         go(Screen::kTitle);
@@ -161,17 +178,8 @@ void Game::stepLoading(float stepSeconds) {
 }
 
 void Game::stepMatchLoading(float stepSeconds) {
-    // The island is made once and kept. Later matches only wait for the short bar.
-    if (!world_.ready()) {
-        world_.generate();
-    } else if (!worldBuilt_) {
-        if (gpu_->match.world.progress() <= 0.0f) {
-            gpu_->match.build();
-        }
-        worldBuilt_ = gpu_->match.world.buildSome(world_, 4);
-    }
-    const float ready = worldBuilt_ ? 1.0f : 0.95f * gpu_->match.world.progress();
-    matchLoad_ = std::min(ready, matchLoad_ + stepSeconds / kMatchLoadSeconds);
+    // The island is ready since the first loading. This is the flight over it.
+    matchLoad_ = std::min(1.0f, matchLoad_ + stepSeconds / kMatchLoadSeconds);
     if (matchLoad_ >= 1.0f && nextScreen_ == Screen::kMatchLoading) {
         go(Screen::kMatch);
     }
@@ -213,6 +221,9 @@ void Game::handleBack() {
     backPressed_ = false;
     if (popup_ != Popup::kNone) {
         // Settings inside a match go back to the pause menu.
+        if (popup_ == Popup::kOut) {
+            go(Screen::kLobby);
+        }
         popup_ = screen_ == Screen::kMatch && popup_ == Popup::kSettings ? Popup::kPause : Popup::kNone;
     } else if (screen_ == Screen::kMatch) {
         openPopup(Popup::kPause);
@@ -245,6 +256,7 @@ void Game::step(float stepSeconds) {
                 store();
                 openPopup(Popup::kGameData);
             } else if (screen_ == Screen::kMatch) {
+                popup_ = Popup::kNone;
                 match_.start(host_.randomSeed());
             }
         }
@@ -259,6 +271,7 @@ void Game::step(float stepSeconds) {
         stepDownload();
     }
     if (matchmaking_.update(stepSeconds)) {
+        mixer_.play(Sound::kMatchFound);
         go(Screen::kMatchLoading);
     }
     if (screen_ == Screen::kMatchLoading) {
@@ -266,6 +279,30 @@ void Game::step(float stepSeconds) {
     }
     const float open = wardrobe_ != Wardrobe::kClosed ? 1.0f : 0.0f;
     panelOpen_ += (open - panelOpen_) * std::min(1.0f, stepSeconds * 11.0f);
+}
+
+void Game::stepSounds() {
+    constexpr float kVolumes[] = {0.0f, 0.45f, 1.0f};
+    mixer_.setVolume(kVolumes[save_.sound]);
+    const bool playing = screen_ == Screen::kMatch && popup_ != Popup::kPause && popup_ != Popup::kSettings;
+    if (screen_ == Screen::kMatch) {
+        for (const SoundCue& cue : match_.cues()) {
+            float volume = cue.volume;
+            float side = 0.0f;
+            if (cue.placed) {
+                float near = 1.0f;
+                match_.hear(cue.place, &near, &side);
+                volume *= near;
+            }
+            // The same step or shot never sounds exactly the same twice.
+            variety_ = (variety_ * 5 + 3) % 16;
+            mixer_.play(cue.sound, volume, side, 0.95f + 0.1f * static_cast<float>(variety_) / 15.0f);
+        }
+    }
+    mixer_.repeat(Sound::kWind, playing ? match_.windVolume() : 0.0f);
+    mixer_.repeat(Sound::kPlane, playing ? match_.planeVolume() : 0.0f);
+    const bool outside = screen_ != Screen::kLoading && (screen_ != Screen::kMatch || playing);
+    mixer_.repeat(Sound::kBreeze, outside ? 1.0f : 0.0f);
 }
 
 void Game::drawWorld(float aspect) {
@@ -276,8 +313,8 @@ void Game::drawWorld(float aspect) {
     } else if (screen_ == Screen::kMatch) {
         match_.draw(gpu_->scene, gpu_->match, gpu_->hero, aspect, seconds_, sky, gpu_->sky);
     } else {
-        const float closeUp = screen_ == Screen::kMatchLoading ? 0.9f + matchLoad_ * 0.1f : 0.0f;
-        gpu_->title.draw(gpu_->scene, gpu_->hero, aspect, seconds_, closeUp, sky, gpu_->sky);
+        const float closeUp = screen_ == Screen::kMatchLoading ? 0.5f + matchLoad_ * 0.5f : 0.0f;
+        gpu_->title.draw(gpu_->scene, gpu_->hero, gpu_->match.world, aspect, seconds_, closeUp, sky, gpu_->sky);
     }
 }
 
@@ -308,16 +345,22 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         } else if (match_.wantsMap()) {
             openPopup(Popup::kMap);
         }
+        if (match_.wantsBag()) {
+            openPopup(Popup::kBag);
+        } else if (match_.sinceEliminated() > 1.6f && popup_ == Popup::kNone && nextScreen_ == screen_) {
+            openPopup(Popup::kOut);
+        }
         // The touch that opened a menu must not press something in it.
-        still = still && !match_.wantsPause() && !match_.wantsMap();
+        still = still && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag();
     }
 
     constexpr float kScales[] = {0.60f, 0.80f, 1.0f};
     constexpr int kSamples[] = {0, 2, 4};
     gpu_->target.begin(screen.width, screen.height, kScales[save_.quality],
                        kSamples[save_.quality]);
+    gpu_->scene.setQuality(save_.quality);
     drawWorld(static_cast<float>(screen.width) / static_cast<float>(screen.height));
-    gpu_->target.end(framebuffer);
+    gpu_->target.end(framebuffer, save_.quality > 0);
 
     const auto cover = [&ui](Color color) {
         ui.draw().panel({-10.0f, -10.0f, ui.width() + 20.0f, ui.height() + 20.0f}, {color, color});
@@ -330,8 +373,8 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         case Screen::kLoading: drawLoading(ui, "Loading...", loadShown_); break;
         case Screen::kTitle: drawTitle(ui); break;
         case Screen::kLobby: drawLobby(ui); break;
-        case Screen::kMatchLoading: drawLoading(ui, "Building the island...", matchLoad_); break;
-        case Screen::kMatch: match_.drawControls(ui, gpu_->match.world.mapPicture()); break;
+        case Screen::kMatchLoading: drawLoading(ui, "Flying to the island...", matchLoad_); break;
+        case Screen::kMatch: match_.drawControls(ui, gpu_->scene, gpu_->match.world.mapPicture()); break;
     }
     ui.setEnabled(still);
     if (popup_ != Popup::kNone) {
@@ -346,7 +389,11 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     if (fade_ > 0.0f) {
         cover(Color{4, 7, 20, 255}.withAlpha(fade_));
     }
+    if (ui.clicks() > 0) {
+        mixer_.play(Sound::kClick);
+    }
     ui.end();
+    stepSounds();
     if (screen_ == Screen::kLobby && popup_ == Popup::kNone) {
         heroTurn_ += ui.freeDrag() * 0.009f;
     }

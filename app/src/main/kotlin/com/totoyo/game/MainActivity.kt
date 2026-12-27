@@ -3,6 +3,7 @@ package com.totoyo.game
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
+import android.view.Display
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
 import androidx.annotation.Keep
@@ -11,6 +12,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
 import java.io.File
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Thin host: a full-screen window, the Back button and the download of the game data.
@@ -24,11 +27,14 @@ class MainActivity : GameActivity() {
     // C++ functions, in android_host.cpp.
     private external fun onBackPress()
     private external fun onDownloadStatus(state: Int, done: Long, total: Long)
+    private external fun onScreenRate(rate: Int)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         drawBehindCameraCutout()
+
+        onScreenRate(screenModes().maxOfOrNull { it.refreshRate }?.roundToInt() ?: 60)
 
         // The game reads the status at its start, so look before it runs.
         downloader = GameDataDownloader(
@@ -61,7 +67,7 @@ class MainActivity : GameActivity() {
         window.decorView.postDelayed(::hideSystemBars, 2_500)
     }
 
-    // The next three are called by C++ on the game thread.
+    // The next four are called by C++ on the game thread.
 
     @Keep
     fun startDownload() = downloader.start()
@@ -72,6 +78,33 @@ class MainActivity : GameActivity() {
     @Keep
     fun connectionCostsMoney(): Boolean =
         getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: false
+
+    @Keep
+    fun useFrameRate(framesPerSecond: Int) {
+        runOnUiThread {
+            // The slowest mode that shows every picture equally long. Otherwise the fastest one.
+            val modes = screenModes().sortedBy { it.refreshRate }
+            val mode = modes.firstOrNull {
+                val times = it.refreshRate / framesPerSecond
+                times > 0.95f && abs(times - times.roundToInt()) < 0.05f
+            } ?: modes.lastOrNull() ?: return@runOnUiThread
+            val attributes = window.attributes
+            if (attributes.preferredDisplayModeId != mode.modeId) {
+                attributes.preferredDisplayModeId = mode.modeId
+                window.attributes = attributes
+            }
+        }
+    }
+
+    /** The modes of the screen with the resolution in use. They differ in speed only. */
+    private fun screenModes(): List<Display.Mode> {
+        @Suppress("DEPRECATION") // Its replacement needs Android 11.
+        val display = windowManager.defaultDisplay
+        val now = display.mode
+        return display.supportedModes.filter {
+            it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight
+        }
+    }
 
     private fun drawBehindCameraCutout() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return

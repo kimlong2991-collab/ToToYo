@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/color.h"
+#include "core/material.h"
 #include "core/vec3.h"
 
 namespace totoyo {
@@ -15,6 +16,7 @@ struct Block {
     Vec3 low;
     Vec3 high;
     Color color;
+    Material material = Material::kPlaster;
 };
 
 // A solid upright cylinder: tree trunks, rocks, posts.
@@ -28,7 +30,7 @@ struct Pillar {
 
 // Something drawn with a model. Its solid part, if any, is a Pillar or a Block.
 struct Decoration {
-    enum class Kind { kPine, kPalm, kRoundTree, kBlossom, kRock, kBush, kGrass, kLighthouse, kMast };
+    enum class Kind { kPine, kPalm, kRoundTree, kBlossom, kRock, kBush, kLighthouse, kMast };
     Kind kind = Kind::kPine;
     Vec3 place;
     float size = 1.0f;
@@ -42,6 +44,14 @@ struct Building {
     Vec3 high;
     Color wall;
     Color roof;
+};
+
+// Where a straight line first touches the world.
+struct RayHit {
+    float distance = 0.0f;
+    Vec3 normal{0.0f, 1.0f, 0.0f};
+    bool hit = false;
+    bool ground = false;
 };
 
 struct Place {
@@ -68,7 +78,10 @@ public:
     // Height of the ground exactly as it is drawn, without buildings.
     float groundAt(float x, float z) const;
     Vec3 groundNormalAt(float x, float z) const;
+    // Softer than groundNormalAt, for light on the ground.
+    Vec3 smoothNormalAt(float x, float z) const;
     Color groundColor(float x, float z) const;
+    bool grassGrowsAt(float x, float z) const;
     float cornerHeight(int column, int row) const;
 
     // Highest thing to stand on at this place that is not above limit.
@@ -81,7 +94,21 @@ public:
     // How far a small ball gets from one point towards another, from 0 to 1.
     float clearPath(Vec3 from, Vec3 to, float radius) const;
 
+    // direction must have a length of 1.
+    RayHit cast(Vec3 from, Vec3 direction, float range) const;
+
+    // Free places on floors where things can lie.
+    const std::vector<Vec3>& lootSpots() const { return lootSpots_; }
+    // Free places outside for the training targets, with the way they face.
+    struct Stand {
+        Vec3 place;
+        float turn;
+    };
+    const std::vector<Stand>& targetStands() const { return stands_; }
+
     const std::vector<Block>& blocks() const { return blocks_; }
+    // Frames and edges that are drawn but too small to bump into.
+    const std::vector<Block>& trims() const { return trims_; }
     const std::vector<Decoration>& decorations() const { return decorations_; }
     const std::vector<Building>& buildings() const { return buildings_; }
     const std::vector<Place>& places() const { return places_; }
@@ -117,6 +144,7 @@ private:
     void buildFarm(const Place& place);
     void buildLighthouse(const Place& place);
     void buildSignalHill(const Place& place);
+    void placeTargets();
     void scatterNature();
     void house(float x, float z, float width, float depth, int storeys, int quarterTurns);
     void warehouse(float x, float z, int quarterTurns);
@@ -124,10 +152,14 @@ private:
 
     std::vector<float> heights_;
     std::vector<Block> blocks_;
+    std::vector<Block> trims_;
+    Material material_ = Material::kPlaster;  // of the next blocks
     std::vector<Pillar> pillars_;
     std::vector<Decoration> decorations_;
     std::vector<Building> buildings_;
     std::vector<Place> places_;
+    std::vector<Vec3> lootSpots_;
+    std::vector<Stand> stands_;
     std::vector<Footprint> footprints_;
     std::vector<Bucket> buckets_;
     uint32_t state_ = 1;

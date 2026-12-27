@@ -60,6 +60,19 @@ float Player::heightOverGround(const WorldMap& world) const {
            std::max(0.0f, world.floorAt(position_.x, position_.z, kRadius * 0.7f, position_.y + 0.1f));
 }
 
+float Player::takeLandingSpeed() {
+    const float speed = landingSpeed_;
+    landingSpeed_ = 0.0f;
+    return speed;
+}
+
+float Player::stepDirection() const {
+    if (speed() < 0.2f) {
+        return 0.0f;
+    }
+    return std::remainder(std::atan2(velocity_.x, -velocity_.z) - heading_, 2.0f * kPi);
+}
+
 void Player::board(const Flight& flight) {
     *this = Player();
     flight_ = flight;
@@ -197,11 +210,13 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
     } else if (stance_ == Stance::kProne) {
         top = 1.1f;
     }
-    const Vec3 wanted = push > 0.05f ? wish * top : Vec3{};
+    const Vec3 wanted = push > 0.05f ? wish * (top * input.slow) : Vec3{};
     const Vec3 flat = towards({velocity_.x, 0.0f, velocity_.z}, wanted,
                               (travel_ == Travel::kAir ? 9.0f : 38.0f) * step);
     velocity_ = {flat.x, velocity_.y, flat.z};
-    if (push > 0.05f) {
+    if (input.face) {
+        heading_ = turnTowards(heading_, input.lookYaw, 16.0f * step);
+    } else if (push > 0.05f) {
         heading_ = turnTowards(heading_, std::atan2(wish.x, -wish.z),
                                (stance_ == Stance::kProne ? 3.5f : 11.0f) * step);
     }
@@ -251,6 +266,7 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
             world.floorAt(position_.x, position_.z, kRadius * 0.7f, before.y + 0.25f);
         if (velocity_.y <= 0.0f && position_.y <= floor) {
             position_.y = floor;
+            landingSpeed_ = -velocity_.y;
             velocity_.y = 0.0f;
             travel_ = Travel::kGround;
             sinceLanding_ = 0.0f;

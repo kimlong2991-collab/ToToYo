@@ -7,20 +7,25 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Shared by the phone build and the desktop tests.
 add_library(totoyo_game STATIC
+    audio/mixer.cpp
     core/frame_clock.cpp
     core/mat4.cpp
+    game/battle.cpp
     game/data_pack.cpp
     game/game.cpp
+    game/inventory.cpp
     game/match.cpp
     game/matchmaking.cpp
     game/save_data.cpp
     game/screens.cpp
     render/font.cpp
     render/mesh.cpp
+    render/pictures.cpp
     render/scene_renderer.cpp
     render/scene_target.cpp
     render/shader_program.cpp
     render/ui_renderer.cpp
+    scenes/gear.cpp
     scenes/hero.cpp
     scenes/hero_motion.cpp
     scenes/lobby_scene.cpp
@@ -47,12 +52,15 @@ if(ANDROID)
     add_library(totoyo SHARED
         platform/android_host.cpp
         platform/android_main.cpp
+        platform/audio_output.cpp
         platform/egl_window.cpp)
     target_compile_options(totoyo PRIVATE -Wall -Wextra)
     target_link_libraries(totoyo PRIVATE
         totoyo_game
         game-activity::game-activity_static
         EGL
+        aaudio
+        dl
         android)
     # Java calls these two by name only. Without -u the linker would drop them.
     target_link_options(totoyo PRIVATE

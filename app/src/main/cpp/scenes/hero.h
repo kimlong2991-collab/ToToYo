@@ -6,6 +6,7 @@
 #include "game/catalog.h"
 #include "render/mesh.h"
 #include "render/scene_renderer.h"
+#include "scenes/gear.h"
 
 namespace totoyo {
 
@@ -26,6 +27,18 @@ struct HeroPose {
     float knee[2] = {0.0f, 0.0f};
     float breath = 0.0f;
     bool bladeInHand = true;  // otherwise it is worn on the back
+
+    // Legs and hips turn this far from where the body looks, to walk sideways.
+    float hipTurn = 0.0f;
+    // Weapon in both hands. The arms then follow the weapon.
+    enum class Held { kNothing, kRifle, kPistol };
+    Held held = Held::kNothing;
+    float ready = 0.0f;     // 0 carried in front of the body, 1 aimed
+    float aimPitch = 0.0f;  // up is positive
+    float kick = 0.0f;      // recoil, 0 to 1
+    float reload = 0.0f;    // 0 to 1 while the other hand changes the magazine
+    bool rifleOnBack = false;
+    bool pack = false;
 };
 
 // The player's character: stiff parts moved by joints, so any pose or animation is possible.
@@ -33,7 +46,11 @@ class Hero {
 public:
     void build(const Item& outfit, const Item& blade);
     void destroy();
-    void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose) const;
+    // gear is needed only when something is held or worn.
+    void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
+              const GearModels* gear = nullptr) const;
+    // Where the end of the barrel is in the world.
+    static Vec3 muzzle(const Mat4& place, const HeroPose& pose);
 
 private:
     enum Part { kHips, kChest, kHead, kUpperArmLeft, kUpperArmRight, kForearmLeft, kForearmRight,

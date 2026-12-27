@@ -127,12 +127,17 @@ void saveSurvivesARoundTrip() {
 
 void damagedSaveStillLoads() {
     const SaveData save = SaveData::fromText(
-        "coins=-50\nquality=99\nteam=3\nfps=1000\nown=outfit/nothing\nwear=pet/panda\n"
+        "coins=-50\nquality=99\nteam=3\nframeRate=1000\nown=outfit/nothing\nwear=pet/panda\n"
         "garbage\n=\ncoins\nplayer=abc\n");
     CHECK(save.coins == 0);
     CHECK(save.quality == 2);
     CHECK(save.teamSize == 1);
-    CHECK(save.fps == 60);
+    CHECK(save.fps == 0);  // the fastest the screen can do
+    CHECK(save.sound == 2);
+    // Saves from before version 0.4 had a limit of 60 that nobody chose on purpose.
+    CHECK(SaveData::fromText("fps=60\n").fps == 0);
+    CHECK(SaveData::fromText("frameRate=90\nsound=0\n").fps == 90);
+    CHECK(SaveData::fromText("frameRate=90\nsound=0\n").sound == 0);
     CHECK(save.bought.empty());
     CHECK(save.wornOn(Shelf::kPet) == 0);  // not owned, so not worn
 }

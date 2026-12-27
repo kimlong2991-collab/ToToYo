@@ -11,10 +11,12 @@ namespace totoyo {
 namespace {
 
 constexpr const char* kTips[] = {
-    "Find better weapons and survive to be the last one!",
+    "Look for weapons inside houses. Walk over them to pick them up.",
     "Reload before you push.",
-    "Watch the safe zone timer.",
-    "Crouch to be harder to hit.",
+    "Hits on the head do more than double damage.",
+    "Crouch or lie down for steadier shots.",
+    "Hold the grenade button to see where it will land.",
+    "A backpack carries twice as much ammo.",
     "Push the stick far forward to sprint.",
     "Tap the small map to see the whole island.",
 };
@@ -282,6 +284,7 @@ void Game::drawLobby(Ui& ui) {
         drawModeCard(ui);
         if (ui.goldButton("start", "START", {ui.right() - 420.0f, 706.0f, 400.0f, 138.0f},
                           Icon::kPlay, 84.0f)) {
+            mixer_.play(Sound::kConfirm);
             matchmaking_.start(host_.randomSeed());
         }
     }
@@ -416,11 +419,13 @@ void Game::drawWardrobe(Ui& ui) {
         if (save_.buy(bought.shelf, bought.item)) {
             save_.wear(bought.shelf, bought.item);
             store();
+            mixer_.play(Sound::kCoin);
             toast(std::string(item.name) + " is yours");
             if (wardrobe_ == Wardrobe::kStore) {
                 openWardrobe(Wardrobe::kStore);  // the item leaves the store
             }
         } else {
+            mixer_.play(Sound::kError);
             toast(format("You need %d more coins", item.price - save_.coins));
         }
     }
@@ -440,9 +445,11 @@ void Game::drawPopup(Ui& ui) {
         return;
     }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
-                       popup_ == Popup::kCredits;
-    const Point2 size = large ? Point2{860.0f, 670.0f}
-                              : Point2{720.0f, popup_ == Popup::kPause ? 500.0f : 400.0f};
+                       popup_ == Popup::kCredits || popup_ == Popup::kBag;
+    const Point2 size = popup_ == Popup::kSettings ? Point2{940.0f, 752.0f}
+                        : large                    ? Point2{860.0f, 670.0f}
+                        : popup_ == Popup::kPause || popup_ == Popup::kOut ? Point2{720.0f, 500.0f}
+                                                                          : Point2{720.0f, 400.0f};
     const Rect box{(ui.width() - size.x) * 0.5f, (ui.height() - size.y) * 0.5f, size.x, size.y};
     ui.draw().glow(box, Color{0, 4, 20, 160}, 60.0f, 12.0f);
     PanelStyle style{Color{28, 42, 92, 250}, Color{11, 18, 48, 250}, colors::kLine, 3.0f, 12.0f, 0.0f};
@@ -457,6 +464,8 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kGift: heading = "DAILY GIFT"; break;
         case Popup::kPause: heading = "PAUSED"; break;
         case Popup::kMap: heading = ""; break;
+        case Popup::kBag: heading = "BACKPACK"; break;
+        case Popup::kOut: heading = "ELIMINATED"; break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
     ui.title(heading, box.centerX(), box.y + 54.0f, 48.0f, colors::kWhite);
@@ -476,7 +485,7 @@ void Game::drawPopup(Ui& ui) {
             break;
         case Popup::kCredits:
             drawMessage(ui, box,
-                        {"Game, 3D models, skies and icons", "Original work, made for ToToYo", "",
+                        {"Game, 3D models, skies, icons and sounds", "Original work, made for ToToYo", "",
                          "Font: Aileron by Sora Sagano (CC0)", "Android libraries: AndroidX (Apache 2.0)",
                          "", "Full list: CREDITS.md in the project"});
             if (ui.button("credits done", "CLOSE", single, blue)) {
@@ -497,6 +506,7 @@ void Game::drawPopup(Ui& ui) {
                 if (ready) {
                     save_.takeGift(today);
                     store();
+                    mixer_.play(Sound::kCoin);
                     toast(format("You got %d coins", kDailyGift));
                 }
                 popup_ = Popup::kNone;
@@ -520,6 +530,25 @@ void Game::drawPopup(Ui& ui) {
             }
             break;
         }
+        case Popup::kBag:
+            drawBag(ui, box);
+            if (ui.button("bag close", "CLOSE", single, blue)) {
+                popup_ = Popup::kNone;
+            }
+            break;
+        case Popup::kOut:
+            drawMessage(ui, box, {"You ran out of health.", "",
+                                  "Targets knocked down: " + std::to_string(match_.battle().knockedDown()),
+                                  "With hits on the head: " + std::to_string(match_.battle().headshots())});
+            if (ui.button("out lobby", "LOBBY", first, blue)) {
+                popup_ = Popup::kNone;
+                go(Screen::kLobby);
+            }
+            if (ui.button("out again", "TRY AGAIN", second, colors::kGold)) {
+                popup_ = Popup::kNone;
+                go(Screen::kMatchLoading);
+            }
+            break;
         case Popup::kQuit:
             drawMessage(ui, box, {"Your progress is saved."});
             if (ui.button("quit yes", "LEAVE", first, colors::kRed)) {
@@ -534,31 +563,85 @@ void Game::drawPopup(Ui& ui) {
     }
 }
 
-void Game::drawMessage(Ui& ui, Rect box, const std::vector<std::string_view>& lines) {
+void Game::drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines) {
     const float lineHeight = 44.0f;
     const float space = box.h - 100.0f - 120.0f;
     float y = box.y + 100.0f + (space - lineHeight * static_cast<float>(lines.size() - 1)) * 0.5f;
-    for (const std::string_view line : lines) {
+    for (const std::string& line : lines) {
         ui.label(line, box.centerX(), y, 29.0f, colors::kSoft, Align::kCenter);
         y += lineHeight;
     }
 }
 
 void Game::drawSettings(Ui& ui, Rect box) {
-    float y = box.y + 106.0f;
+    float y = box.y + 100.0f;
     const auto row = [&](std::string_view name, const std::vector<std::string_view>& texts,
                          int chosen) {
         ui.label(name, box.x + 52.0f, y + 32.0f, 30.0f);
         const int next = ui.choices(name, texts, chosen,
-                                    {box.x + 400.0f, y, box.w - 452.0f, 64.0f});
+                                    {box.x + 330.0f, y, box.w - 382.0f, 64.0f});
         y += 84.0f;
         return next;
     };
     save_.quality = row("Graphics", {"Low", "Medium", "High"}, save_.quality);
-    save_.fps = row("Frame rate", {"30 FPS", "60 FPS"}, save_.fps == 60 ? 1 : 0) == 1 ? 60 : 30;
+    // Only what this screen can show. The last choice is always the screen's own maximum.
+    const int fastest = std::max(30, host_.fastestScreen());
+    std::vector<int> rates;
+    std::vector<std::string> names;
+    for (const int rate : {30, 60, 90, 120}) {
+        if (rate < fastest) {
+            rates.push_back(rate);
+            names.push_back(std::to_string(rate));
+        }
+    }
+    rates.push_back(0);
+    names.push_back("Max " + std::to_string(fastest));
+    int chosen = static_cast<int>(rates.size()) - 1;
+    for (std::size_t i = 0; i < rates.size(); ++i) {
+        if (rates[i] == save_.fps) {
+            chosen = static_cast<int>(i);
+        }
+    }
+    const int next = row("Frames per second", {names.begin(), names.end()}, chosen);
+    if (next != chosen) {
+        save_.fps = rates[static_cast<std::size_t>(next)];
+    }
+    save_.sound = row("Sound", {"Off", "Quiet", "Normal"}, save_.sound);
     save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
     save_.effects = row("Falling petals", {"Off", "On"}, save_.effects ? 1 : 0) == 1;
     save_.showFps = row("Show FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
+}
+
+void Game::drawBag(Ui& ui, Rect box) {
+    const Inventory& bag = match_.battle().bag();
+    struct Line {
+        Icon icon;
+        const char* name;
+        int have;
+        int most;
+    };
+    const Line lines[] = {
+        {Icon::kBullet, "Rifle ammo", bag.spare(Weapon::kRifle), bag.mostSpare(Weapon::kRifle)},
+        {Icon::kBullet, "Pistol ammo", bag.spare(Weapon::kPistol), bag.mostSpare(Weapon::kPistol)},
+        {Icon::kGrenade, "Grenades", bag.grenades(), bag.mostGrenades()},
+        {Icon::kMedkit, "Medkits", bag.medkits(), bag.mostMedkits()},
+    };
+    float y = box.y + 112.0f;
+    for (const Line& line : lines) {
+        const Rect rect{box.x + 60.0f, y, box.w - 120.0f, 74.0f};
+        ui.glass(rect, 0.0f, colors::kSoft.withAlpha(0.35f));
+        const Color ink = line.have > 0 ? colors::kWhite : colors::kSoft.withAlpha(0.6f);
+        ui.draw().icon(line.icon, rect.x + 48.0f, rect.centerY(), 44.0f,
+                       line.have > 0 ? colors::kGoldLight : ink);
+        ui.label(line.name, rect.x + 96.0f, rect.centerY(), 30.0f, ink);
+        ui.label(format("%d / %d", line.have, line.most), rect.right() - 28.0f, rect.centerY(), 32.0f, ink,
+                 Align::kRight, Face::kTitle);
+        y += 88.0f;
+    }
+    ui.label(bag.hasBackpack() ? "Your backpack carries twice as much ammo."
+                               : "Find a backpack to carry more.",
+             box.centerX(), y + 22.0f, 27.0f, bag.hasBackpack() ? colors::kGreen : colors::kGoldLight,
+             Align::kCenter);
 }
 
 void Game::drawGameData(Ui& ui, Rect box) {

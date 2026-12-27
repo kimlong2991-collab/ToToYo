@@ -40,7 +40,12 @@ void MatchControls::touchDown(int id, Point2 at) {
     finger.id = id;
     finger.last = at;
     for (const Button& button : buttons_) {
-        if (std::hypot(at.x - button.x, at.y - button.y) < button.radius * 1.12f) {
+        const float dx = std::fabs(at.x - button.x);
+        const float dy = std::fabs(at.y - button.y);
+        const bool inside = button.halfWidth > 0.0f
+                                ? dx < button.halfWidth && dy < button.radius
+                                : std::hypot(dx, dy) < button.radius * 1.10f;
+        if (inside) {
             finger.job = Job::kButton;
             finger.button = button.id;
             pressed_.push_back(button.id);

@@ -20,6 +20,7 @@ public:
     void destroy();
 
     void draw(SceneRenderer& renderer, Vec3 eye) const;
+    const GroundPictures& ground() const { return ground_; }
     // Picture of the whole island from above, north up. It covers the full map size.
     GLuint mapPicture() const { return mapPicture_; }
 
@@ -39,10 +40,14 @@ private:
 
     void buildPiece(const WorldMap& world, int column, int row);
     void buildMapPicture(const WorldMap& world);
+    void buildGroundPictures(const WorldMap& world);
+    void buildMountains();
 
     std::vector<Piece> pieces_;
     int next_ = 0;
     GLuint mapPicture_ = 0;
+    GroundPictures ground_;
+    Mesh mountains_;
 };
 
 }  // namespace totoyo

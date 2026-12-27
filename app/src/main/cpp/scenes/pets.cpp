@@ -55,6 +55,9 @@ void Pet::build(std::size_t index) {
     MeshBuilder body;
     MeshBuilder head;
     MeshBuilder tail;
+    for (MeshBuilder* part : {&body, &head, &tail}) {
+        part->material(Material::kHair);
+    }
     tailRoot_ = {0.0f, 0.10f, -0.17f};
     if (index == 0) {
         neck_ = {0.0f, 0.475f, 0.045f};
@@ -197,7 +200,7 @@ void Pet::destroy() {
 }
 
 void Pet::draw(SceneRenderer& renderer, const Mat4& place, float seconds) const {
-    constexpr float kLine = 0.0065f;
+    constexpr float kLine = 0.0035f;
     const float breath = std::sin(seconds * 2.4f);
     const Mat4 body = place * Mat4::scaling({1.0f, 1.0f + breath * 0.008f, 1.0f});
     renderer.mesh(body_, body, kLine);

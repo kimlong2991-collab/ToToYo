@@ -14,7 +14,8 @@ enum class Face { kTitle, kBody, kIcons };
 enum class Icon : uint8_t {
     kGear, kCart, kGift, kPerson, kSword, kPaw, kTeam, kDownload, kPlay, kBack, kCheck, kLock,
     kCoin, kPause, kClose, kSky, kInfo, kRun, kJump, kCrouch,
-    kProne, kParachute, kMap, kCount
+    kProne, kParachute, kMap, kBullet, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kPistol,
+    kFist, kTarget, kCount
 };
 
 struct Glyph {

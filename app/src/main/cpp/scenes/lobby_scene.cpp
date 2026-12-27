@@ -30,31 +30,44 @@ void LobbyScene::build() {
         mesh.upload(builder);
     };
     make(plaza_, [](MeshBuilder& b) {
-        // Large square tiles in two close tones, with a stone edge at the lake.
+        // Polished tiles in two close tones with dark joints.
         constexpr float kTile = 1.6f;
+        b.material(Material::kFloor);
         for (int z = -5; z < 5; ++z) {
             for (int x = -9; x < 9; ++x) {
                 const float x0 = static_cast<float>(x) * kTile;
                 const float z0 = static_cast<float>(z) * kTile;
-                b.paint(rgb(0x6F76A8));
-                b.quad({x0, 0.0f, z0 + kTile}, {x0 + kTile, 0.0f, z0 + kTile},
-                       {x0 + kTile, 0.0f, z0}, {x0, 0.0f, z0});
-                b.paint(mix(rgb(0x99A2D2), rgb(0xB1B9E4),
-                            ((x + z) & 1) == 0 ? 0.0f
+                b.paint(mix(rgb(0x7C86B4), rgb(0x9AA4D0),
+                            ((x + z) & 1) == 0 ? 0.15f
                                                : 0.6f + 0.4f * props::chance(x * 31 + z * 7 + 900)));
-                constexpr float kGap = 0.018f;
-                b.quad({x0 + kGap, 0.004f, z0 + kTile - kGap},
-                       {x0 + kTile - kGap, 0.004f, z0 + kTile - kGap},
-                       {x0 + kTile - kGap, 0.004f, z0 + kGap}, {x0 + kGap, 0.004f, z0 + kGap});
+                constexpr float kGap = 0.012f;
+                b.quad({x0 + kGap, 0.0f, z0 + kTile - kGap}, {x0 + kTile - kGap, 0.0f, z0 + kTile - kGap},
+                       {x0 + kTile - kGap, 0.0f, z0 + kGap}, {x0 + kGap, 0.0f, z0 + kGap});
+                b.paint(rgb(0x3A4270));
+                b.quad({x0 - kGap, 0.0f, z0 + kTile}, {x0 + kGap, 0.0f, z0 + kTile}, {x0 + kGap, 0.0f, z0},
+                       {x0 - kGap, 0.0f, z0});
+                b.quad({x0, 0.0f, z0 + kGap}, {x0 + kTile, 0.0f, z0 + kGap}, {x0 + kTile, 0.0f, z0 - kGap},
+                       {x0, 0.0f, z0 - kGap});
             }
         }
-        b.paint(rgb(0xD5DAF2));
-        b.box({0.0f, -0.42f, -8.15f}, {30.0f, 1.2f, 0.7f});
-        b.paint(rgb(0xF4F6FF));
-        for (int i = -7; i <= 7; ++i) {
-            b.box({static_cast<float>(i) * 2.0f, 0.42f, -8.15f}, {0.22f, 0.54f, 0.22f});
+    });
+    make(rail_, [](MeshBuilder& b) {
+        // Stone edge at the lake with turned posts.
+        b.material(Material::kPlain);
+        b.paint(rgb(0xA9AEC4));
+        b.box({0.0f, -0.55f, -8.15f}, {30.0f, 1.2f, 0.7f});
+        b.paint(rgb(0xD3D6E4));
+        for (int i = -15; i <= 15; ++i) {
+            const float x = static_cast<float>(i);
+            if (i % 5 == 0) {
+                b.box({x, 0.46f, -8.15f}, {0.30f, 0.62f, 0.30f});
+                b.ball({x, 0.86f, -8.15f}, {0.13f, 0.13f, 0.13f}, 12, 8);
+            } else {
+                b.ball({x, 0.40f, -8.15f}, {0.085f, 0.26f, 0.085f}, 10, 8);
+            }
         }
-        b.box({0.0f, 0.70f, -8.15f}, {29.0f, 0.10f, 0.30f});
+        b.box({0.0f, 0.70f, -8.15f}, {30.0f, 0.10f, 0.26f});
+        b.box({0.0f, 0.20f, -8.15f}, {30.0f, 0.06f, 0.24f});
     });
     make(ring_, [](MeshBuilder& b) {
         b.paintGlowing(rgb(0xFFC04A));
@@ -71,15 +84,19 @@ void LobbyScene::build() {
     make(garden_, [](MeshBuilder& b) {
         const auto planter = [&](float x, float z) {
             b.place(Mat4::translation({x, 0.0f, z}));
-            b.paint(rgb(0xF4F6FF));
-            b.box({0.0f, 0.20f, 0.0f}, {1.5f, 0.40f, 1.5f}, 1.05f, 1.05f);
-            b.paint(rgb(0x5DBB4B));
+            b.material(Material::kPlain);
+            b.paint(rgb(0xC4C8DA));
+            b.box({0.0f, 0.17f, 0.0f}, {1.42f, 0.34f, 1.42f});
+            b.paint(rgb(0xDDE0EC));
+            b.box({0.0f, 0.37f, 0.0f}, {1.56f, 0.08f, 1.56f});
+            b.material(Material::kGround);
+            b.paint(rgb(0x4E8A35));
             b.box({0.0f, 0.41f, 0.0f}, {1.36f, 0.06f, 1.36f});
-            for (int i = 0; i < 5; ++i) {
+            for (int i = 0; i < 9; ++i) {
                 props::grassTuft(b,
                                  Mat4::translation({x + (props::chance(i * 3) - 0.5f) * 1.1f, 0.42f,
                                                     z + (props::chance(i * 5) - 0.5f) * 1.1f}),
-                                 0.26f, rgb(0x5DBB4B), i + 40);
+                                 0.30f, rgb(0x6DA53A), i + 40);
             }
         };
         planter(-3.9f, -4.4f);
@@ -97,7 +114,8 @@ void LobbyScene::build() {
         // Lamps along the water.
         for (const float x : {-2.0f, 2.6f, -9.5f, 10.0f}) {
             b.place(Mat4::translation({x, 0.0f, -7.3f}));
-            b.paint(rgb(0x3A4270));
+            b.material(Material::kMetal);
+            b.paint(rgb(0x2C3150));
             b.cylinder({}, 1.7f, 0.05f, 0.035f, 8);
             b.box({0.0f, 2.02f, 0.0f}, {0.34f, 0.06f, 0.34f}, 0.3f, 0.3f);
             b.paintGlowing(rgb(0xFFE6A0));
@@ -108,10 +126,11 @@ void LobbyScene::build() {
         const auto mound = [&](Vec3 at, Vec3 size, Color color, int seed) {
             props::rock(b, Mat4::translation(at), size, color, seed);
         };
-        mound({16.0f, kLake - 4.0f, -106.0f}, {76.0f, 8.0f, 46.0f}, rgb(0x6CC152), 4);
-        props::temple(b, Mat4::translation({19.0f, kLake + 1.2f, -118.0f}) * Mat4::rotationY(-0.10f) *
+        b.material(Material::kGround);
+        mound({16.0f, kLake - 5.0f, -106.0f}, {76.0f, 7.0f, 46.0f}, rgb(0x5A9A3C), 4);
+        props::temple(b, Mat4::translation({19.0f, kLake + 2.6f, -118.0f}) * Mat4::rotationY(-0.10f) *
                              Mat4::scaling({0.92f, 0.92f, 0.92f}));
-        for (int i = 0; i < 44; ++i) {
+        for (int i = 0; i < 52; ++i) {
             const float x = -40.0f + 110.0f * props::chance(i * 3 + 5);
             const float z = -63.0f - 9.0f * props::chance(i * 7 + 1);
             if (std::fabs(x - 11.0f) < 5.0f) {
@@ -121,22 +140,24 @@ void LobbyScene::build() {
             if (i % 4 == 0) {
                 props::palm(b, at, 6.5f + 3.0f * props::chance(i), 1.2f * props::chance(i * 9) - 0.6f);
             } else {
-                props::rock(b, at, {2.4f + 2.0f * props::chance(i * 11), 2.6f, 2.2f},
-                            mix(rgb(0x3FA557), rgb(0x86D25C), props::chance(i * 13)), i);
+                props::roundTree(b, at, 5.0f + 2.5f * props::chance(i * 11),
+                                 mix(rgb(0x4C8A32), rgb(0x9CC044), props::chance(i * 13)), i);
             }
         }
-        mound({-46.0f, kLake - 3.0f, -80.0f}, {34.0f, 9.0f, 22.0f}, rgb(0x5DB04E), 7);
+        mound({-46.0f, kLake - 3.0f, -80.0f}, {34.0f, 9.0f, 22.0f}, rgb(0x5A9A3C), 7);
+        // Hazy hills on the horizon need no surface detail.
+        b.material(Material::kPlain);
         for (int i = 0; i < 9; ++i) {
             const float t = static_cast<float>(i);
             mound({-230.0f + t * 60.0f, kLake - 8.0f, -260.0f - 30.0f * props::chance(i * 17)},
-                  {52.0f, 34.0f + 26.0f * props::chance(i * 19), 30.0f}, rgb(0x5E97C8), i + 30);
+                  {52.0f, 34.0f + 26.0f * props::chance(i * 19), 30.0f}, rgb(0x5F7F7A), i + 30);
         }
     });
     make(airship_, [](MeshBuilder& b) { props::airship(b); });
 }
 
 void LobbyScene::destroy() {
-    for (Mesh* mesh : {&plaza_, &ring_, &garden_, &farShore_, &airship_}) {
+    for (Mesh* mesh : {&plaza_, &rail_, &ring_, &garden_, &farShore_, &airship_}) {
         mesh->destroy();
     }
 }
@@ -150,11 +171,10 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     camera.verticalDegrees = 32.0f;
     camera.shiftX = shift;
 
-    renderer.begin(camera, props::environmentFor(sky), aspect, seconds);
-    renderer.mesh(plaza_, Mat4::identity());
-    renderer.mesh(ring_, Mat4::rotationY(seconds * 0.25f));
-    renderer.groundShadow({0.0f, 0.024f, 0.05f}, 0.50f);
-    renderer.groundShadow({0.86f, 0.024f, 0.40f}, 0.36f);
+    Environment environment = props::environmentFor(sky);
+    environment.fogStart = 70.0f;
+    environment.fogEnd = 520.0f;
+    renderer.begin(camera, environment, aspect, seconds);
 
     HeroPose pose;
     pose.breath = std::sin(seconds * 1.7f);
@@ -174,16 +194,35 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     pose.armOut[1] = 0.40f + pose.breath * 0.01f;
     pose.armSwing[1] = 0.12f;
     pose.elbow[1] = 0.42f;
-    hero.draw(renderer, Mat4::rotationY(turn), pose);
-    pet.draw(renderer, Mat4::translation({0.86f, 0.0f, 0.42f}) * Mat4::rotationY(-0.28f), seconds);
-
-    renderer.mesh(garden_, Mat4::identity(), 0.006f);
-    renderer.mesh(farShore_, Mat4::identity());
+    const auto drawNear = [&] {
+        hero.draw(renderer, Mat4::rotationY(turn), pose);
+        pet.draw(renderer, Mat4::translation({0.86f, 0.0f, 0.42f}) * Mat4::rotationY(-0.28f), seconds);
+        renderer.mesh(garden_, Mat4::identity());
+        renderer.mesh(rail_, Mat4::identity());
+    };
     const float flight = std::fmod(seconds * 0.9f + 60.0f, 220.0f);
-    renderer.mesh(airship_, Mat4::translation({-100.0f + flight,
-                                               29.0f + std::sin(seconds * 0.4f) * 0.8f, -120.0f}) *
-                                Mat4::rotationY(-0.12f),
-                  0.05f);
+    const auto drawFar = [&] {
+        renderer.mesh(farShore_, Mat4::identity());
+        renderer.mesh(airship_, Mat4::translation({-100.0f + flight, 29.0f + std::sin(seconds * 0.4f) * 0.8f, -120.0f}) *
+                                    Mat4::rotationY(-0.12f));
+    };
+    renderer.shadows({0.0f, 0.5f, -1.5f}, 8.5f, drawNear);
+    renderer.startPicture();
+    if (renderer.quality() > 0) {
+        // The polished floor shows everything upside down, then the floor itself lies over it.
+        renderer.mirror(true);
+        drawNear();
+        drawFar();
+        renderer.mirror(false);
+        renderer.clearMesh(plaza_, Mat4::identity(), 0.72f);
+    } else {
+        renderer.mesh(plaza_, Mat4::identity());
+    }
+    renderer.mesh(ring_, Mat4::rotationY(seconds * 0.25f));
+    renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
+    renderer.groundShadow({0.86f, 0.012f, 0.40f}, 0.40f);
+    drawNear();
+    drawFar();
     renderer.water(kLake);
     renderer.sky(skyTexture);
 }

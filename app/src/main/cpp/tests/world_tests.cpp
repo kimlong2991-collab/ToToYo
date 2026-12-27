@@ -311,7 +311,8 @@ void fingersWorkTogether() {
     ui.begin({1600, 900, 0, 0}, {}, 0.0f);
     MatchControls controls;
     const auto frame = [&](std::vector<PointerEvent> events) {
-        controls.layout(ui, {{MatchButton::kJump, 1500.0f, 560.0f, 70.0f}});
+        controls.layout(ui, {{MatchButton::kJump, 1500.0f, 560.0f, 70.0f, 0.0f},
+                             {MatchButton::kRifle, 1400.0f, 60.0f, 30.0f, 130.0f}});
         controls.update(events, 1.0f);
     };
     frame({});
@@ -337,6 +338,11 @@ void fingersWorkTogether() {
     CHECK_NEAR(controls.lookX(), -10.0f);
     frame({{Type::kCancel, 0, {}}});
     CHECK(!controls.held(MatchButton::kJump));
+    // A box reacts up to its corners, and not below.
+    frame({{Type::kDown, 1, {1280.0f, 85.0f}}});
+    CHECK(controls.pressed(MatchButton::kRifle));
+    frame({{Type::kUp, 1, {}}, {Type::kDown, 3, {1400.0f, 100.0f}}});
+    CHECK(!controls.pressed(MatchButton::kRifle));
 }
 
 }  // namespace

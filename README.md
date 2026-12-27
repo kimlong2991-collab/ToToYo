@@ -3,18 +3,19 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 3 of 6.** After the menus the match now opens on a real island: a plane flight,
-free fall and parachute, then walking, sprinting, jumping, crouching, lying down and swimming
-between seven places, with houses to enter, stairs to climb, a small map, a full map and a compass.
+**Current phase: 4 of 6.** The island now has loot in every house: a rifle, a pistol, ammo,
+grenades, medkits and backpacks. Shooting has recoil, spread, reloading, aiming and hits on the
+head. Until the bots arrive in phase 5, wooden targets near every place are there to shoot at.
+This version also has sounds, new graphics and up to 144 pictures per second.
 
 | Phase | Content |
 | --- | --- |
 | 1 | Triangle app and GitHub Actions APK build |
 | 2 | Loading, title, lobby, matchmaking and game data download |
 | 3 | Player movement, camera and island map |
-| 4 | Weapons and loot |
+| 4 | Weapons and loot, sounds, new graphics, 120+ FPS |
 | 5 | Bots and safe zone |
-| 6 | Sound, polish and optimization |
+| 6 | Polish and optimization |
 
 ## Get the APK from GitHub
 
@@ -44,7 +45,15 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
     ctest --test-dir build-host --output-on-failure
 
 `world_tests` walks into every house, climbs its stairs and tries to break through walls.
+`battle_tests` checks weapons, loot, grenades and the sound mixer.
 `play_tests` taps through every menu, jumps out of the plane, walks and saves a picture of each screen in `build-host/screens`.
+
+## Frames per second
+
+The app asks the phone for its fastest screen mode and uses it: 60, 90, 120, 144 or more.
+**Settings > Frames per second** limits it to save battery. **Settings > Show FPS** shows the real
+number. If it stays below the maximum, choose **Graphics > Low**. Some phones keep games at 60
+until high refresh rate is turned on in the phone's display or game settings.
 
 ## Game data
 
@@ -81,14 +90,15 @@ The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
 | Path | Content |
 | --- | --- |
 | `app/src/main/cpp/core` | Math, colors and timing |
-| `app/src/main/cpp/render` | OpenGL ES drawing: cel shading, sky, water, text and panels |
+| `app/src/main/cpp/audio` | Sound mixer |
+| `app/src/main/cpp/render` | OpenGL ES drawing: light, shadows, sky, water, grass, text and panels |
 | `app/src/main/cpp/scenes` | 3D models and the title and lobby worlds |
 | `app/src/main/cpp/world` | The island, collisions, player movement and island drawing |
 | `app/src/main/cpp/ui` | Buttons, menus and the touch controls of the match |
-| `app/src/main/cpp/game` | Game flow, screens, save file, matchmaking, game data |
-| `app/src/main/cpp/platform` | Android window, input and main loop |
+| `app/src/main/cpp/game` | Game flow, screens, match, weapons, loot, save file, game data |
+| `app/src/main/cpp/platform` | Android window, input, sound output and main loop |
 | `app/src/main/cpp/tests` | Tests that run on a computer |
 | `app/src/main/kotlin` | Kotlin host and the downloader |
 | `data` | Version and checksum of the game data |
-| `tools` | Scripts that make the font file and the game data |
+| `tools` | Scripts that make the font file, the sounds and the game data |
 | `scripts/check_apk.sh` | Checks the finished APK |

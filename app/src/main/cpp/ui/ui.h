@@ -59,6 +59,8 @@ public:
         bool clicked = false;
     };
     Touch touch(std::string_view name, Rect rect);
+    // How many controls were used in this frame. Large areas behind them do not count.
+    int clicks() const { return clicks_; }
     // Sideways finger movement that started on no button, in units.
     float freeDrag() const { return freeDrag_; }
 
@@ -97,6 +99,7 @@ private:
     float seconds_ = 0.0f;
     float freeDrag_ = 0.0f;
     float lastDragX_ = 0.0f;
+    int clicks_ = 0;
     int pointer_ = -1;
     std::size_t active_ = 0;
     bool enabled_ = true;

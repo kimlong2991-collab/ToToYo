@@ -17,6 +17,8 @@ struct PlayerInput {
     bool jump = false;    // also leaves the plane and opens the parachute
     bool crouch = false;  // changes between crouching and standing
     bool prone = false;   // changes between lying and standing
+    bool face = false;    // the body looks where the camera looks, for shooting
+    float slow = 1.0f;    // part of the normal speed, for aiming and healing
 };
 
 enum class Travel { kPlane, kFalling, kGliding, kGround, kAir, kSwimming };
@@ -58,6 +60,10 @@ public:
     bool sprinting() const { return sprinting_; }
     // Seconds since the feet touched the ground after a jump or landing.
     float sinceLanding() const { return sinceLanding_; }
+    // Speed of the last landing in meters per second. Reading it sets it back to 0.
+    float takeLandingSpeed();
+    // Direction of the steps, seen from where the body looks. 0 is forwards.
+    float stepDirection() const;
 
     static constexpr float kRadius = 0.36f;
     static constexpr float kSwimDepth = 1.25f;
@@ -75,6 +81,7 @@ private:
     float heading_ = 0.0f;
     float walked_ = 0.0f;
     float sinceLanding_ = 10.0f;
+    float landingSpeed_ = 0.0f;
     Travel travel_ = Travel::kGround;
     Stance stance_ = Stance::kStand;
     bool sprinting_ = false;

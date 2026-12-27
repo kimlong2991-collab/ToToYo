@@ -12,6 +12,10 @@ namespace totoyo::props {
 void palm(MeshBuilder& b, const Mat4& place, float height, float bend);
 void blossomTree(MeshBuilder& b, const Mat4& place, float height);
 void pine(MeshBuilder& b, const Mat4& place, float height);
+void bush(MeshBuilder& b, const Mat4& place, float size, int seed);
+// Any tree seen from far away. crownHeight is where its middle is, from 0 to 1.
+void farTree(MeshBuilder& b, const Mat4& place, float height, float crownHeight, float radius, Color leaves,
+             int seed);
 void rock(MeshBuilder& b, const Mat4& place, Vec3 radii, Color color, int seed);
 void grassTuft(MeshBuilder& b, const Mat4& place, float height, Color color, int seed);
 void supplyCrate(MeshBuilder& b, const Mat4& place);
@@ -25,8 +29,6 @@ void roundTree(MeshBuilder& b, const Mat4& place, float height, Color leaves, in
 // Canopy 4 wide. The jumper's shoulders are at a height of 0.75.
 void parachute(MeshBuilder& b, Color canopy);
 void paratrooper(MeshBuilder& b, Color canopy);
-// Round island with hills, beaches, trees and a small town.
-void island(MeshBuilder& b, const Mat4& place, float radius, int seed);
 
 // Repeatable value from 0 to 1.
 float chance(int seed);

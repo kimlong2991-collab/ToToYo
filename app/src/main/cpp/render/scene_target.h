@@ -15,22 +15,32 @@ public:
 
     // Points drawing at the off-screen picture.
     void begin(int screenWidth, int screenHeight, float scale, int samples);
-    // Copies the finished picture to the screen.
-    void end(GLuint screen);
+    // Adds glow around bright things, finishes the colors and copies the picture to the screen.
+    void end(GLuint screen, bool glow);
 
 private:
+    struct Layer {
+        GLuint buffer = 0;
+        GLuint picture = 0;
+        int width = 0;
+        int height = 0;
+    };
+
     bool resize(int width, int height, int samples);
     void freeBuffers();
+    static Layer makeLayer(int width, int height, bool* complete);
+    void drawGlow();
+    void fill() const;
 
     ShaderProgram copyProgram_;
+    ShaderProgram brightProgram_;
+    ShaderProgram blurProgram_;
     GLuint emptyArray_ = 0;
     GLuint drawBuffer_ = 0;
-    GLuint resolveBuffer_ = 0;
     GLuint colorStore_ = 0;
     GLuint depthStore_ = 0;
-    GLuint picture_ = 0;
-    int width_ = 0;
-    int height_ = 0;
+    Layer full_;
+    Layer glow_[4];  // quarter size twice, then an eighth twice
     int samples_ = -1;
     int screenWidth_ = 0;
     int screenHeight_ = 0;

@@ -9,7 +9,20 @@ namespace totoyo {
 class HeroMotion {
 public:
     void reset() { *this = HeroMotion(); }
-    const HeroPose& update(const Player& player, float stepSeconds);
+    struct Hands {
+        HeroPose::Held held = HeroPose::Held::kNothing;
+        bool aiming = false;      // weapon at the shoulder
+        float pitch = 0.0f;
+        float reload = 0.0f;
+        bool rifleOnBack = false;
+        bool pack = false;
+        bool punch = false;       // true in the frame of a punch
+        bool shot = false;        // true in the frame of a shot
+        bool thrown = false;      // true in the frame of a grenade throw
+    };
+    const HeroPose& update(const Player& player, const Hands& hands, float stepSeconds);
+    // Counts steps, to play a sound for each one.
+    int steps() const { return steps_; }
 
 private:
     HeroPose pose_;
@@ -17,6 +30,13 @@ private:
     int state_ = -1;
     float sinceChange_ = 1.0f;
     float seconds_ = 0.0f;
+    float ready_ = 0.0f;
+    float kick_ = 0.0f;
+    float punch_ = 0.0f;
+    float throw_ = 0.0f;
+    float hipTurn_ = 0.0f;
+    int steps_ = 0;
+    bool leftPunch_ = false;
 };
 
 }  // namespace totoyo

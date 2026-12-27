@@ -1,5 +1,6 @@
 #include "scenes/props.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace totoyo::props {
@@ -7,22 +8,9 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
-const Color kGrass = rgb(0x5DBB4B);
-const Color kGrassLight = rgb(0x8AD65A);
-const Color kSand = rgb(0xF1DDA6);
-const Color kStone = rgb(0x9C98B4);
-const Color kWood = rgb(0x8A5A3C);
 
 Color shade(Color color, float amount) {
     return amount < 0.0f ? mix(color, rgb(0x1C2450), -amount) : mix(color, rgb(0xFFFFFF), amount);
-}
-
-// Smooth hills made of a few waves. The result is about -1 to 1.
-float hills(float x, float z, int seed) {
-    const float s = static_cast<float>(seed) * 1.7f;
-    return std::sin(x * 2.1f + s) * std::cos(z * 1.7f - s) * 0.5f +
-           std::sin(x * 4.3f - z * 3.1f + s * 2.0f) * 0.3f +
-           std::cos(z * 6.1f + x * 2.7f - s) * 0.2f;
 }
 
 }  // namespace
@@ -34,46 +22,72 @@ float chance(int seed) {
     return static_cast<float>(n & 0xFFFFFFu) / 16777215.0f;
 }
 
+namespace {
+
+// A crown of twigs: pictures of leaves on a round shell, dark inside and bright on top.
+void crown(MeshBuilder& b, Vec3 center, Vec3 radii, int cards, float size, Color leaves, int seed) {
+    b.material(Material::kPlain);
+    b.paint(mix(leaves, rgb(0x14301C), 0.62f));
+    b.ball(center, radii * 0.60f, 8, 6);
+    for (int i = 0; i < cards; ++i) {
+        // Evenly spread directions.
+        const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(cards);
+        const float y = 1.0f - 1.72f * t;
+        const float across = std::sqrt(std::fmax(0.0f, 1.0f - y * y));
+        const float a = static_cast<float>(i) * 2.399963f + chance(seed) * 6.0f;
+        const Vec3 out{std::cos(a) * across, y, std::sin(a) * across};
+        const float far = 0.72f + 0.24f * chance(seed * 31 + i * 7);
+        const Vec3 at = center + Vec3{out.x * radii.x, out.y * radii.y, out.z * radii.z} * far;
+        const Vec3 random{chance(seed + i * 3) - 0.5f, chance(seed + i * 5) - 0.5f, chance(seed + i * 11) - 0.5f};
+        const Vec3 facing = normalize(out + random * 1.1f);
+        const Vec3 right = normalize(cross({0.0f, 1.0f, 0.0f}, facing), {1.0f, 0.0f, 0.0f});
+        const Vec3 up = cross(facing, right);
+        const float turn = chance(seed * 7 + i) * 6.2831853f;
+        const float s = size * (0.80f + 0.45f * chance(seed * 13 + i));
+        const float light = std::clamp(0.45f + out.y * 0.38f + chance(seed * 17 + i) * 0.28f, 0.0f, 1.0f);
+        b.paint(mix(mix(leaves, rgb(0x16361E), 0.36f), mix(leaves, rgb(0xFFF6B0), 0.24f), light));
+        b.leafCard(at, (right * std::cos(turn) + up * std::sin(turn)) * s,
+                   (up * std::cos(turn) - right * std::sin(turn)) * s, center - Vec3{0.0f, radii.y * 0.5f, 0.0f});
+    }
+}
+
+}  // namespace
+
 void palm(MeshBuilder& b, const Mat4& place, float height, float bend) {
     b.place(place);
-    b.paint(rgb(0xA87B52));
+    b.material(Material::kWood);
+    b.paint(rgb(0x9A7650));
     std::vector<Vec3> trunk;
-    for (int i = 0; i <= 5; ++i) {
-        const float t = static_cast<float>(i) / 5.0f;
+    for (int i = 0; i <= 6; ++i) {
+        const float t = static_cast<float>(i) / 6.0f;
         trunk.push_back({bend * t * t, height * t, 0.0f});
     }
-    b.tube(trunk, [=](float v) { return height * (0.030f - 0.014f * v); }, 7);
+    b.tube(trunk, [=](float v) { return height * (0.030f - 0.014f * v) * (1.0f + 0.05f * std::sin(v * 90.0f)); }, 9);
     const Vec3 top = trunk.back();
-    b.paint(rgb(0x7A5236));
-    b.ball(top, {height * 0.035f, height * 0.035f, height * 0.035f}, 7, 5, false);
-    constexpr int kLeaves = 10;
+    b.paint(rgb(0x6E4E30));
+    b.ball(top, {height * 0.036f, height * 0.036f, height * 0.036f}, 8, 6);
+    b.material(Material::kPlain);
+    constexpr int kLeaves = 13;
     for (int i = 0; i < kLeaves; ++i) {
         const float around = (static_cast<float>(i) + 0.3f) / kLeaves * 2.0f * kPi;
-        const float reach = height * (i % 2 == 0 ? 0.46f : 0.38f);
-        const float rise = i % 2 == 0 ? 0.10f : 0.18f;
-        const Mat4 leaf = place * Mat4::translation(top) * Mat4::rotationY(around);
+        const float reach = height * (i % 2 == 0 ? 0.50f : 0.38f);
+        const float rise = i % 2 == 0 ? 0.08f : 0.20f;
+        b.place(place * Mat4::translation(top) * Mat4::rotationY(around));
         const auto rib = [&](float t) {
-            return Vec3{reach * t, height * (rise * std::sin(t * 2.2f) * 1.6f - 0.26f * t * t),
-                        0.0f};
+            return Vec3{reach * t, height * (rise * std::sin(t * 2.2f) * 1.6f - 0.30f * t * t), 0.0f};
         };
-        // Two leaf halves folded along the middle, in steps that droop.
-        b.place(leaf);
-        constexpr int kSteps = 4;
+        // Long narrow leaflets on both sides of the rib.
+        constexpr int kSteps = 9;
         for (int s = 0; s < kSteps; ++s) {
-            const float t0 = static_cast<float>(s) / kSteps;
-            const float t1 = static_cast<float>(s + 1) / kSteps;
-            const auto width = [&](float t) {
-                return height * 0.070f * std::sin(std::fmin(t * 1.15f + 0.22f, 1.0f) * kPi);
-            };
+            const float t = (static_cast<float>(s) + 0.6f) / kSteps;
+            const Vec3 at = rib(t);
+            const Vec3 next = rib(std::fmin(1.0f, t + 0.09f));
+            const float size = height * 0.17f * std::sin(std::fmin(t * 1.05f + 0.16f, 1.0f) * kPi * 0.92f);
             for (const float side : {-1.0f, 1.0f}) {
-                b.paint(side > 0.0f ? rgb(0x3FAE55) : rgb(0x2B8F4C));
-                const Vec3 drop{0.0f, -0.45f, 0.0f};
-                const Vec3 a = rib(t0);
-                const Vec3 d = rib(t1);
-                const Vec3 a2 = a + Vec3{0.0f, drop.y * width(t0), side * width(t0)};
-                const Vec3 d2 = d + Vec3{0.0f, drop.y * width(t1), side * width(t1)};
-                b.quad(a, a2, d2, d);
-                b.quad(a, d, d2, a2);
+                b.paint(mix(rgb(0x2E7A38), rgb(0x86BF4A), 0.25f + 0.5f * chance(i * 17 + s * 3 + (side > 0.0f ? 1 : 0))));
+                const Vec3 tip = at + Vec3{size * 0.45f, -size * 0.55f, side * size};
+                b.quad(at, next, tip, tip);
+                b.quad(next, at, tip, tip);
             }
         }
     }
@@ -81,72 +95,107 @@ void palm(MeshBuilder& b, const Mat4& place, float height, float bend) {
 
 void blossomTree(MeshBuilder& b, const Mat4& place, float height) {
     b.place(place);
-    b.paint(rgb(0x5E3B40));
+    b.material(Material::kWood);
+    b.paint(rgb(0x59403C));
     const Vec3 fork{height * 0.04f, height * 0.42f, 0.0f};
     b.tube({{0.0f, 0.0f, 0.0f}, {-height * 0.03f, height * 0.2f, 0.0f}, fork},
-           [=](float v) { return height * (0.055f - 0.020f * v); }, 7);
+           [=](float v) { return height * (0.055f - 0.020f * v); }, 10);
     const Vec3 branches[] = {{-0.27f, 0.66f, 0.06f}, {0.29f, 0.70f, -0.04f}, {0.02f, 0.86f, 0.02f},
                              {-0.08f, 0.62f, 0.25f}, {0.14f, 0.60f, -0.25f}, {0.45f, 0.54f, 0.08f},
                              {-0.47f, 0.54f, -0.06f}};
     int id = 0;
     for (const Vec3 branch : branches) {
         const Vec3 at = branch * height;
-        b.paint(rgb(0x5E3B40));
+        b.material(Material::kWood);
+        b.paint(rgb(0x59403C));
         b.tube({fork, mix(fork, at, 0.6f) + Vec3{0.0f, -0.03f * height, 0.0f}, at},
-               [=](float v) { return height * (0.024f - 0.016f * v); }, 5);
-        // A heap of small round clusters around the end of each branch.
-        for (int i = 0; i < 6; ++i, ++id) {
-            const float a = static_cast<float>(i) * 2.4f + branch.x * 5.0f;
-            const float out = i == 0 ? 0.0f : height * 0.115f;
-            const Vec3 center = at + Vec3{std::cos(a) * out, height * 0.07f * std::sin(a * 1.7f),
-                                          std::sin(a) * out};
-            const float r = height * (0.082f + 0.035f * chance(id * 5 + 3));
-            b.paint(id % 3 == 0 ? rgb(0xFFD0E4) : (id % 3 == 1 ? rgb(0xFFA9CF) : rgb(0xF98FBE)), 0.2f);
-            b.ball(center, {r * 1.15f, r * 0.88f, r}, 9, 6);
-        }
+               [=](float v) { return height * (0.024f - 0.016f * v); }, 7);
+        crown(b, at, Vec3{0.23f, 0.17f, 0.23f} * height, 70, height * 0.080f, rgb(0xFF9CC4), 50 + id++);
     }
+    b.material(Material::kPlain);
 }
 
 void pine(MeshBuilder& b, const Mat4& place, float height) {
     b.place(place);
-    b.paint(kWood);
-    b.cylinder({}, height * 0.25f, height * 0.045f, height * 0.035f, 6);
-    for (int i = 0; i < 3; ++i) {
-        const float t = static_cast<float>(i);
-        b.paint(shade(rgb(0x2F8F5B), t * 0.09f));
-        b.cylinder({0.0f, height * (0.18f + 0.24f * t), 0.0f}, height * (0.42f - 0.05f * t),
-                   height * (0.24f - 0.055f * t), 0.0f, 7, false);
+    b.material(Material::kWood);
+    b.paint(rgb(0x6B4A34));
+    b.cylinder({}, height * 0.92f, height * 0.034f, height * 0.006f, 7);
+    const int seed = static_cast<int>(height * 137.0f);
+    // Boughs in rings that hang down and get shorter towards the top.
+    constexpr int kRings = 8;
+    for (int ring = 0; ring < kRings; ++ring) {
+        const float t = static_cast<float>(ring) / (kRings - 1);
+        const float y = height * (0.20f + 0.74f * t);
+        const float reach = height * (0.235f * (1.0f - t) + 0.030f);
+        const int count = 7 - ring / 2;
+        for (int i = 0; i < count; ++i) {
+            const float a = (static_cast<float>(i) + 0.5f * static_cast<float>(ring % 2)) /
+                                static_cast<float>(count) * 2.0f * kPi + chance(seed + ring) * 1.2f;
+            const Vec3 out{std::cos(a), 0.0f, std::sin(a)};
+            const Vec3 aside{-out.z, 0.0f, out.x};
+            const Vec3 along = normalize(out + Vec3{0.0f, -0.48f, 0.0f});
+            const Vec3 center = Vec3{0.0f, y, 0.0f} + along * (reach * 0.55f);
+            b.paint(mix(rgb(0x1E5236), rgb(0x4C8F4C), 0.25f * t + 0.75f * chance(seed * 3 + ring * 11 + i)));
+            b.leafCard(center, aside * (reach * 0.62f), along * (reach * 0.72f),
+                       {0.0f, y - height * 0.25f, 0.0f});
+        }
     }
+    b.paint(rgb(0x4C8F4C));
+    b.leafCard({0.0f, height * 0.96f, 0.0f}, {height * 0.035f, 0.0f, 0.0f}, {0.0f, height * 0.07f, 0.0f},
+               {0.0f, height * 0.7f, 0.0f});
+    b.material(Material::kPlain);
+}
+
+void bush(MeshBuilder& b, const Mat4& place, float size, int seed) {
+    b.place(place);
+    crown(b, {0.0f, size * 0.30f, 0.0f}, {size * 1.05f, size * 0.70f, size * 0.95f}, 26, size * 0.38f,
+          rgb(0x5C9A3C), seed + 900);
+    b.material(Material::kPlain);
 }
 
 void rock(MeshBuilder& b, const Mat4& place, Vec3 radii, Color color, int seed) {
     b.place(place);
+    b.material(Material::kStone);
     b.paint(color);
-    b.ball({}, radii, 9, 6, false, [seed](Vec3 p) {
+    b.ball({}, radii, 22, 16, true, [seed](Vec3 p) {
         const float s = static_cast<float>(seed);
         const float bump = std::sin(p.x * 5.0f + s) * std::cos(p.y * 4.0f - s) +
                            std::sin(p.z * 6.0f + s * 2.0f) * 0.6f;
-        p = p * (1.0f + 0.11f * bump);
+        p = p * (1.0f + 0.11f * bump + 0.025f * std::sin(p.x * 17.0f + s) * std::sin(p.y * 13.0f));
         p.y = std::fmin(p.y, 0.62f + 0.06f * std::sin(p.x * 3.0f + s));  // flat top to stand on
         return p;
     });
+    b.material(Material::kPlain);
 }
 
 void grassTuft(MeshBuilder& b, const Mat4& place, float height, Color color, int seed) {
-    for (int i = 0; i < 6; ++i) {
-        const float a = (static_cast<float>(i) + chance(seed + i)) / 6.0f * 2.0f * kPi;
-        const float tall = height * (0.65f + 0.5f * chance(seed * 3 + i));
-        const float lean = 0.30f + 0.35f * chance(seed * 7 + i);
-        b.place(place * Mat4::rotationY(a) * Mat4::rotationX(lean));
-        b.paint(shade(color, 0.22f * chance(seed * 11 + i)));
-        b.plate({{-height * 0.055f, 0.0f}, {height * 0.055f, 0.0f}, {height * 0.02f, tall}},
-                height * 0.012f);
+    constexpr int kBlades = 26;
+    b.place(place);
+    for (int i = 0; i < kBlades; ++i) {
+        const float a = chance(seed * 5 + i) * 2.0f * kPi;
+        const float far = std::sqrt(chance(seed * 3 + i * 7)) * height * 0.55f;
+        const Vec3 out{std::cos(a), 0.0f, std::sin(a)};
+        const Vec3 root = out * far;
+        const float tall = height * (0.55f + 0.6f * chance(seed * 7 + i));
+        const Vec3 side{-out.z * height * 0.030f, 0.0f, out.x * height * 0.030f};
+        const Vec3 middle = root + out * (tall * 0.16f) + Vec3{0.0f, tall * 0.58f, 0.0f};
+        const Vec3 tip = root + out * (tall * 0.52f) + Vec3{0.0f, tall, 0.0f};
+        const Color base = mix(color, rgb(0x1E4A1E), 0.45f);
+        const Color bright = mix(color, rgb(0xE6F08A), 0.10f + 0.45f * chance(seed * 11 + i));
+        const Vec3 n = normalize(out + Vec3{0.0f, 1.2f, 0.0f});
+        for (const float face : {1.0f, -1.0f}) {
+            const Vec3 s = side * face;
+            b.corners({root - s, n, base}, {root + s, n, base}, {middle + s * 0.8f, n, color});
+            b.corners({root - s, n, base}, {middle + s * 0.8f, n, color}, {middle - s * 0.8f, n, color});
+            b.corners({middle - s * 0.8f, n, color}, {middle + s * 0.8f, n, color}, {tip, n, bright});
+        }
     }
 }
 
 void supplyCrate(MeshBuilder& b, const Mat4& place) {
-    // One unit wide, standing on y = 0. Dark steel with teal straps.
+    // One unit wide, standing on y = 0.
     b.place(place);
+    b.material(Material::kMetal);
     b.paint(rgb(0xD23A30));
     b.box({0.0f, 0.36f, 0.0f}, {1.0f, 0.64f, 0.80f}, 0.97f, 0.97f);
     b.paint(rgb(0xF0B429));
@@ -163,12 +212,26 @@ void supplyCrate(MeshBuilder& b, const Mat4& place) {
         b.box({0.0f, 0.42f, 0.424f * side}, {0.15f, 0.035f, 0.01f});
         b.paint(rgb(0x2B2F45));
     }
-    b.cylinder({0.0f, 0.74f, 0.0f}, 0.08f, 0.09f, 0.07f, 10);
+    b.cylinder({0.0f, 0.74f, 0.0f}, 0.08f, 0.09f, 0.07f, 14);
+    // Ribs on the long sides and corner guards.
+    for (const float side : {-1.0f, 1.0f}) {
+        b.paint(rgb(0xA92C25));
+        for (const float x : {-0.42f, -0.15f, 0.15f, 0.42f}) {
+            b.box({x, 0.36f, 0.402f * side}, {0.035f, 0.52f, 0.022f});
+        }
+        b.paint(rgb(0x9AA0AE));
+        for (const float end : {-1.0f, 1.0f}) {
+            b.box({0.475f * end, 0.12f, 0.385f * side}, {0.09f, 0.16f, 0.07f});
+            b.box({0.470f * end, 0.62f, 0.380f * side}, {0.08f, 0.12f, 0.06f});
+        }
+    }
+    b.material(Material::kPlain);
 }
 
 void temple(MeshBuilder& b, const Mat4& place) {
     // About 60 wide. The front faces +z.
     b.place(place);
+    b.material(Material::kStone);
     const Color stone = rgb(0xB9A9BE);
     const Color dark = rgb(0x8C7C9C);
     const Color light = rgb(0xD8CBD2);
@@ -239,11 +302,13 @@ void temple(MeshBuilder& b, const Mat4& place) {
         const float t = static_cast<float>(i);
         b.box({0.0f, 1.35f - t * 0.32f, 17.6f + t * 0.9f}, {6.0f + t * 0.5f, 0.5f, 1.4f});
     }
+    b.material(Material::kPlain);
 }
 
 void airship(MeshBuilder& b) {
     // Points along +x, about 24 long.
     b.place(Mat4::identity());
+    b.material(Material::kMetal);
     b.paint(rgb(0xF4F6FF));
     b.ball({}, {12.0f, 3.1f, 3.1f}, 14, 14);
     b.paint(rgb(0xD9202C));
@@ -266,6 +331,7 @@ void airship(MeshBuilder& b) {
 void plane(MeshBuilder& b) {
     // Cargo plane flying along +x, about 30 long.
     b.place(Mat4::identity());
+    b.material(Material::kMetal);
     const Color hull = rgb(0xDDE6F4);
     const Color trim = rgb(0xD9202C);
     b.paint(hull);
@@ -318,6 +384,7 @@ void paratrooper(MeshBuilder& b, Color canopy) {
 
 void lighthouse(MeshBuilder& b, const Mat4& place, float unit) {
     b.place(place);
+    b.material(Material::kPlaster);
     for (int i = 0; i < 5; ++i) {
         const float t = static_cast<float>(i);
         b.paint(i % 2 == 0 ? rgb(0xF7F7FF) : rgb(0xD9202C));
@@ -330,10 +397,12 @@ void lighthouse(MeshBuilder& b, const Mat4& place, float unit) {
     b.cylinder({0.0f, unit * 23.7f, 0.0f}, unit * 2.4f, unit * 1.4f, unit * 1.4f, 10);
     b.paint(rgb(0xD9202C));
     b.cylinder({0.0f, unit * 26.1f, 0.0f}, unit * 2.4f, unit * 2.3f, 0.0f, 12);
+    b.material(Material::kPlain);
 }
 
 void mast(MeshBuilder& b, const Mat4& place) {
     b.place(place);
+    b.material(Material::kMetal);
     constexpr float kTop = 26.0f;
     for (int leg = 0; leg < 4; ++leg) {
         const float sx = leg % 2 == 0 ? -1.0f : 1.0f;
@@ -356,24 +425,54 @@ void mast(MeshBuilder& b, const Mat4& place) {
     b.cylinder({0.0f, kTop, 0.0f}, 5.0f, 0.10f, 0.05f, 6);
     b.paintGlowing(rgb(0xFF5A4A));
     b.ball({0.0f, kTop + 5.0f, 0.0f}, {0.28f, 0.28f, 0.28f}, 8, 6);
+    b.material(Material::kPlain);
 }
 
 void roundTree(MeshBuilder& b, const Mat4& place, float height, Color leaves, int seed) {
     b.place(place);
-    b.paint(kWood);
-    b.cylinder({}, height * 0.55f, height * 0.055f, height * 0.030f, 6);
-    const Vec3 crowns[] = {{0.0f, 0.78f, 0.0f}, {0.20f, 0.62f, 0.08f}, {-0.17f, 0.60f, 0.12f},
-                           {-0.02f, 0.58f, -0.20f}};
+    b.material(Material::kWood);
+    b.paint(rgb(0x6B4E38));
+    const float lean = (chance(seed * 19) - 0.5f) * height * 0.10f;
+    const Vec3 fork{lean, height * 0.42f, 0.0f};
+    b.tube({{0.0f, -0.2f, 0.0f}, {lean * 0.3f, height * 0.2f, 0.0f}, fork},
+           [=](float v) { return height * (0.050f - 0.018f * v); }, 8);
+    const Vec3 crowns[] = {{0.02f, 0.80f, 0.0f}, {0.21f, 0.62f, 0.08f}, {-0.19f, 0.62f, 0.10f}, {0.0f, 0.60f, -0.21f}};
     for (int i = 0; i < 4; ++i) {
-        const float r = height * (i == 0 ? 0.24f : 0.19f + 0.05f * chance(seed * 7 + i));
-        b.paint(shade(leaves, 0.20f * chance(seed * 3 + i) - 0.05f), 0.08f);
-        b.ball(crowns[i] * height, {r * 1.12f, r * 0.92f, r * 1.12f}, 7, 5, false);
+        const Vec3 at = crowns[i] * height;
+        b.material(Material::kWood);
+        b.paint(rgb(0x6B4E38));
+        b.tube({fork, mix(fork, at, 0.7f)}, [=](float v) { return height * (0.022f - 0.012f * v); }, 5);
+        const float r = height * (i == 0 ? 0.205f : 0.165f + 0.04f * chance(seed * 7 + i));
+        crown(b, at, {r * 1.08f, r * 0.92f, r * 1.08f}, i == 0 ? 17 : 13, r * 0.62f, leaves, seed * 5 + i);
+    }
+    b.material(Material::kPlain);
+}
+
+void farTree(MeshBuilder& b, const Mat4& place, float height, float crownHeight, float radius, Color leaves,
+             int seed) {
+    b.place(place);
+    b.material(Material::kPlain);
+    b.paint(rgb(0x5E4433));
+    b.box({0.0f, crownHeight * height * 0.5f, 0.0f}, {height * 0.05f, crownHeight * height, height * 0.05f});
+    b.paint(mix(leaves, rgb(0x14301C), 0.45f));
+    b.ball({0.0f, crownHeight * height, 0.0f}, {radius * 0.78f, radius * 0.70f, radius * 0.78f}, 6, 4);
+    for (int i = 0; i < 6; ++i) {
+        const float a = static_cast<float>(i) * 1.05f + chance(seed) * 3.0f;
+        const float y = i < 4 ? -0.1f + 0.3f * chance(seed + i) : 0.55f;
+        const Vec3 out{std::cos(a) * 0.45f, y, std::sin(a) * 0.45f};
+        const Vec3 at = Vec3{0.0f, crownHeight * height, 0.0f} + out * radius;
+        const Vec3 facing = normalize(out + Vec3{0.0f, 0.25f, 0.0f});
+        const Vec3 right = normalize(cross({0.0f, 1.0f, 0.0f}, facing), {1.0f, 0.0f, 0.0f});
+        b.paint(mix(leaves, i < 4 ? rgb(0x2E5A2A) : rgb(0xE8F0A0), i < 4 ? 0.12f : 0.16f));
+        b.leafCard(at, right * (radius * 0.80f), cross(facing, right) * (radius * 0.72f),
+                   {0.0f, crownHeight * height - radius, 0.0f});
     }
 }
 
 void parachute(MeshBuilder& b, Color canopy) {
     b.place(Mat4::identity());
-    constexpr int kPanels = 10;
+    b.material(Material::kCloth);
+    constexpr int kPanels = 14;
     const Color white = rgb(0xF7F7FF);
     for (int i = 0; i < kPanels; ++i) {
         const float a0 = static_cast<float>(i) / kPanels * 2.0f * kPi;
@@ -400,114 +499,19 @@ void parachute(MeshBuilder& b, Color canopy) {
         b.tube({{0.0f, 0.75f, 0.0f}, mix(Vec3{0.0f, 0.75f, 0.0f}, edge, 0.5f), edge},
                [](float) { return 0.012f; }, 3);
     }
-}
-
-void island(MeshBuilder& b, const Mat4& place, float radius, int seed) {
-    b.place(place);
-    constexpr int kSlices = 40;
-    constexpr int kRings = 13;
-    const auto ground = [&](float x, float z) {
-        const float r = std::sqrt(x * x + z * z) / radius;
-        const float angle = std::atan2(z, x);
-        const float coast = 0.86f + 0.10f * std::sin(angle * 3.0f + static_cast<float>(seed)) +
-                            0.05f * std::sin(angle * 7.0f - static_cast<float>(seed));
-        const float inland = coast - r;
-        if (inland < 0.0f) {
-            return inland * radius * 0.30f;
-        }
-        const float hill = 0.55f + 0.45f * hills(x / radius * 1.6f, z / radius * 1.6f, seed);
-        const float rise = std::fmin(inland * 3.2f, 1.0f);
-        return 0.25f + radius * 0.17f * rise * rise * hill * hill;
-    };
-    const auto point = [&](int slice, int ring) {
-        const float r = radius * static_cast<float>(ring) / kRings;
-        const float a = static_cast<float>(slice % kSlices) / kSlices * 2.0f * kPi;
-        const float x = std::cos(a) * r;
-        const float z = -std::sin(a) * r;
-        return Vec3{x, ground(x, z), z};
-    };
-    const auto patch = [&](Vec3 p0, Vec3 p1, Vec3 p2, int id) {
-        const Vec3 normal = normalize(cross(p1 - p0, p2 - p0));
-        const float y = (p0.y + p1.y + p2.y) / 3.0f;
-        Color color = mix(kGrass, kGrassLight, chance(id) * 0.7f);
-        if (y < radius * 0.012f) {
-            color = kSand;
-        } else if (normal.y < 0.80f) {
-            color = shade(kStone, chance(id) * 0.2f);
-        }
-        b.paint(color);
-        b.quad(p0, p1, p2, p2);
-    };
-    for (int ring = 0; ring < kRings; ++ring) {
-        for (int slice = 0; slice < kSlices; ++slice) {
-            const int id = ring * kSlices + slice + seed * 1000;
-            const Vec3 a = point(slice, ring);
-            const Vec3 c = point(slice, ring + 1);
-            const Vec3 d = point(slice + 1, ring + 1);
-            const Vec3 e = point(slice + 1, ring);
-            patch(a, c, d, id);
-            if (ring > 0) {
-                patch(a, d, e, id + 7);
-            }
-        }
-    }
-    // Town: white houses with bright roofs, taller towards the middle.
-    const float unit = radius / 60.0f;
-    for (int i = 0; i < 74; ++i) {
-        const float a = chance(seed * 31 + i * 3) * 2.0f * kPi;
-        const float r = radius * 0.62f * std::sqrt(chance(seed * 17 + i * 5));
-        const float x = std::cos(a) * r;
-        const float z = std::sin(a) * r;
-        const float y = ground(x, z);
-        if (y < radius * 0.014f) {
-            continue;
-        }
-        const Mat4 at = place * Mat4::translation({x, y, z}) *
-                        Mat4::rotationY(std::floor(chance(i * 13 + seed) * 4.0f) * 0.39f);
-        b.place(at);
-        const bool tall = r < radius * 0.24f && i % 2 == 0;
-        const float w = unit * (1.6f + 1.4f * chance(i * 7));
-        const float h = unit * (tall ? 5.0f + 6.0f * chance(i * 11) : 1.8f + 1.2f * chance(i * 11));
-        b.paint(shade(rgb(0xF2EDE4), -0.10f * chance(i * 19)));
-        b.box({0.0f, h * 0.5f - unit * 0.5f, 0.0f}, {w, h + unit, w});
-        const Color roofs[] = {rgb(0xE8604C), rgb(0x3E8EDE), rgb(0xF2A93B), rgb(0x46B08C)};
-        b.paint(roofs[i % 4]);
-        if (tall) {
-            b.box({0.0f, h + unit * 0.2f, 0.0f}, {w * 1.12f, unit * 0.5f, w * 1.12f});
-            b.paint(rgb(0x8FB8E0));
-            for (float level = unit * 1.4f; level < h - unit; level += unit * 1.6f) {
-                b.box({0.0f, level, 0.0f}, {w * 1.02f, unit * 0.6f, w * 1.02f});
-            }
-        } else {
-            b.box({0.0f, h + unit * 0.45f, 0.0f}, {w * 1.25f, unit * 0.95f, w * 1.25f}, 0.15f, 1.0f);
-        }
-    }
-    for (int i = 0; i < 130; ++i) {
-        const float a = chance(seed * 41 + i * 3) * 2.0f * kPi;
-        const float r = radius * 0.80f * std::sqrt(chance(seed * 23 + i * 5));
-        const float x = std::cos(a) * r;
-        const float z = std::sin(a) * r;
-        const float y = ground(x, z);
-        if (y > radius * 0.016f) {
-            pine(b, place * Mat4::translation({x, y - unit * 0.3f, z}),
-                 unit * (2.8f + 2.4f * chance(i * 9)));
-        }
-    }
-    // Lighthouse on the highest side, the landmark of the island.
-    const Vec3 spot{radius * 0.30f, 0.0f, -radius * 0.10f};
-    lighthouse(b, place * Mat4::translation({spot.x, ground(spot.x, spot.z) - unit, spot.z}), unit);
+    b.material(Material::kPlain);
 }
 
 Environment environmentFor(std::size_t sky) {
     Environment e;
-    e.skyTop = rgb(0x1E6FE6).toVec3();
-    e.skyLow = rgb(0xAEDFFF).toVec3();
+    e.skyTop = rgb(0x1457CC).toVec3();
+    e.skyLow = rgb(0x9CCDF6).toVec3();
     e.cloud = {1.0f, 1.0f, 1.0f};
     e.sunDirection = {-0.55f, 0.62f, 0.56f};
-    e.light = {1.06f, 1.03f, 0.98f};
-    e.shadow = {0.60f, 0.64f, 0.86f};
-    e.waterDeep = rgb(0x1C74D8).toVec3();
-    e.waterShine = {0.75f, 0.95f, 1.0f};
+    e.light = {1.04f, 0.98f, 0.86f};
+    e.shadow = {0.42f, 0.48f, 0.64f};
+    e.waterDeep = rgb(0x0E4F9E).toVec3();
+    e.waterShine = {0.32f, 0.78f, 0.92f};
     if (sky == 1) {
         e.skyTop = rgb(0x185CD6).toVec3();
         e.skyLow = rgb(0x96D6FC).toVec3();
@@ -515,14 +519,14 @@ Environment environmentFor(std::size_t sky) {
         e.skyTop = rgb(0x422C84).toVec3();
         e.skyLow = rgb(0xFFB070).toVec3();
         e.light = {1.12f, 0.92f, 0.80f};
-        e.shadow = {0.62f, 0.50f, 0.74f};
+        e.shadow = {0.50f, 0.40f, 0.62f};
         e.waterDeep = rgb(0x5C4A9E).toVec3();
         e.waterShine = {1.0f, 0.72f, 0.45f};
     } else if (sky == 3) {
         e.skyTop = rgb(0x080C2C).toVec3();
         e.skyLow = rgb(0x30428E).toVec3();
         e.light = {0.80f, 0.86f, 1.08f};
-        e.shadow = {0.36f, 0.40f, 0.68f};
+        e.shadow = {0.30f, 0.34f, 0.60f};
         e.waterDeep = rgb(0x142056).toVec3();
         e.waterShine = {0.45f, 0.55f, 0.95f};
     }

@@ -6,7 +6,10 @@
 
 namespace totoyo {
 
-enum class MatchButton { kNone, kJump, kCrouch, kProne, kSprint, kAct, kPause, kMap };
+enum class MatchButton {
+    kNone, kJump, kCrouch, kProne, kSprint, kAct, kPause, kMap,
+    kFire, kFireLeft, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kPistol, kFists
+};
 
 // Touch controls for the match. Every finger has its own job: one can steer while another looks
 // around and a third jumps.
@@ -17,6 +20,7 @@ public:
         float x = 0.0f;
         float y = 0.0f;
         float radius = 0.0f;
+        float halfWidth = 0.0f;  // 0: round. Otherwise a box, radius is half its height.
     };
 
     // Places the buttons. Call before update, each frame, with the buttons in use.

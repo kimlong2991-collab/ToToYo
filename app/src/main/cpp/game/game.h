@@ -5,6 +5,7 @@
 #include <string>
 #include <vector>
 
+#include "audio/mixer.h"
 #include "game/data_pack.h"
 #include "game/host.h"
 #include "game/match.h"
@@ -39,10 +40,13 @@ public:
     // The app went to the background.
     void paused();
 
-    int fpsLimit() const { return save_.fps; }
+    // Pictures per second to draw. Never more than the screen can show.
+    int fpsLimit() const;
+    // For the sound output, which runs on its own thread.
+    Mixer& mixer() { return mixer_; }
 
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
-    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kQuit };
+    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -75,6 +79,7 @@ private:
 
     void step(float stepSeconds);
     void stepLoading(float stepSeconds);
+    void stepSounds();
     void stepMatchLoading(float stepSeconds);
     void stepDownload();
     void handleBack();
@@ -97,8 +102,9 @@ private:
     void drawPetals(Ui& ui);
     void drawPopup(Ui& ui);
     void drawSettings(Ui& ui, Rect box);
+    void drawBag(Ui& ui, Rect box);
     void drawGameData(Ui& ui, Rect box);
-    void drawMessage(Ui& ui, Rect box, const std::vector<std::string_view>& lines);
+    void drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines);
     void drawToast(Ui& ui);
 
     std::vector<Choice> wardrobeChoices() const;
@@ -106,6 +112,7 @@ private:
 
     Host& host_;
     SaveData save_;
+    Mixer mixer_;
     Font font_;
     std::unique_ptr<Gpu> gpu_;
     std::unique_ptr<Ui> ui_;
@@ -120,6 +127,7 @@ private:
     float loadShown_ = 0.0f;
     int loadStep_ = 0;
     float matchLoad_ = 0.0f;
+    int variety_ = 0;  // makes repeated sounds a little different
 
     Matchmaking matchmaking_;
     WorldMap world_;

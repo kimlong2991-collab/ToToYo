@@ -30,6 +30,9 @@ public:
     // True on mobile data or another connection that may cost money.
     virtual bool connectionCostsMoney() const = 0;
 
+    // Pictures per second of the screen at its fastest, for example 60, 90, 120 or 144.
+    virtual int fastestScreen() const = 0;
+
     // Days since 1970 in the player's time zone.
     virtual int64_t today() const = 0;
     virtual uint32_t randomSeed() const = 0;

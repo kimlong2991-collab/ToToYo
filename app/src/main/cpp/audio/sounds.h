@@ -1,0 +1,29 @@
+#pragma once
+
+#include <cstddef>
+
+#include "core/vec3.h"
+
+namespace totoyo {
+
+// Same order as in tools/build_sounds.py.
+enum class Sound {
+    kClick, kConfirm, kError, kCoin, kMatchFound,
+    kStepGrass, kStepHard, kStepWater, kJump, kLand, kParachute,
+    kRifle, kPistol, kPunch, kEmpty, kReloadOut, kReloadIn, kSwitch,
+    kHitWall, kHitTarget, kHeadshot, kTargetDown,
+    kThrow, kBounce, kExplosion, kPickup, kHeal, kHurt,
+    kWind, kPlane, kBreeze,  // these three repeat without a gap
+    kCount
+};
+constexpr std::size_t kSoundCount = static_cast<std::size_t>(Sound::kCount);
+
+// Something in the world that was heard in this frame.
+struct SoundCue {
+    Sound sound = Sound::kClick;
+    float volume = 1.0f;
+    bool placed = false;  // comes from a place, otherwise from the player
+    Vec3 place;
+};
+
+}  // namespace totoyo

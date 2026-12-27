@@ -19,6 +19,7 @@ public:
 
 private:
     Mesh plaza_;
+    Mesh rail_;
     Mesh ring_;
     Mesh garden_;
     Mesh farShore_;

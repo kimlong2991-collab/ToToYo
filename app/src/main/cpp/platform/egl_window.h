@@ -28,6 +28,8 @@ public:
 
     // Shows the finished frame. Returns false if the window must be attached again.
     bool swap();
+    // Tells Android how fast the game draws. Without this some phones stay at 60.
+    void setFrameRate(ANativeWindow* window, int framesPerSecond) const;
     bool attached() const { return surface_ != EGL_NO_SURFACE; }
     // Reads the current size from the surface, so rotation and resizing are always followed.
     void size(int* width, int* height) const;

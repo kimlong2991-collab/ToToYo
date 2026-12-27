@@ -63,6 +63,7 @@ uint32_t MeshBuilder::add(Vec3 position, Vec3 normal, Vec3 outline) {
     MeshVertex vertex{};
     vertex.position = transform_.transformPoint(position);
     pack(normalize(transform_.transformDirection(normal)), vertex.normal);
+    vertex.normal[3] = static_cast<int8_t>(material_);
     pack(normalize(transform_.transformDirection(outline)), vertex.outline);
     vertex.color = color_;
     vertices_.push_back(vertex);
@@ -288,16 +289,46 @@ void MeshBuilder::quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
     triangle(v0, v2, v3);
 }
 
+void MeshBuilder::corners(const Corner& a, const Corner& b, const Corner& c) {
+    uint32_t ids[3];
+    int i = 0;
+    for (const Corner* corner : {&a, &b, &c}) {
+        color_ = corner->color.withAlpha(0.0f);
+        ids[i++] = add(corner->position, corner->normal, corner->normal);
+    }
+    triangle(ids[0], ids[1], ids[2]);
+}
+
+void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle) {
+    const Material before = material_;
+    material_ = Material::kLeaves;
+    uint32_t ids[4];
+    const float places[4][2] = {{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}};
+    for (int i = 0; i < 4; ++i) {
+        const Vec3 position = center + right * places[i][0] + up * places[i][1];
+        ids[i] = add(position, position - middle, {1.0f, 0.0f, 0.0f});
+        vertices_.back().outline[0] = static_cast<int8_t>(places[i][0] * 127.0f);
+        vertices_.back().outline[1] = static_cast<int8_t>(places[i][1] * 127.0f);
+    }
+    indices_.insert(indices_.end(), {ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]});
+    indices_.insert(indices_.end(), {ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]});
+    material_ = before;
+}
+
 Mesh& Mesh::operator=(Mesh&& other) noexcept {
     std::swap(vertexArray_, other.vertexArray_);
     std::swap(vertexBuffer_, other.vertexBuffer_);
     std::swap(indexBuffer_, other.indexBuffer_);
-    std::swap(indexCount_, other.indexCount_);
+    std::swap(hasLeaves_, other.hasLeaves_);
+        std::swap(indexCount_, other.indexCount_);
     return *this;
 }
 
 void Mesh::upload(const MeshBuilder& builder) {
     destroy();
+    hasLeaves_ = std::any_of(builder.vertices().begin(), builder.vertices().end(), [](const MeshVertex& v) {
+        return v.normal[3] == static_cast<int8_t>(Material::kLeaves);
+    });
     const auto& vertices = builder.vertices();
     const auto& indices = builder.indices();
     indexCount_ = static_cast<GLsizei>(indices.size());
@@ -321,7 +352,7 @@ void Mesh::upload(const MeshBuilder& builder) {
                               reinterpret_cast<const void*>(offset));
     };
     attribute(0, 3, GL_FLOAT, GL_FALSE, offsetof(MeshVertex, position));
-    attribute(1, 4, GL_BYTE, GL_TRUE, offsetof(MeshVertex, normal));
+    attribute(1, 4, GL_BYTE, GL_FALSE, offsetof(MeshVertex, normal));
     attribute(2, 4, GL_BYTE, GL_TRUE, offsetof(MeshVertex, outline));
     attribute(3, 4, GL_UNSIGNED_BYTE, GL_TRUE, offsetof(MeshVertex, color));
     glBindVertexArray(0);

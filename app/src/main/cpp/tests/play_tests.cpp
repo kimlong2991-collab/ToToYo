@@ -4,6 +4,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -41,12 +42,14 @@ public:
     void startDownload() override { status.state = DownloadStatus::State::kRunning; }
     void pauseDownload() override { status.state = DownloadStatus::State::kPaused; }
     bool connectionCostsMoney() const override { return true; }
+    int fastestScreen() const override { return screenRate; }
     int64_t today() const override { return 20000; }
     uint32_t randomSeed() const override { return 12345; }
     void quit() override { hasQuit = true; }
 
     DownloadStatus status{DownloadStatus::State::kIdle, 0, 9437376};
     std::string pack;
+    int screenRate = 144;
     bool hasQuit = false;
 
 private:
@@ -86,15 +89,25 @@ class Tester {
 public:
     Tester(Game& game, std::string folder) : game_(game), folder_(std::move(folder)) {}
 
-    void frame(const std::vector<PointerEvent>& events = {}) {
+    // Most frames are small, because drawing without a graphics card is slow. Only pictures are
+    // large. Event places always belong to the large size.
+    void frame(std::vector<PointerEvent> events = {}, bool large = false, float step = kFrame) {
+        constexpr int kSmaller = 5;
+        const int part = large ? 1 : kSmaller;
+        for (PointerEvent& event : events) {
+            event.pixels.x /= static_cast<float>(part);
+            event.pixels.y /= static_cast<float>(part);
+        }
         // The first frame also shows that a camera hole on the left moves the buttons.
-        const ScreenSize screen{kWidth, kHeight, 40, 0};
-        game_.frame(kFrame, screen, events, 0);
+        const ScreenSize screen{kWidth / part, kHeight / part, 40 / part, 0};
+        game_.frame(step, screen, events, 0);
         CHECK(glGetError() == GL_NO_ERROR);
     }
     void wait(float seconds) {
-        for (float t = 0.0f; t < seconds; t += kFrame) {
-            frame();
+        // Long waits use larger steps to save time.
+        const float step = seconds >= 0.5f ? kFrame * 2.0f : kFrame;
+        for (float t = 0.0f; t < seconds; t += step) {
+            frame({}, false, step);
         }
     }
     // Place in design units: 900 high, the right side counted from the right edge if negative.
@@ -110,7 +123,7 @@ public:
     float middle() const { return static_cast<float>(kWidth) / kHeight * 450.0f; }
 
     void picture(const char* name) {
-        frame();
+        frame({}, true);
         std::vector<uint8_t> pixels(static_cast<std::size_t>(kWidth * kHeight * 4));
         glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         std::ofstream file(folder_ + "/" + name + ".ppm", std::ios::binary);
@@ -182,7 +195,11 @@ int main(int argc, char** argv) {
     player.wait(1.6f);
     CHECK(game.screen() == Screen::kLoading);
     player.picture("01-loading");
-    player.wait(2.4f);
+    CHECK(game.fpsLimit() == 144);  // without any choice: what the screen can do
+    for (float t = 0.0f; t < 30.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    player.wait(0.5f);
 
     // The first start offers the game data. Download, pause, continue, finish.
     CHECK(game.screen() == Screen::kTitle);
@@ -256,13 +273,24 @@ int main(int argc, char** argv) {
     player.tap(690.0f, 58.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
-    player.tap(middle + 40.0f, 337.0f);
+    player.tap(middle - 84.0f, 290.0f);
     CHECK(game.fpsLimit() == 30);
-    player.tap(middle + 335.0f, 253.0f);
+    player.tap(middle + 250.0f, 290.0f);
+    CHECK(game.fpsLimit() == 120);
+    host.screenRate = 90;  // for example on another screen
+    CHECK(game.fpsLimit() == 90);
+    host.screenRate = 144;
+    player.tap(middle + 362.0f, 290.0f);
+    CHECK(game.fpsLimit() == 144 && game.save().fps == 0);
+    player.tap(middle + 325.0f, 206.0f);
     CHECK(game.save().quality == 2);
-    player.tap(middle + 335.0f, 421.0f);
+    player.tap(middle - 47.0f, 374.0f);
+    CHECK(game.save().sound == 0);
+    player.tap(middle + 325.0f, 374.0f);
+    CHECK(game.save().sound == 2);
+    player.tap(middle + 325.0f, 458.0f);
     CHECK(game.save().lookSpeed == 2);
-    player.tap(middle, 719.0f);
+    player.tap(middle, 760.0f);
     CHECK(game.popup() == Popup::kNone);
 
     // Team size, then search, cancel and search again until the match loads.
@@ -324,22 +352,92 @@ int main(int argc, char** argv) {
     player.picture("14-walking");
     player.frame({{PointerEvent::Type::kUp, 1, {}}, {PointerEvent::Type::kUp, 2, {}}});
     player.wait(0.5f);
-    player.tap(-120.0f, 745.0f);
+    player.tap(-116.0f, 780.0f);
     CHECK(hero.stance() == Stance::kCrouch);
-    player.tap(-286.0f, 800.0f);
+    player.tap(-278.0f, 812.0f);
     CHECK(hero.stance() == Stance::kProne);
     player.picture("15-prone");
-    player.tap(-120.0f, 560.0f);  // jump first gets up
+    player.tap(-98.0f, 620.0f);  // jump first gets up
     CHECK(hero.stance() == Stance::kStand);
-    player.frame({{PointerEvent::Type::kDown, 3, at(player.width() - 120.0f, 560.0f)}});
+    player.frame({{PointerEvent::Type::kDown, 3, at(player.width() - 98.0f, 620.0f)}});
     player.frame({{PointerEvent::Type::kUp, 3, {}}});
     CHECK(hero.travel() == Travel::kAir);
     player.wait(1.0f);
 
+    // Weapons: pick up, aim, shoot, reload, change, bag, grenade.
+    Battle& battle = game.match().battle();
+    CHECK(battle.bag().current() == Weapon::kFists);
+    CHECK(battle.loot()[0].loot == Loot::kRifle);
+    const Vec3 rifle = battle.loot()[0].place;
+    game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
+    battle.bag().take(Loot::kRifle, 1);
+    battle.bag().take(Loot::kPistol, 1);
+    battle.bag().take(Loot::kRifleAmmo, 60);
+    battle.bag().take(Loot::kGrenade, 2);
+    battle.bag().take(Loot::kMedkit, 1);
+    CHECK(rifle.y > 0.0f);
+    const Target target = battle.targets()[1];
+    game.match().player().placeOnGround(game.world(), target.place.x + std::sin(target.turn) * 9.0f,
+                                        target.place.z - std::cos(target.turn) * 9.0f);
+    player.wait(0.5f);
+    const auto aimAt = [&](float height) {
+        for (int i = 0; i < 25; ++i) {
+            const Vec3 way = normalize(target.place + Vec3{0.0f, height, 0.0f} - game.match().eye());
+            game.match().lookTo(std::atan2(way.x, -way.z), std::asin(way.y));
+            player.frame();
+        }
+    };
+    aimAt(1.0f);
+    player.tap(-104.0f, 470.0f);
+    aimAt(1.0f);
+    player.picture("16-aiming");
+    const Point2 fire = at(player.width() - 286.0f, 606.0f);
+    player.frame({{PointerEvent::Type::kDown, 4, fire}});
+    player.wait(0.15f);
+    player.picture("17-shooting");
+    player.wait(0.5f);
+    player.frame({{PointerEvent::Type::kUp, 4, fire}});
+    CHECK(battle.bag().loaded(Weapon::kRifle) < 27);
+    CHECK(battle.knockedDown() == 1);
+    player.tap(-104.0f, 470.0f);
+    player.tap(-460.0f, 560.0f);
+    CHECK(battle.bag().reloading());
+    player.picture("18-reloading");
+    player.wait(2.0f);
+    CHECK(battle.bag().loaded(Weapon::kRifle) == 30);
+    player.tap(-160.0f, 124.0f);
+    CHECK(battle.bag().current() == Weapon::kPistol);
+    player.tap(122.0f, 336.0f);
+    CHECK(game.popup() == Popup::kBag);
+    player.picture("19-bag");
+    player.tap(middle, 719.0f);
+    CHECK(game.popup() == Popup::kNone);
+    game.match().lookTo(0.0f, 0.25f);
+    player.tap(-444.0f, 742.0f);
+    CHECK(battle.bag().grenades() == 1);
+    player.wait(3.0f);
+    // A menu in the middle of a throw keeps the grenade.
+    player.frame({{PointerEvent::Type::kDown, 4, at(player.width() - 444.0f, 742.0f)}});
+    player.wait(0.2f);
+    player.picture("20-throwing");
+    game.backPressed();
+    player.wait(0.2f);
+    CHECK(game.popup() == Popup::kPause);
+    player.frame({{PointerEvent::Type::kUp, 4, {}}});
+    game.backPressed();
+    player.wait(0.5f);
+    CHECK(battle.bag().grenades() == 1);
+    // Hurt, heal.
+    battle.bag().hurt(100.0f);
+    player.tap(122.0f, 458.0f);
+    CHECK(battle.bag().healing());
+    player.wait(3.2f);
+    CHECK_NEAR(battle.bag().health(), 175.0f);
+
     // The big map, and pause with the way back to the lobby.
     player.tap(188.0f, 138.0f);
     CHECK(game.popup() == Popup::kMap);
-    player.picture("16-map");
+    player.picture("21-map");
     player.tap(middle, 450.0f);
     CHECK(game.popup() == Popup::kNone);
     game.paused();
@@ -347,7 +445,7 @@ int main(int argc, char** argv) {
     const Vec3 still = hero.position();
     player.wait(0.3f);
     CHECK_NEAR(hero.position().z, still.z);
-    player.picture("17-pause");
+    player.picture("22-pause");
     player.tap(middle, 480.0f);
     CHECK(game.popup() == Popup::kSettings);
     game.backPressed();
@@ -361,7 +459,25 @@ int main(int argc, char** argv) {
     CHECK(newContext());
     CHECK(game.createGpu());
     player.wait(0.2f);
-    player.picture("18-match-restored");
+    player.picture("23-match-restored");
+    game.backPressed();
+    player.wait(0.1f);
+    CHECK(game.popup() == Popup::kNone);
+
+    // Without health the match is over. TRY AGAIN starts a new one.
+    battle.bag().hurt(500.0f);
+    player.wait(2.4f);
+    CHECK(game.popup() == Popup::kOut);
+    player.picture("24-eliminated");
+    player.tap(middle + 168.0f, 634.0f);
+    CHECK(game.popup() == Popup::kNone);
+    for (float t = 0.0f; t < 10.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    CHECK(game.screen() == Screen::kMatch);
+    CHECK(!game.match().eliminated() && battle.bag().health() == Inventory::kFullHealth);
+    game.backPressed();
+    player.wait(0.1f);
     player.tap(middle, 598.0f);
     CHECK(game.screen() == Screen::kLobby);
     CHECK(game.popup() == Popup::kNone);

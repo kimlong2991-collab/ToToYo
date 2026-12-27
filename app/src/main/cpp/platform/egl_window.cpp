@@ -2,6 +2,8 @@
 
 #include <EGL/eglext.h>
 #include <GLES3/gl3.h>
+#include <android/native_window.h>
+#include <dlfcn.h>
 
 #include "core/log.h"
 
@@ -108,6 +110,17 @@ bool EglWindow::swap() {
     LOG_ERROR("eglSwapBuffers failed: 0x%x", error);
     contextLost_ = error == EGL_CONTEXT_LOST;
     return false;
+}
+
+void EglWindow::setFrameRate(ANativeWindow* window, int framesPerSecond) const {
+    // Exists since Android 11, so it is looked up instead of linked.
+    using SetFrameRate = int32_t (*)(ANativeWindow*, float, int8_t);
+    static const auto set = reinterpret_cast<SetFrameRate>(
+        dlsym(dlopen("libandroid.so", RTLD_NOW), "ANativeWindow_setFrameRate"));
+    if (set != nullptr && window != nullptr) {
+        constexpr int8_t kDefaultCompatibility = 0;
+        set(window, static_cast<float>(framesPerSecond), kDefaultCompatibility);
+    }
 }
 
 void EglWindow::size(int* width, int* height) const {

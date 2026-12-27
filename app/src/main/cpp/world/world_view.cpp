@@ -8,33 +8,7 @@
 namespace totoyo {
 namespace {
 
-constexpr float kNear = 115.0f;     // full models up to here
-constexpr float kInkedNear = 42.0f; // outlines up to here
 constexpr int kMapPixels = 512;
-
-void groundTriangle(MeshBuilder& b, const WorldMap& world, Vec3 p0, Vec3 p1, Vec3 p2) {
-    const Vec3 middle = (p0 + p1 + p2) * (1.0f / 3.0f);
-    b.paint(world.groundColor(middle.x, middle.z));
-    b.quad(p0, p1, p2, p2);
-}
-
-// A tuft of flat blades, cheap enough for thousands.
-void grassTuft(MeshBuilder& b, const Decoration& d) {
-    b.place(Mat4::translation(d.place) * Mat4::rotationY(d.turn));
-    constexpr int kBlades = 5;
-    for (int i = 0; i < kBlades; ++i) {
-        const float a = static_cast<float>(i) * 6.2831853f / kBlades;
-        const Vec3 out{std::cos(a), 0.0f, std::sin(a)};
-        const Vec3 side{-out.z * d.size * 0.13f, 0.0f, out.x * d.size * 0.13f};
-        const Vec3 root = out * (d.size * 0.12f);
-        const float tall = d.size * (0.65f + 0.45f * props::chance(d.seed * 7 + i));
-        const Vec3 tip = out * (d.size * 0.42f) + Vec3{0.0f, tall, 0.0f};
-        b.paint(mix(rgb(0x55AE42), rgb(0xA2E468), props::chance(d.seed * 3 + i)), 0.6f);
-        b.quad(root - side, root + side, tip, tip);
-        b.quad(root + side, root - side, tip, tip);
-    }
-    b.place(Mat4::identity());
-}
 
 }  // namespace
 
@@ -65,36 +39,44 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     if (!underWater) {
         for (const int step : {1, 4}) {
             MeshBuilder b;
-            for (int r = 0; r < kCellsPerPiece; r += step) {
-                for (int c = 0; c < kCellsPerPiece; c += step) {
-                    const Vec3 nw = corner(c, r);
-                    const Vec3 ne = corner(c + step, r);
-                    const Vec3 sw = corner(c, r + step);
-                    const Vec3 se = corner(c + step, r + step);
-                    if (std::max({nw.y, ne.y, sw.y, se.y}) < -0.4f) {
+            b.material(Material::kGround);
+            // Near ground has corners every 2 meters, so roads and beaches get clean edges.
+            const int parts = step == 1 ? kCellsPerPiece * 2 : kCellsPerPiece / step;
+            const float size = kPieceSize / static_cast<float>(parts);
+            const auto point = [&](int c, int r) {
+                const float x = x0 + static_cast<float>(c) * size;
+                const float z = z0 + static_cast<float>(r) * size;
+                return MeshBuilder::Corner{{x, world.groundAt(x, z), z}, world.smoothNormalAt(x, z),
+                                           world.groundColor(x, z)};
+            };
+            for (int r = 0; r < parts; ++r) {
+                for (int c = 0; c < parts; ++c) {
+                    const auto nw = point(c, r);
+                    const auto ne = point(c + 1, r);
+                    const auto sw = point(c, r + 1);
+                    const auto se = point(c + 1, r + 1);
+                    if (std::max({nw.position.y, ne.position.y, sw.position.y, se.position.y}) < -1.2f) {
                         continue;
                     }
-                    groundTriangle(b, world, nw, se, ne);
-                    groundTriangle(b, world, nw, sw, se);
+                    b.corners(nw, se, ne);
+                    b.corners(nw, sw, se);
                 }
             }
             // Short curtains around the edge hide gaps next to pieces with other detail.
             const float drop = step == 1 ? 1.5f : 5.0f;
             for (int i = 0; i < kCellsPerPiece; i += step) {
                 const auto curtain = [&](Vec3 a, Vec3 c) {
-                    b.paint(world.groundColor((a.x + c.x) * 0.5f, (a.z + c.z) * 0.5f));
                     const Vec3 down{0.0f, -drop, 0.0f};
-                    b.quad(a, a + down, c + down, c);
+                    // Lit like the ground above, so it cannot be told apart.
+                    const Vec3 normal = world.smoothNormalAt((a.x + c.x) * 0.5f, (a.z + c.z) * 0.5f);
+                    const Color color = world.groundColor((a.x + c.x) * 0.5f, (a.z + c.z) * 0.5f);
+                    b.corners({a, normal, color}, {a + down, normal, color}, {c + down, normal, color});
+                    b.corners({a, normal, color}, {c + down, normal, color}, {c, normal, color});
                 };
                 curtain(corner(i + step, 0), corner(i, 0));
                 curtain(corner(i, kCellsPerPiece), corner(i + step, kCellsPerPiece));
                 curtain(corner(0, i), corner(0, i + step));
                 curtain(corner(kCellsPerPiece, i + step), corner(kCellsPerPiece, i));
-            }
-            for (const Decoration& d : world.decorations()) {
-                if (step == 1 && d.kind == Decoration::Kind::kGrass && inside(d.place.x, d.place.z)) {
-                    grassTuft(b, d);
-                }
             }
             (step == 1 ? piece.ground : piece.groundFar).upload(b);
         }
@@ -108,16 +90,27 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
             continue;
         }
         const Vec3 size = block.high - block.low;
+        things.material(block.material);
         things.paint(block.color);
         things.box(middle, size);
         // Big single blocks such as containers stay visible from far away.
         if (size.x * size.y * size.z > 22.0f && size.y > 1.0f) {
+            simple.material(block.material);
             simple.paint(block.color);
             simple.box(middle, size);
         }
         highest = std::max(highest, block.high.y);
         lowest = std::min(lowest, block.low.y);
     }
+    for (const Block& trim : world.trims()) {
+        const Vec3 middle = (trim.low + trim.high) * 0.5f;
+        if (inside(middle.x, middle.z)) {
+            things.material(trim.material);
+            things.paint(trim.color);
+            things.box(middle, trim.high - trim.low);
+        }
+    }
+    simple.material(Material::kPlaster);
     for (const Building& building : world.buildings()) {
         const Vec3 middle = (building.low + building.high) * 0.5f;
         if (!inside(middle.x, middle.z)) {
@@ -128,68 +121,74 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         simple.box(middle, size);
         simple.paint(building.roof);
         simple.box({middle.x, building.high.y + 0.15f, middle.z}, {size.x + 0.7f, 0.5f, size.z + 0.7f});
+        // Dark windows, so houses still look like houses from far away.
+        simple.paint(rgb(0x3A4660));
+        for (float y = building.low.y + 2.65f; y < building.high.y - 0.8f; y += 3.0f) {
+            for (const float side : {-0.27f, 0.27f}) {
+                simple.box({middle.x + side * size.x, y, middle.z}, {size.x * 0.13f, 1.15f, size.z + 0.06f});
+                simple.box({middle.x, y, middle.z + side * size.z}, {size.x + 0.06f, 1.15f, size.z * 0.13f});
+            }
+        }
     }
     for (const Decoration& d : world.decorations()) {
         if (!inside(d.place.x, d.place.z)) {
             continue;
         }
         const Mat4 at = Mat4::translation(d.place) * Mat4::rotationY(d.turn);
-        const auto crown = [&](Color color, float height, float radius) {
-            simple.place(Mat4::translation(d.place));
-            simple.paint(color);
-            simple.ball({0.0f, height, 0.0f}, {radius, radius * 0.8f, radius}, 5, 3, false);
-            simple.place(Mat4::identity());
-        };
         highest = std::max(highest, d.place.y + d.size * 1.1f);
+        const auto far = [&](float middle, float radius, Color leaves) {
+            props::farTree(simple, at, d.size, middle, d.size * radius, leaves, d.seed);
+        };
+        // Every tree has its own shade of green.
+        const float tone = props::chance(d.seed * 29);
+        const Color green = mix(rgb(0x4C8A32), rgb(0x8CB43C), tone);
+        const Color pink = mix(rgb(0xF58CB8), rgb(0xFFC2DC), tone);
         switch (d.kind) {
             case Decoration::Kind::kPine:
                 props::pine(things, at, d.size);
                 simple.place(at);
-                simple.paint(rgb(0x3B9A66));
-                simple.cylinder({0.0f, d.size * 0.16f, 0.0f}, d.size * 0.86f, d.size * 0.22f, 0.0f, 5,
-                                false);
-                simple.place(Mat4::identity());
+                simple.material(Material::kPlain);
+                simple.paint(mix(rgb(0x1F5638), rgb(0x3F7F48), tone));
+                simple.cylinder({0.0f, d.size * 0.14f, 0.0f}, d.size * 0.50f, d.size * 0.215f, d.size * 0.07f, 6);
+                simple.cylinder({0.0f, d.size * 0.48f, 0.0f}, d.size * 0.52f, d.size * 0.140f, 0.0f, 6);
                 break;
             case Decoration::Kind::kPalm:
                 props::palm(things, at, d.size, d.size * 0.12f);
-                crown(rgb(0x3FAE55), d.size * 0.98f, d.size * 0.30f);
+                far(0.98f, 0.30f, rgb(0x4F9A40));
                 break;
             case Decoration::Kind::kRoundTree:
-                props::roundTree(things, at, d.size, rgb(0x57B34A), d.seed);
-                crown(rgb(0x5DB850), d.size * 0.68f, d.size * 0.34f);
+                props::roundTree(things, at, d.size, green, d.seed);
+                far(0.68f, 0.38f, green);
                 break;
             case Decoration::Kind::kBlossom:
-                props::roundTree(things, at, d.size, rgb(0xFF9FC8), d.seed);
-                crown(rgb(0xFFA9CF), d.size * 0.68f, d.size * 0.34f);
+                props::roundTree(things, at, d.size, pink, d.seed);
+                far(0.68f, 0.38f, pink);
                 break;
             case Decoration::Kind::kRock:
-                props::rock(things, at, {d.size, d.size, d.size}, rgb(0x9C98B4), d.seed);
+                props::rock(things, at, {d.size, d.size, d.size}, rgb(0x8E8C96), d.seed);
                 if (d.size > 1.3f) {
-                    crown(rgb(0x9C98B4), 0.0f, d.size);
+                    simple.place(at);
+                    simple.material(Material::kStone);
+                    simple.paint(rgb(0x8E8C96));
+                    simple.ball({}, {d.size, d.size * 0.62f, d.size}, 6, 4);
                 }
                 break;
             case Decoration::Kind::kBush:
-                things.place(at);
-                things.paint(rgb(0x4FA548), 0.1f);
-                things.ball({0.0f, d.size * 0.35f, 0.0f}, {d.size, d.size * 0.75f, d.size * 0.9f}, 7,
-                            4, false);
+                props::bush(things, at, d.size, d.seed);
                 break;
-            case Decoration::Kind::kGrass:
-                break;  // part of the ground, because it has no outline
             case Decoration::Kind::kLighthouse:
                 props::lighthouse(things, at, 1.0f);
                 props::lighthouse(simple, at, 1.0f);
                 highest = std::max(highest, d.place.y + 30.0f);
-                simple.place(Mat4::identity());
                 break;
             case Decoration::Kind::kMast:
                 props::mast(things, at);
                 props::mast(simple, at);
                 highest = std::max(highest, d.place.y + 32.0f);
-                simple.place(Mat4::identity());
                 break;
         }
         things.place(Mat4::identity());
+        simple.place(Mat4::identity());
     }
     piece.things.upload(things);
     piece.thingsFar.upload(simple);
@@ -253,10 +252,96 @@ void WorldView::buildMapPicture(const WorldMap& world) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
+void WorldView::buildGroundPictures(const WorldMap& world) {
+    constexpr int kCorners = WorldMap::kCells + 1;
+    std::vector<float> heights;
+    heights.reserve(static_cast<std::size_t>(kCorners * kCorners));
+    for (int row = 0; row < kCorners; ++row) {
+        for (int column = 0; column < kCorners; ++column) {
+            heights.push_back(world.cornerHeight(column, row));
+        }
+    }
+    const auto finish = [] {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    };
+    glActiveTexture(GL_TEXTURE0);
+    glGenTextures(1, &ground_.height);
+    glBindTexture(GL_TEXTURE_2D, ground_.height);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, kCorners, kCorners, 0, GL_RED, GL_FLOAT, heights.data());
+    finish();
+
+    // Color of the ground and, in alpha, where grass grows.
+    constexpr int kSize = WorldMap::kCells * 4;  // one meter per pixel
+    std::vector<uint8_t> cover(static_cast<std::size_t>(kSize * kSize * 4));
+    for (int row = 0; row < kSize; ++row) {
+        for (int column = 0; column < kSize; ++column) {
+            const float x = static_cast<float>(column) + 0.5f - WorldMap::kHalfSize;
+            const float z = static_cast<float>(row) + 0.5f - WorldMap::kHalfSize;
+            const Color color = world.groundColor(x, z);
+            uint8_t* p = &cover[static_cast<std::size_t>((row * kSize + column) * 4)];
+            p[0] = color.r;
+            p[1] = color.g;
+            p[2] = color.b;
+            p[3] = world.grassGrowsAt(x, z) ? 255 : 0;
+        }
+    }
+    const auto clear = [&](Vec3 low, Vec3 high) {
+        const auto pixel = [](float at) {
+            return std::clamp(static_cast<int>(at + WorldMap::kHalfSize), 0, kSize - 1);
+        };
+        for (int row = pixel(low.z - 0.4f); row <= pixel(high.z + 0.4f); ++row) {
+            for (int column = pixel(low.x - 0.4f); column <= pixel(high.x + 0.4f); ++column) {
+                cover[static_cast<std::size_t>((row * kSize + column) * 4 + 3)] = 0;
+            }
+        }
+    };
+    for (const Block& block : world.blocks()) {
+        const Vec3 middle = (block.low + block.high) * 0.5f;
+        if (block.low.y < world.groundAt(middle.x, middle.z) + 0.5f) {
+            clear(block.low, block.high);
+        }
+    }
+    glGenTextures(1, &ground_.cover);
+    glBindTexture(GL_TEXTURE_2D, ground_.cover);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, cover.data());
+    finish();
+    ground_.halfSize = WorldMap::kHalfSize;
+    ground_.heightCells = static_cast<float>(WorldMap::kCells);
+}
+
+void WorldView::buildMountains() {
+    // Other islands and ridges on the horizon. Fog turns them blue.
+    MeshBuilder b;
+    b.material(Material::kStone);
+    for (int i = 0; i < 26; ++i) {
+        const float angle = (static_cast<float>(i) + 0.7f * props::chance(i * 3)) / 26.0f * 6.2831853f;
+        const float far = 980.0f + 420.0f * props::chance(i * 5 + 1);
+        const float height = 50.0f + 130.0f * props::chance(i * 7 + 2) * props::chance(i * 11);
+        const float wide = 130.0f + 120.0f * props::chance(i * 13);
+        b.place(Mat4::translation({std::cos(angle) * far, -8.0f, std::sin(angle) * far}) *
+                Mat4::rotationY(-angle + 1.5707963f));
+        b.paint(mix(rgb(0x4E7048), rgb(0x6F7A86), props::chance(i * 17)));
+        const float s = static_cast<float>(i);
+        b.ball({}, {wide, height, wide * 0.5f}, 26, 12, true, [s](Vec3 p) {
+            const float ridge = 0.72f + 0.28f * std::sin(p.x * 7.0f + s) * std::sin(p.x * 13.0f - s * 2.0f) +
+                                0.10f * std::sin(p.x * 31.0f + p.z * 9.0f);
+            p.y = std::fmax(p.y, -0.05f) * ridge;
+            return p;
+        });
+    }
+    mountains_.upload(b);
+}
+
 bool WorldView::buildSome(const WorldMap& world, int pieces) {
     if (next_ == 0) {
         pieces_ = std::vector<Piece>(static_cast<std::size_t>(kPieces * kPieces));
         buildMapPicture(world);
+        buildGroundPictures(world);
+        buildMountains();
     }
     for (int i = 0; i < pieces && next_ < kPieces * kPieces; ++i, ++next_) {
         buildPiece(world, next_ % kPieces, next_ / kPieces);
@@ -266,12 +351,19 @@ bool WorldView::buildSome(const WorldMap& world, int pieces) {
 
 void WorldView::destroy() {
     pieces_.clear();
+    mountains_.destroy();
     next_ = 0;
     glDeleteTextures(1, &mapPicture_);
+    glDeleteTextures(1, &ground_.height);
+    glDeleteTextures(1, &ground_.cover);
     mapPicture_ = 0;
+    ground_ = {};
 }
 
 void WorldView::draw(SceneRenderer& renderer, Vec3 eye) const {
+    // Low quality changes to simple models earlier.
+    constexpr float kNear[] = {70.0f, 100.0f, 150.0f};
+    const float limit = kNear[renderer.quality()];
     for (const Piece& piece : pieces_) {
         if (piece.radius <= 0.0f || !renderer.sees(piece.center, piece.radius)) {
             continue;
@@ -279,10 +371,14 @@ void WorldView::draw(SceneRenderer& renderer, Vec3 eye) const {
         const float dx = std::max(0.0f, std::fabs(eye.x - piece.center.x) - kPieceSize * 0.5f);
         const float dz = std::max(0.0f, std::fabs(eye.z - piece.center.z) - kPieceSize * 0.5f);
         const float distance = std::hypot(dx, dz, std::max(0.0f, eye.y - piece.center.y - 20.0f));
-        const bool near = distance < kNear;
-        renderer.mesh(near ? piece.ground : piece.groundFar, Mat4::identity());
-        renderer.mesh(near ? piece.things : piece.thingsFar, Mat4::identity(),
-                      distance < kInkedNear ? 0.006f : 0.0f);
+        const bool near = distance < limit;
+        if (!renderer.drawingShadows()) {
+            renderer.mesh(near ? piece.ground : piece.groundFar, Mat4::identity());
+        }
+        renderer.mesh(near ? piece.things : piece.thingsFar, Mat4::identity());
+    }
+    if (!renderer.drawingShadows()) {
+        renderer.mesh(mountains_, Mat4::identity());
     }
 }
 

@@ -41,10 +41,15 @@ HeroPose standing(float seconds) {
     return p;
 }
 
+// Meters for one step of each leg.
+float strideOf(float speed) {
+    return 1.7f + 1.9f * std::clamp((speed - 1.5f) / 5.5f, 0.0f, 1.0f);
+}
+
 // Walking and running. walked is the way in meters, so the feet do not slide.
 HeroPose running(float walked, float speed) {
     const float hurry = std::clamp((speed - 1.5f) / 5.5f, 0.0f, 1.0f);
-    const float stride = 1.7f + 1.9f * hurry;  // meters for one step of each leg
+    const float stride = strideOf(speed);
     const float phase = walked / stride * 2.0f * kPi;
     HeroPose p;
     p.hips.y = 0.905f - 0.035f * hurry + std::fabs(std::sin(phase)) * 0.045f * hurry;
@@ -178,10 +183,21 @@ HeroPose swimming(float seconds, float speed) {
 
 }  // namespace
 
-const HeroPose& HeroMotion::update(const Player& player, float stepSeconds) {
+const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, float stepSeconds) {
     seconds_ += stepSeconds;
     sinceChange_ += stepSeconds;
     const float speed = player.speed();
+    // Sideways steps turn the hips. Backwards steps run the legs in reverse.
+    const float direction = player.stepDirection();
+    const bool backwards = std::fabs(direction) > 1.75f;
+    const float walked = backwards ? -player.walked() : player.walked();
+    const float turn = backwards ? std::remainder(direction - kPi, 2.0f * kPi) : direction;
+    hipTurn_ += (-turn - hipTurn_) * std::min(1.0f, stepSeconds * 12.0f);
+    if (player.travel() == Travel::kGround && speed > 0.4f) {
+        const float half = player.stance() == Stance::kStand ? strideOf(speed) * 0.5f : 0.65f;
+        steps_ = static_cast<int>(player.walked() / half);
+    }
+
     int state = 0;
     HeroPose target;
     switch (player.travel()) {
@@ -205,14 +221,14 @@ const HeroPose& HeroMotion::update(const Player& player, float stepSeconds) {
         case Travel::kGround:
             if (player.stance() == Stance::kCrouch) {
                 state = 5;
-                target = crouching(player.walked(), speed);
+                target = crouching(walked, speed);
             } else if (player.stance() == Stance::kProne) {
                 state = 6;
-                target = lying(player.walked());
+                target = lying(walked);
             } else {
                 // Standing melts into walking, so there is no jump between them.
                 state = 7;
-                target = mixPoses(standing(seconds_), running(player.walked(), speed),
+                target = mixPoses(standing(seconds_), running(walked, speed),
                                   std::clamp(speed / 1.4f, 0.0f, 1.0f));
                 // Knees give way for a moment after a landing.
                 const float dip = std::max(0.0f, 1.0f - player.sinceLanding() / 0.28f);
@@ -234,6 +250,50 @@ const HeroPose& HeroMotion::update(const Player& player, float stepSeconds) {
     pose_ = mixPoses(from_, target, t * t * (3.0f - 2.0f * t));
     pose_.breath = std::sin(seconds_ * (1.7f + std::min(speed, 7.0f) * 0.7f));
     pose_.bladeInHand = false;
+
+    // Hands and weapon on top of what the legs do.
+    const bool free = player.travel() == Travel::kGround || player.travel() == Travel::kAir;
+    pose_.hipTurn = free ? hipTurn_ : 0.0f;
+    pose_.held = free ? hands.held : HeroPose::Held::kNothing;
+    pose_.rifleOnBack = hands.rifleOnBack || (!free && hands.held == HeroPose::Held::kRifle);
+    pose_.pack = hands.pack && player.travel() != Travel::kPlane;
+    ready_ += ((hands.aiming ? 1.0f : 0.0f) - ready_) * std::min(1.0f, stepSeconds * 14.0f);
+    kick_ = hands.shot ? 1.0f : kick_ * std::exp(-stepSeconds * 16.0f);
+    pose_.ready = ready_;
+    pose_.kick = kick_;
+    pose_.reload = hands.reload;
+    pose_.aimPitch = hands.pitch;
+    if (hands.punch) {
+        punch_ = 1.0f;
+        leftPunch_ = !leftPunch_;
+    }
+    punch_ = std::max(0.0f, punch_ - stepSeconds * 3.2f);
+    throw_ = hands.thrown ? 1.0f : std::max(0.0f, throw_ - stepSeconds * 2.4f);
+    if (pose_.held != HeroPose::Held::kNothing) {
+        // The upper body follows the aim and stays calm while the legs run.
+        pose_.spineTurn *= 1.0f - 0.7f * ready_;
+        const float lean = player.stance() == Stance::kProne ? 0.0f : ready_;
+        pose_.spineLean += lean * (0.08f - hands.pitch * 0.45f - pose_.spineLean * 0.45f);
+        pose_.headNod += ready_ * (-hands.pitch * 0.45f);
+        pose_.headTurn *= 1.0f - ready_;
+    }
+    if (punch_ > 0.0f && free) {
+        const float t = std::sin(punch_ * kPi);
+        const int side = leftPunch_ ? 0 : 1;
+        pose_.armSwing[side] += (1.50f - pose_.armSwing[side]) * t;
+        pose_.elbow[side] += (0.10f - pose_.elbow[side]) * t;
+        pose_.armSwing[1 - side] += (0.75f - pose_.armSwing[1 - side]) * t;
+        pose_.elbow[1 - side] += (2.0f - pose_.elbow[1 - side]) * t;
+        pose_.spineTurn += (leftPunch_ ? -0.45f : 0.45f) * t;
+    }
+    if (throw_ > 0.0f && free) {
+        // Over the shoulder and forward.
+        pose_.armSwing[1] = 0.6f + 2.4f * throw_;
+        pose_.elbow[1] = 0.25f + 1.2f * throw_;
+        pose_.spineTurn += 0.35f * std::sin(throw_ * kPi);
+        pose_.held = HeroPose::Held::kNothing;
+        pose_.rifleOnBack = pose_.rifleOnBack || hands.held == HeroPose::Held::kRifle;
+    }
     return pose_;
 }
 

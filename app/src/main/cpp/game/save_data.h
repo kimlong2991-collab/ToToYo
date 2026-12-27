@@ -18,7 +18,8 @@ struct SaveData {
     std::set<std::string> bought;                 // like "outfit/azure"
     int teamSize = 1;                             // 1, 2 or 4
     int quality = 1;                              // 0 low, 1 medium, 2 high
-    int fps = 60;                                 // 30 or 60
+    int fps = 0;                                  // 30, 60, 90, 120 or 0: as fast as the screen
+    int sound = 2;                                // 0 off, 1 quiet, 2 normal
     int lookSpeed = 1;                            // 0 slow, 1 normal, 2 fast
     bool effects = true;
     bool showFps = false;

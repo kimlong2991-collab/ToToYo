@@ -16,6 +16,7 @@ constexpr float kLeastWidth = 1560.0f;
 
 void Ui::begin(const ScreenSize& screen, const std::vector<PointerEvent>& events,
                float stepSeconds) {
+    clicks_ = 0;
     unitsPerPixel_ = std::max(kDesignHeight / static_cast<float>(screen.height),
                               kLeastWidth / static_cast<float>(screen.width));
     width_ = static_cast<float>(screen.width) * unitsPerPixel_;
@@ -81,6 +82,7 @@ Ui::Touch Ui::touch(std::string_view name, Rect rect) {
         } else if (event.type == PointerEvent::Type::kUp && active_ == id) {
             // A finger may slip a little off the button.
             result.clicked = rect.grown(24.0f).contains(event.pixels);
+            clicks_ += result.clicked && rect.w < width_ * 0.4f && rect.h < 300.0f ? 1 : 0;
         }
     }
     result.held = active_ == id;
@@ -240,7 +242,10 @@ int Ui::choices(std::string_view name, const std::vector<std::string_view>& text
             draw_.panel(part.grown(-5.0f),
                         {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 6.0f, 0.0f});
         }
-        label(texts[i], part.centerX(), part.centerY(), rect.h * 0.42f,
+        // Long texts get smaller instead of leaving their place.
+        const float size = rect.h * 0.42f;
+        const float width = font_.measure(Face::kBody, size, texts[i]);
+        label(texts[i], part.centerX(), part.centerY(), size * std::min(1.0f, (each - 22.0f) / width),
               on ? colors::kInk : colors::kWhite, Align::kCenter);
         if (touch(std::string(name) + "/" + std::string(texts[i]), part).clicked) {
             result = static_cast<int>(i);

@@ -9,13 +9,14 @@
 
 #include "core/color.h"
 #include "core/mat4.h"
+#include "core/material.h"
 
 namespace totoyo {
 
 struct MeshVertex {
     Vec3 position;
-    int8_t normal[4];
-    int8_t outline[4];  // direction that the ink outline grows in
+    int8_t normal[4];   // the fourth value is the Material
+    int8_t outline[4];  // direction that the ink outline grows in, or a place in the leaf picture
     Color color;
 };
 
@@ -30,6 +31,8 @@ class MeshBuilder {
 public:
     // glow 0 takes all light from the sun, 1 ignores it. In between softens the shading.
     void paint(Color color, float glow = 0.0f) { color_ = color.withAlpha(glow); }
+    // Stays in use until it is changed.
+    void material(Material material) { material_ = material; }
     void paintGlowing(Color color) { paint(color, 1.0f); }
     void place(const Mat4& transform) { transform_ = transform; }
 
@@ -48,6 +51,15 @@ public:
     void plate(const std::vector<Point2>& outline, float thickness);
     // One-sided quad, corners in counter-clockwise order.
     void quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d);
+    // Smooth ground: a triangle whose corners have their own light and color.
+    struct Corner {
+        Vec3 position;
+        Vec3 normal;
+        Color color;
+    };
+    void corners(const Corner& a, const Corner& b, const Corner& c);
+    // Two-sided picture of a leafy twig. Light treats it as part of a round crown around middle.
+    void leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle);
 
     const std::vector<MeshVertex>& vertices() const { return vertices_; }
     const std::vector<uint32_t>& indices() const { return indices_; }
@@ -65,6 +77,7 @@ private:
     std::vector<uint32_t> indices_;
     Mat4 transform_ = Mat4::identity();
     Color color_{255, 255, 255, 0};
+    Material material_ = Material::kPlain;
 };
 
 // A model stored on the GPU. All calls need a current OpenGL context.
@@ -79,12 +92,15 @@ public:
     void destroy();
     void draw() const;
     int triangleCount() const { return indexCount_ / 3; }
+    // Leaves have holes. Everything else is drawn with faster shaders.
+    bool hasLeaves() const { return hasLeaves_; }
 
 private:
     GLuint vertexArray_ = 0;
     GLuint vertexBuffer_ = 0;
     GLuint indexBuffer_ = 0;
     GLsizei indexCount_ = 0;
+    bool hasLeaves_ = false;
 };
 
 }  // namespace totoyo

@@ -26,6 +26,9 @@ public:
     void startDownload() override;
     void pauseDownload() override;
     bool connectionCostsMoney() const override;
+    int fastestScreen() const override;
+    // Asks for a screen mode that fits this many pictures per second.
+    void useFrameRate(int framesPerSecond) const;
     int64_t today() const override;
     uint32_t randomSeed() const override;
     void quit() override;
