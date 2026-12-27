@@ -11,6 +11,7 @@
 
 #include "audio/mixer.h"
 #include "game/battle.h"
+#include "scenes/hero_motion.h"
 #include "tests/check.h"
 #include "world/player.h"
 
@@ -73,34 +74,60 @@ void bagHasLimits() {
     Inventory bag;
     CHECK(bag.current() == Weapon::kFists);
     CHECK(!bag.select(Weapon::kRifle));
-    CHECK(bag.take(Loot::kRifle, 1) == 1);
+    CHECK(bag.space() == Inventory::kSpace[0] && bag.used() == 0);
+    CHECK(bag.take(Loot::kRifle, 30) == 1);
     CHECK(bag.current() == Weapon::kRifle && bag.loaded(Weapon::kRifle) == 30);
-    CHECK(bag.take(Loot::kRifle, 1) == 0);
-    CHECK(bag.take(Loot::kPistol, 1) == 1);
+    CHECK(bag.take(Loot::kRifle, 30) == 0);
+    CHECK(bag.take(Loot::kPistol, 5) == 1 && bag.loaded(Weapon::kPistol) == 5);
     CHECK(bag.current() == Weapon::kRifle);  // the better one stays in the hands
-    CHECK(bag.take(Loot::kRifleAmmo, 100) == 100);
-    CHECK(bag.take(Loot::kRifleAmmo, 100) == 20);
-    CHECK(!bag.wants(Loot::kRifleAmmo, 30));
-    CHECK(bag.take(Loot::kBackpack, 1) == 1);
-    CHECK(bag.wants(Loot::kRifleAmmo, 30));
-    CHECK(bag.take(Loot::kGrenade, 9) == 5);
-    // Medkit: only when hurt, takes time, damage interrupts nothing by itself.
-    CHECK(bag.take(Loot::kMedkit, 1) == 1);
-    CHECK(!bag.startHealing());
-    bag.hurt(150.0f);
-    CHECK(bag.startHealing());
-    CHECK(!bag.fire());
-    for (float t = 0.0f; t < Inventory::kMedkitSeconds + 0.1f; t += 0.05f) {
-        bag.update(0.05f);
+    // Only as much as the space allows, and better backpacks hold more.
+    CHECK(bag.take(Loot::kRifleAmmo, 100) == 80);
+    CHECK(bag.room(Loot::kRifleAmmo, 30) == 0 && bag.room(Loot::kDrink, 1) == 0);
+    int before = bag.space();
+    for (int level = 1; level <= 3; ++level) {
+        CHECK(bag.take(Loot::kBackpack, level) == 1);
+        CHECK(bag.packLevel() == level && bag.space() > before);
+        before = bag.space();
+        CHECK(bag.room(Loot::kBackpack, level) == 0);
     }
-    CHECK_NEAR(bag.health(), 125.0f);
-    CHECK(bag.medkits() == 0);
+    CHECK(bag.take(Loot::kBackpack, 1) == 0);
+    CHECK(bag.take(Loot::kRifleAmmo, 1000) == 170 && bag.used() == bag.space());
+    CHECK(bag.drop(Loot::kRifleAmmo, 100) == 100 && bag.spare(Weapon::kRifle) == 150);
+    CHECK(bag.take(Loot::kGrenade, 9) == 9);
+    // Dropping a weapon keeps its rounds in it, so there is no free ammo.
+    bag.update(1.0f);
+    CHECK(bag.fire());
+    CHECK(bag.drop(Loot::kRifle, 1) == 29);
+    CHECK(!bag.owns(Weapon::kRifle) && bag.current() == Weapon::kPistol);
+    CHECK(bag.drop(Loot::kRifle, 1) == -1);
+    CHECK(bag.take(Loot::kRifle, 29) == 1 && bag.loaded(Weapon::kRifle) == 29);
+
+    Inventory hurt;
+    CHECK(hurt.take(Loot::kMedkit, 1) == 1 && hurt.take(Loot::kDrink, 2) == 2);
+    CHECK(!hurt.startHealing());
+    hurt.hurt(150.0f);
+    CHECK(hurt.startHealing() && hurt.healingWith() == Loot::kMedkit);
+    CHECK(!hurt.fire());
+    const auto wait = [&hurt](float seconds) {
+        for (float t = 0.0f; t < seconds; t += 0.05f) {
+            hurt.update(0.05f);
+        }
+    };
+    wait(Inventory::kMedkitSeconds + 0.1f);
+    CHECK_NEAR(hurt.health(), 125.0f);
+    CHECK(hurt.medkits() == 0);
+    hurt.spendEnergy(60.0f);
+    CHECK(hurt.startHealing() && hurt.healingWith() == Loot::kDrink);
+    wait(Inventory::kDrinkSeconds + 0.1f);
+    CHECK_NEAR(hurt.health(), 150.0f);
+    CHECK_NEAR(hurt.energy(), Inventory::kFullEnergy);
+    CHECK(hurt.drinks() == 1);
 }
 
 void weaponsFireEquallyFast() {
     for (const int fps : {30, 60, 90, 120, 144}) {
         Inventory bag;
-        bag.take(Loot::kRifle, 1);
+        bag.take(Loot::kRifle, 30);
         const float step = 1.0f / static_cast<float>(fps);
         for (int i = 0; i < fps; ++i) {
             bag.update(step);
@@ -114,7 +141,7 @@ void weaponsFireEquallyFast() {
     }
     // Empty, then reload.
     Inventory bag;
-    bag.take(Loot::kPistol, 1);
+    bag.take(Loot::kPistol, 12);
     bag.take(Loot::kPistolAmmo, 5);
     int shots = 0;
     for (int i = 0; i < 60 * 8; ++i) {
@@ -141,7 +168,7 @@ BattleInput standAt(const WorldMap& world, const Target& target, float distance,
 void shotsHitTargets(const WorldMap& world) {
     Battle battle;
     battle.start(world, 3);
-    battle.bag().take(Loot::kRifle, 1);
+    battle.bag().take(Loot::kRifle, 30);
     std::vector<SoundCue> cues;
     int tried = 0;
     for (std::size_t i = 0; i < battle.targets().size() && tried < 6; ++i) {
@@ -187,7 +214,7 @@ void wallsStopBullets(const WorldMap& world) {
     // A shot straight into the ground hits no target.
     Battle battle;
     battle.start(world, 3);
-    battle.bag().take(Loot::kRifle, 1);
+    battle.bag().take(Loot::kRifle, 30);
     std::vector<SoundCue> cues;
     BattleInput input = standAt(world, battle.targets()[0], 4.0f, 1.0f);
     input.look = {0.0f, -1.0f, 0.0f};
@@ -225,7 +252,7 @@ void grenadesExplodeOnce(const WorldMap& world) {
     }
 }
 
-void walkingOverLootTakesIt(const WorldMap& world) {
+void lootWaitsForAChoice(const WorldMap& world) {
     Battle battle;
     battle.start(world, 8);
     std::vector<SoundCue> cues;
@@ -233,11 +260,81 @@ void walkingOverLootTakesIt(const WorldMap& world) {
     CHECK(battle.loot()[0].loot == Loot::kRifle);
     input.feet = battle.loot()[0].place;
     input.chest = input.feet + Vec3{0.0f, 1.4f, 0.0f};
+    for (int i = 0; i < 60; ++i) {
+        battle.update(world, input, 1.0f / 60.0f, cues);
+    }
+    // Standing on it is not enough.
+    CHECK(!battle.bag().owns(Weapon::kRifle));
+    CHECK(battle.nearby().size() >= 2 && battle.nearby()[0] == 0 && battle.nearby()[1] == 1);
+    input.pick = 1;
     battle.update(world, input, 1.0f / 60.0f, cues);
-    CHECK(battle.bag().owns(Weapon::kRifle));
-    CHECK(battle.bag().spare(Weapon::kRifle) == 30);
-    CHECK(battle.loot()[0].taken);
+    CHECK(battle.bag().spare(Weapon::kRifle) == 30 && battle.loot()[1].taken);
+    CHECK(!battle.bag().owns(Weapon::kRifle));
+    input.pick = 0;
+    battle.update(world, input, 1.0f / 60.0f, cues);
+    CHECK(battle.bag().owns(Weapon::kRifle) && battle.loot()[0].taken);
     CHECK(!battle.notes().empty());
+    input.pick = 5;  // a row that is gone
+    battle.update(world, input, 1.0f / 60.0f, cues);
+
+    // Dropped things lie near the player and can be picked up again.
+    CHECK(battle.drop(world, Loot::kRifleAmmo, 20, input.feet, 0.3f, cues));
+    CHECK(battle.bag().spare(Weapon::kRifle) == 10);
+    input.pick = -1;
+    battle.update(world, input, 1.0f / 60.0f, cues);
+    CHECK(!battle.nearby().empty());
+    const LootItem dropped = battle.loot()[battle.nearby().back()];
+    CHECK(dropped.loot == Loot::kRifleAmmo && dropped.amount == 20);
+    CHECK(length(dropped.place - input.feet) < 1.6f);
+    CHECK(!battle.drop(world, Loot::kMedkit, 1, input.feet, 0.3f, cues));
+    // A full bag takes only a part, the rest stays.
+    battle.bag().take(Loot::kRifleAmmo, 60);
+    input.pick = static_cast<int>(battle.nearby().size()) - 1;
+    battle.update(world, input, 1.0f / 60.0f, cues);
+    CHECK(battle.bag().used() == battle.bag().space());
+    CHECK(battle.loot()[battle.nearby().back()].amount == 10);
+}
+
+void legsStayCalm(const WorldMap& world) {
+    // Long after the start, the stick goes round and round, like in a video from a player.
+    for (const int fps : {60, 120, 144}) {
+        const float step = 1.0f / static_cast<float>(fps);
+        Player player;
+        player.placeOnGround(world, 20.0f, 40.0f);
+        HeroMotion motion;
+        PlayerInput input;
+        const auto run = [&](float seconds, float circles, bool face, float* most) {
+            float before = 0.0f;
+            bool first = true;
+            const int steps = motion.steps();
+            for (float t = 0.0f; t < seconds; t += step) {
+                const float a = t * circles * 6.2831853f;
+                const float push = 0.75f + 0.25f * std::sin(t * 9.0f);
+                input.moveX = std::sin(a) * push;
+                input.moveY = std::cos(a) * push;
+                input.face = face;
+                player.update(world, input, step);
+                HeroMotion::Hands hands;
+                hands.strafe = face;
+                const HeroPose& pose = motion.update(player, hands, step);
+                if (!first) {
+                    *most = std::max(*most, std::fabs(pose.legSwing[0] - before) / step);
+                }
+                before = pose.legSwing[0];
+                first = false;
+            }
+            return motion.steps() - steps;
+        };
+        float most = 0.0f;
+        run(30.0f, 0.10f, false, &most);
+        most = 0.0f;
+        const int steps = run(6.0f, 1.3f, false, &most);
+        CHECK(most < 17.0f);              // radians per second
+        CHECK(steps > 6 && steps < 30);  // at most five steps per second
+        most = 0.0f;
+        run(6.0f, 1.3f, true, &most);
+        CHECK(most < 30.0f);
+    }
 }
 
 void mixerIsCleanAndCalm(const std::string& assets) {
@@ -318,7 +415,8 @@ int main(int argc, char** argv) {
     shotsHitTargets(world);
     wallsStopBullets(world);
     grenadesExplodeOnce(world);
-    walkingOverLootTakesIt(world);
+    lootWaitsForAChoice(world);
+    legsStayCalm(world);
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");
 }

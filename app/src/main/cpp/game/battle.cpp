@@ -8,7 +8,7 @@ namespace totoyo {
 namespace {
 
 constexpr float kPi = 3.14159265f;
-constexpr float kPickupReach = 1.35f;
+constexpr float kPickupReach = 2.0f;
 constexpr float kFuse = 2.6f;
 constexpr float kBlast = 7.5f;
 constexpr float kBlastDamage = 130.0f;
@@ -45,7 +45,7 @@ float segmentGap(Vec3 from, Vec3 direction, Vec3 low, Vec3 high, float* at) {
 
 const char* lootName(Loot loot) {
     constexpr const char* kNames[kLootCount] = {"Dragon AR", "Viper Pistol", "Rifle ammo",
-                                                "Pistol ammo", "Grenade", "Medkit", "Backpack"};
+                                                "Pistol ammo", "Grenade", "Medkit", "Energy drink", "Backpack"};
     return kNames[static_cast<std::size_t>(loot)];
 }
 
@@ -64,13 +64,14 @@ std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
     };
     // The parts add up to 1.
     constexpr std::array<Share, kLootCount> kShares{{
-        {Loot::kRifle, 1, 0.16f},
-        {Loot::kPistol, 1, 0.13f},
-        {Loot::kRifleAmmo, 30, 0.27f},
-        {Loot::kPistolAmmo, 24, 0.13f},
-        {Loot::kGrenade, 1, 0.12f},
-        {Loot::kMedkit, 1, 0.12f},
-        {Loot::kBackpack, 1, 0.07f},
+        {Loot::kRifle, 30, 0.15f},
+        {Loot::kPistol, 12, 0.11f},
+        {Loot::kRifleAmmo, 30, 0.22f},
+        {Loot::kPistolAmmo, 24, 0.12f},
+        {Loot::kGrenade, 1, 0.10f},
+        {Loot::kMedkit, 1, 0.10f},
+        {Loot::kDrink, 2, 0.09f},
+        {Loot::kBackpack, 1, 0.11f},
     }};
     std::vector<LootItem> items;
     std::size_t number = 0;
@@ -88,7 +89,13 @@ std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
         }
         ++number;
         const Vec3 place = spot + Vec3{(random() - 0.5f) * 0.5f, 0.0f, (random() - 0.5f) * 0.5f};
-        items.push_back({kShares[kind].loot, kShares[kind].amount, place, false});
+        int amount = kShares[kind].amount;
+        if (kShares[kind].loot == Loot::kBackpack) {
+            // Better backpacks are rare. One of the best is on every map.
+            const float roll = random();
+            amount = number == kLootCount || roll > 0.85f ? 3 : roll > 0.55f ? 2 : 1;
+        }
+        items.push_back({kShares[kind].loot, amount, place, false});
         // A weapon never lies alone.
         if (kShares[kind].loot == Loot::kRifle || kShares[kind].loot == Loot::kPistol) {
             const bool rifle = kShares[kind].loot == Loot::kRifle;
@@ -234,44 +241,96 @@ void Battle::hurtPlayer(float damage, std::vector<SoundCue>& cues) {
     cues.push_back({Sound::kHurt, 1.0f, false, {}});
 }
 
-void Battle::collect(const WorldMap& world, Vec3 feet, std::vector<SoundCue>& cues) {
-    for (LootItem& item : loot_) {
-        if (item.taken || std::fabs(item.place.y - feet.y) > 1.0f ||
-            std::hypot(item.place.x - feet.x, item.place.z - feet.z) > kPickupReach) {
+void Battle::lookAround(const WorldMap& world, Vec3 feet) {
+    nearby_.clear();
+    const auto distance = [&](std::size_t id) {
+        return std::hypot(loot_[id].place.x - feet.x, loot_[id].place.z - feet.z);
+    };
+    for (std::size_t id = 0; id < loot_.size(); ++id) {
+        const LootItem& item = loot_[id];
+        if (item.taken || std::fabs(item.place.y - feet.y) > 1.0f || distance(id) > kPickupReach) {
             continue;
         }
         // Not through a wall.
         const Vec3 up{0.0f, 0.5f, 0.0f};
-        if (world.clearPath(feet + up, item.place + up, 0.02f) < 1.0f) {
-            continue;
+        if (world.clearPath(feet + up, item.place + up, 0.02f) >= 1.0f) {
+            nearby_.push_back(id);
         }
-        Loot loot = item.loot;
-        int amount = item.amount;
-        // A second weapon of the same kind is taken apart for its ammo.
-        if (loot == Loot::kRifle && bag_.owns(Weapon::kRifle)) {
-            loot = Loot::kRifleAmmo;
-            amount = 30;
-        } else if (loot == Loot::kPistol && bag_.owns(Weapon::kPistol)) {
-            loot = Loot::kPistolAmmo;
-            amount = 12;
-        }
-        const int taken = bag_.take(loot, amount);
-        if (taken == 0) {
-            continue;
-        }
-        if (taken < item.amount && loot == item.loot) {
-            item.amount -= taken;  // the rest stays on the floor
-        } else {
-            item.taken = true;
-        }
-        const bool counted = loot != Loot::kRifle && loot != Loot::kPistol && loot != Loot::kBackpack;
-        notes_.push_back({counted ? "+" + std::to_string(taken) + " " + lootName(loot) : lootName(loot),
-                          loot, 0.0f});
+    }
+    if (nearby_.size() > kMostNearby) {
+        std::sort(nearby_.begin(), nearby_.end(),
+                  [&](std::size_t a, std::size_t b) { return distance(a) < distance(b); });
+        nearby_.resize(kMostNearby);
+        // Always the same order, so rows do not change places under the finger.
+        std::sort(nearby_.begin(), nearby_.end());
+    }
+}
+
+void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
+    LootItem& item = loot_[id];
+    const auto tell = [&](std::string text) {
+        notes_.push_back({std::move(text), item.loot, 0.0f});
         if (notes_.size() > 4) {
             notes_.erase(notes_.begin());
         }
-        cues.push_back({Sound::kPickup, 0.9f, false, {}});
+    };
+    const int oldPack = bag_.packLevel();
+    const int taken = bag_.take(item.loot, item.amount);
+    if (taken == 0) {
+        tell(item.loot == Loot::kBackpack                                ? "You have a better backpack"
+             : item.loot == Loot::kRifle || item.loot == Loot::kPistol ? "You already have this weapon"
+                                                                         : "Backpack is full");
+        cues.push_back({Sound::kError, 0.8f, false, {}});
+        return;
     }
+    cues.push_back({Sound::kPickup, 0.9f, false, {}});
+    if (item.loot == Loot::kBackpack) {
+        tell("Backpack level " + std::to_string(item.amount));
+        if (oldPack > 0) {
+            item.amount = oldPack;  // the old one stays on the ground
+        } else {
+            item.taken = true;
+        }
+        return;
+    }
+    if (item.loot == Loot::kRifle || item.loot == Loot::kPistol) {
+        tell(lootName(item.loot));
+        item.taken = true;
+        return;
+    }
+    tell("+" + std::to_string(taken) + " " + lootName(item.loot));
+    item.amount -= taken;  // what does not fit stays on the ground
+    item.taken = item.amount <= 0;
+}
+
+bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float heading,
+                  std::vector<SoundCue>& cues) {
+    const bool weapon = loot == Loot::kRifle || loot == Loot::kPistol;
+    const int given = bag_.drop(loot, amount);
+    if (given < 0 || (given == 0 && !weapon)) {
+        return false;
+    }
+    cues.push_back({Sound::kThrow, 0.5f, false, {}});
+    // In front of the player, each time a little beside the last one.
+    const float turn = heading + (random() - 0.5f) * 1.6f;
+    const Vec3 up{0.0f, 0.5f, 0.0f};
+    const Vec3 way = Vec3{std::sin(turn), 0.0f, -std::cos(turn)} * (0.9f + 0.4f * random());
+    const float free = world.clearPath(feet + up, feet + up + way, 0.15f);
+    Vec3 place = feet + way * free;
+    place.y = world.floorAt(place.x, place.z, 0.05f, feet.y + 0.5f);
+    // Joins the same thing on the ground instead of making a long list.
+    if (!weapon) {
+        for (const std::size_t id : nearby_) {
+            LootItem& item = loot_[id];
+            if (!item.taken && item.loot == loot) {
+                item.amount += given;
+                return true;
+            }
+        }
+    }
+    loot_.push_back({loot, given, place, false});
+    lookAround(world, feet);
+    return true;
 }
 
 void Battle::hitTarget(std::size_t id, float damage, bool head, Vec3 place,
@@ -524,7 +583,13 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
               (input.aiming ? 0.55f : 1.0f) * input.steady;
 
     if (input.handsFree) {
-        collect(world, input.feet, cues);
+        // The row that was touched belongs to the list of the last frame.
+        if (input.pick >= 0 && static_cast<std::size_t>(input.pick) < nearby_.size()) {
+            pick(nearby_[static_cast<std::size_t>(input.pick)], cues);
+        }
+        lookAround(world, input.feet);
+    } else {
+        nearby_.clear();
     }
     if (input.fire && input.handsFree) {
         if (input.fireNew) {
@@ -576,14 +641,15 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
                     grenades_.end());
 }
 
-void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds) const {
+void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds,
+                  std::size_t packDesign) const {
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         const LootItem& item = loot_[i];
         const float distance = length(item.place - eye);
         if (item.taken || distance > 60.0f || !renderer.sees(item.place, 0.8f)) {
             continue;
         }
-        constexpr float kSizes[kLootCount] = {1.0f, 1.6f, 1.25f, 1.15f, 2.2f, 1.15f, 1.0f};
+        constexpr float kSizes[kLootCount] = {1.0f, 1.6f, 1.25f, 1.15f, 2.2f, 1.15f, 1.7f, 1.0f};
         const auto kind = static_cast<std::size_t>(item.loot);
         const float own = static_cast<float>(i) * 1.7f;
         const bool weapon = item.loot == Loot::kRifle || item.loot == Loot::kPistol;
@@ -591,8 +657,10 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
                            std::sin(seconds * 2.0f + own) * 0.04f;
         constexpr Gear kGear[kLootCount] = {Gear::kRifle, Gear::kPistol, Gear::kRifleAmmo,
                                             Gear::kPistolAmmo, Gear::kGrenade, Gear::kMedkit,
-                                            Gear::kBackpack};
-        renderer.mesh(models.gear[kGear[kind]],
+                                            Gear::kDrink, Gear::kDrink};
+        const Mesh& model = item.loot == Loot::kBackpack ? models.gear.backpack(packDesign, item.amount)
+                                                         : models.gear[kGear[kind]];
+        renderer.mesh(model,
                       Mat4::translation(item.place + Vec3{0.0f, lift, 0.0f}) *
                           Mat4::rotationY(seconds * 0.9f + own) *
                           Mat4::rotationZ(weapon ? 0.15f : 0.0f) * evenly(kSizes[kind]),
@@ -632,7 +700,8 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
             continue;
         }
         const bool ammo = item.loot == Loot::kRifleAmmo || item.loot == Loot::kPistolAmmo;
-        const bool help = item.loot == Loot::kMedkit || item.loot == Loot::kBackpack;
+        const bool help = item.loot == Loot::kMedkit || item.loot == Loot::kDrink ||
+                          item.loot == Loot::kBackpack;
         const Mesh& ring = ammo ? models.ringAmmo : help ? models.ringHelp : models.ringWeapon;
         clear(ring, Mat4::translation(item.place + Vec3{0.0f, 0.04f, 0.0f}),
               0.50f + 0.25f * std::sin(seconds * 3.0f + static_cast<float>(i) * 1.7f));

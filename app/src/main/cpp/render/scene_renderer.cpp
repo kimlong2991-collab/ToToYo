@@ -449,6 +449,8 @@ void main() {
     float clump = textureLod(uNoise, root * 0.045, 0.0).r;
     float size = (0.20 + 0.34 * aRandom.y) * (0.55 + 0.95 * clump);
     size *= smoothstep(0.35, 0.75, cover.a) * (1.0 - smoothstep(uRange * 0.62, uRange, far));
+    // No blades right in front of the camera.
+    size *= smoothstep(1.1, 2.4, distance(vec3(root.x, ground + 0.25, root.y), uEye));
     float t = aBlade.z;
     float turn = aRandom.x * 6.2831853;
     vec2 lean = vec2(cos(turn), sin(turn));

@@ -164,7 +164,8 @@ void LobbyScene::destroy() {
 
 void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect,
                       float seconds, float shift, float turn, std::size_t sky,
-                      GLuint skyTexture) const {
+                      GLuint skyTexture, const GearModels* gear, std::size_t packDesign,
+                      int packLevel) const {
     Camera camera;
     camera.eye = {0.0f, 1.12f, 5.1f};
     camera.target = {0.0f, 1.04f, 0.0f};
@@ -194,8 +195,10 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     pose.armOut[1] = 0.40f + pose.breath * 0.01f;
     pose.armSwing[1] = 0.12f;
     pose.elbow[1] = 0.42f;
+    pose.pack = gear != nullptr ? packLevel : 0;
+    pose.packDesign = packDesign;
     const auto drawNear = [&] {
-        hero.draw(renderer, Mat4::rotationY(turn), pose);
+        hero.draw(renderer, Mat4::rotationY(turn), pose, gear);
         pet.draw(renderer, Mat4::translation({0.86f, 0.0f, 0.42f}) * Mat4::rotationY(-0.28f), seconds);
         renderer.mesh(garden_, Mat4::identity());
         renderer.mesh(rail_, Mat4::identity());

@@ -4,50 +4,98 @@
 
 namespace totoyo {
 
-int Inventory::mostSpare(Weapon weapon) const {
-    switch (weapon) {
-        case Weapon::kRifle: return backpack_ ? 240 : 120;
-        case Weapon::kPistol: return backpack_ ? 120 : 60;
-        case Weapon::kFists: return 0;
+int Inventory::count(Loot loot) const {
+    switch (loot) {
+        case Loot::kRifle: return owns(Weapon::kRifle) ? 1 : 0;
+        case Loot::kPistol: return owns(Weapon::kPistol) ? 1 : 0;
+        case Loot::kRifleAmmo: return spare_[index(Weapon::kRifle)];
+        case Loot::kPistolAmmo: return spare_[index(Weapon::kPistol)];
+        case Loot::kGrenade: return grenades_;
+        case Loot::kMedkit: return medkits_;
+        case Loot::kDrink: return drinks_;
+        case Loot::kBackpack: return pack_;
     }
     return 0;
 }
 
-bool Inventory::wants(Loot loot, int amount) const {
-    Inventory copy = *this;
-    return copy.take(loot, amount) > 0;
+int Inventory::used() const {
+    int sum = 0;
+    for (std::size_t i = 0; i < kLootCount; ++i) {
+        const auto loot = static_cast<Loot>(i);
+        sum += count(loot) * spaceOf(loot);
+    }
+    return sum;
+}
+
+int Inventory::room(Loot loot, int amount) const {
+    if (loot == Loot::kRifle || loot == Loot::kPistol) {
+        return count(loot) == 0 ? 1 : 0;
+    }
+    if (loot == Loot::kBackpack) {
+        return amount > pack_ ? 1 : 0;
+    }
+    return std::clamp((space() - used()) / spaceOf(loot), 0, amount);
 }
 
 int Inventory::take(Loot loot, int amount) {
-    const auto fill = [amount](int& have, int most) {
-        const int taken = std::clamp(most - have, 0, amount);
-        have += taken;
-        return taken;
+    const int taken = room(loot, amount);
+    if (taken == 0) {
+        return 0;
+    }
+    switch (loot) {
+        case Loot::kRifle:
+        case Loot::kPistol: {
+            const Weapon weapon = loot == Loot::kRifle ? Weapon::kRifle : Weapon::kPistol;
+            owned_[index(weapon)] = true;
+            loaded_[index(weapon)] = std::clamp(amount, 0, kWeapons[index(weapon)].magazine);
+            // A better weapon goes straight into the hands.
+            if (weapon < current_) {
+                select(weapon);
+            }
+            break;
+        }
+        case Loot::kRifleAmmo: spare_[index(Weapon::kRifle)] += taken; break;
+        case Loot::kPistolAmmo: spare_[index(Weapon::kPistol)] += taken; break;
+        case Loot::kGrenade: grenades_ += taken; break;
+        case Loot::kMedkit: medkits_ += taken; break;
+        case Loot::kDrink: drinks_ += taken; break;
+        case Loot::kBackpack: pack_ = std::min(amount, kBestPack); break;
+    }
+    return taken;
+}
+
+int Inventory::drop(Loot loot, int amount) {
+    const auto give = [amount](int& have) {
+        const int given = std::clamp(amount, 0, have);
+        have -= given;
+        return given;
     };
     switch (loot) {
         case Loot::kRifle:
         case Loot::kPistol: {
             const Weapon weapon = loot == Loot::kRifle ? Weapon::kRifle : Weapon::kPistol;
-            if (owns(weapon)) {
-                return 0;
+            if (!owns(weapon)) {
+                return -1;
             }
-            owned_[index(weapon)] = true;
-            loaded_[index(weapon)] = kWeapons[index(weapon)].magazine;
-            // A better weapon goes straight into the hands.
-            if (weapon < current_) {
-                select(weapon);
+            if (current_ == weapon) {
+                const Weapon other = weapon == Weapon::kRifle ? Weapon::kPistol : Weapon::kRifle;
+                select(owns(other) ? other : Weapon::kFists);
             }
-            return 1;
+            owned_[index(weapon)] = false;
+            const int loaded = loaded_[index(weapon)];
+            loaded_[index(weapon)] = 0;
+            return loaded;
         }
-        case Loot::kRifleAmmo: return fill(spare_[index(Weapon::kRifle)], mostSpare(Weapon::kRifle));
-        case Loot::kPistolAmmo: return fill(spare_[index(Weapon::kPistol)], mostSpare(Weapon::kPistol));
-        case Loot::kGrenade: return fill(grenades_, mostGrenades());
-        case Loot::kMedkit: return fill(medkits_, mostMedkits());
-        case Loot::kBackpack: {
-            const bool isNew = !backpack_;
-            backpack_ = true;
-            return isNew ? 1 : 0;
-        }
+        case Loot::kRifleAmmo: return give(spare_[index(Weapon::kRifle)]);
+        case Loot::kPistolAmmo: return give(spare_[index(Weapon::kPistol)]);
+        case Loot::kGrenade: return give(grenades_);
+        case Loot::kMedkit:
+        case Loot::kDrink:
+            if (healing() && healingWith_ == loot) {
+                stopHealing();
+            }
+            return give(loot == Loot::kMedkit ? medkits_ : drinks_);
+        case Loot::kBackpack: return 0;  // only changed for a better one
     }
     return 0;
 }
@@ -71,8 +119,14 @@ bool Inventory::update(float stepSeconds) {
         healing_ -= stepSeconds;
         if (healing_ <= 0.0f) {
             healing_ = 0.0f;
-            --medkits_;
-            health_ = std::min(kFullHealth, health_ + kMedkitHealth);
+            if (healingWith_ == Loot::kMedkit) {
+                --medkits_;
+                health_ = std::min(kFullHealth, health_ + kMedkitHealth);
+            } else {
+                --drinks_;
+                health_ = std::min(kFullHealth, health_ + kDrinkHealth);
+                energy_ = kFullEnergy;
+            }
             justHealed_ = true;
         }
     }
@@ -132,11 +186,18 @@ bool Inventory::useGrenade() {
     return true;
 }
 
-bool Inventory::startHealing() {
-    if (medkits_ == 0 || health_ >= kFullHealth || healing() || reloading()) {
+bool Inventory::canHeal(Loot with) const {
+    const bool needed = health_ < kFullHealth || (with == Loot::kDrink && energy_ < kFullEnergy);
+    return (with == Loot::kMedkit || with == Loot::kDrink) && count(with) > 0 && needed && !healing() &&
+           !reloading();
+}
+
+bool Inventory::startHealing(Loot with) {
+    if (!canHeal(with)) {
         return false;
     }
-    healing_ = kMedkitSeconds;
+    healingWith_ = with;
+    healing_ = with == Loot::kMedkit ? kMedkitSeconds : kDrinkSeconds;
     return true;
 }
 

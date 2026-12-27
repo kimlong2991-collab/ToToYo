@@ -8,7 +8,7 @@
 namespace totoyo {
 namespace {
 
-constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky"};
+constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky", "pack"};
 constexpr int kMostCoins = 9999999;
 
 std::string itemKey(Shelf shelf, std::size_t item) {

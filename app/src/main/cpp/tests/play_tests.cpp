@@ -258,6 +258,21 @@ int main(int argc, char** argv) {
 
     // Skies are free once the data is there.
     player.tap(left + 120.0f, 447.0f);
+    CHECK(game.popup() == Popup::kLucky);
+    player.picture("25-lucky-draw");
+    player.tap(middle, 719.0f);
+    CHECK(game.popup() == Popup::kNone);
+    // Backpack designs.
+    player.tap(left + 130.0f + 3.0f * 288.0f, 836.0f);
+    player.tap(-351.0f, 290.0f);
+    player.tap(-350.0f, 810.0f);
+    CHECK(game.save().wornOn(Shelf::kPack) == 1);
+    player.picture("26-backpack-designs");
+    player.tap(-600.0f, 290.0f);
+    player.tap(-350.0f, 810.0f);
+    CHECK(game.save().wornOn(Shelf::kPack) == 0);
+
+    player.tap(left + 120.0f, 529.0f);
     player.tap(-146.0f, 290.0f);
     player.tap(-350.0f, 810.0f);
     CHECK(game.save().wornOn(Shelf::kSky) == 2);
@@ -370,8 +385,9 @@ int main(int argc, char** argv) {
     CHECK(battle.loot()[0].loot == Loot::kRifle);
     const Vec3 rifle = battle.loot()[0].place;
     game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
-    battle.bag().take(Loot::kRifle, 1);
-    battle.bag().take(Loot::kPistol, 1);
+    battle.bag().take(Loot::kBackpack, 3);
+    battle.bag().take(Loot::kRifle, 30);
+    battle.bag().take(Loot::kPistol, 12);
     battle.bag().take(Loot::kRifleAmmo, 60);
     battle.bag().take(Loot::kGrenade, 2);
     battle.bag().take(Loot::kMedkit, 1);
@@ -405,13 +421,42 @@ int main(int argc, char** argv) {
     player.picture("18-reloading");
     player.wait(2.0f);
     CHECK(battle.bag().loaded(Weapon::kRifle) == 30);
-    player.tap(-160.0f, 124.0f);
+    player.tap(-290.0f, 200.0f);
     CHECK(battle.bag().current() == Weapon::kPistol);
     player.tap(122.0f, 336.0f);
     CHECK(game.popup() == Popup::kBag);
+    battle.bag().take(Loot::kDrink, 2);
     player.picture("19-bag");
-    player.tap(middle, 719.0f);
+    // Rifle ammo is the fifth tile: drop 30, then all of it.
+    const float bag = middle - 590.0f;
+    const auto tile = [&](int column, int row) {
+        player.tap(bag + 326.0f + 80.0f + static_cast<float>(column) * 169.0f, 240.0f + static_cast<float>(row) * 149.0f);
+    };
+    tile(0, 1);
+    const int rounds = battle.bag().spare(Weapon::kRifle);
+    player.tap(bag + 400.0f, 840.0f);
+    CHECK(battle.bag().spare(Weapon::kRifle) == rounds - 30);
+    player.tap(bag + 130.0f, 840.0f);
+    CHECK(battle.bag().spare(Weapon::kRifle) == 0);
+    // Equip the rifle, change the design, look at the other pages.
+    tile(1, 0);
+    player.tap(bag + 160.0f, 716.0f);
+    CHECK(battle.bag().current() == Weapon::kRifle);
+    for (int page = 1; page < 3; ++page) {
+        player.tap(bag + 1098.0f, 204.0f + 150.0f * static_cast<float>(page));
+        player.picture(page == 1 ? "27-bag-character" : "28-bag-vehicle");
+    }
+    player.tap(bag + 1098.0f, 654.0f);
+    CHECK(game.popup() == Popup::kSettings);
+    player.tap(middle, 760.0f);
+    CHECK(game.popup() == Popup::kBag);
+    player.tap(bag + 1130.0f, 60.0f);
     CHECK(game.popup() == Popup::kNone);
+    // What was dropped is in the list. Take it back.
+    CHECK(!battle.nearby().empty());
+    player.picture("29-item-list");
+    player.tap(-760.0f, 290.0f);
+    CHECK(battle.bag().spare(Weapon::kRifle) == rounds);
     game.match().lookTo(0.0f, 0.25f);
     player.tap(-444.0f, 742.0f);
     CHECK(battle.bag().grenades() == 1);

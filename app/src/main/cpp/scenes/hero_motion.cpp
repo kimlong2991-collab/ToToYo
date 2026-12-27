@@ -46,11 +46,9 @@ float strideOf(float speed) {
     return 1.7f + 1.9f * std::clamp((speed - 1.5f) / 5.5f, 0.0f, 1.0f);
 }
 
-// Walking and running. walked is the way in meters, so the feet do not slide.
-HeroPose running(float walked, float speed) {
+// Walking and running. phase is where the legs are in their circle, in radians.
+HeroPose running(float phase, float speed) {
     const float hurry = std::clamp((speed - 1.5f) / 5.5f, 0.0f, 1.0f);
-    const float stride = strideOf(speed);
-    const float phase = walked / stride * 2.0f * kPi;
     HeroPose p;
     p.hips.y = 0.905f - 0.035f * hurry + std::fabs(std::sin(phase)) * 0.045f * hurry;
     p.spineLean = 0.06f + 0.28f * hurry;
@@ -69,9 +67,8 @@ HeroPose running(float walked, float speed) {
     return p;
 }
 
-HeroPose crouching(float walked, float speed) {
+HeroPose crouching(float phase, float speed) {
     const float moving = std::clamp(speed / 1.5f, 0.0f, 1.0f);
-    const float phase = walked / 1.3f * 2.0f * kPi;
     HeroPose p;
     p.hips.y = 0.60f;
     p.hipsLean = 0.10f;
@@ -90,8 +87,7 @@ HeroPose crouching(float walked, float speed) {
     return p;
 }
 
-HeroPose lying(float walked) {
-    const float phase = walked / 1.0f * 2.0f * kPi;
+HeroPose lying(float phase) {
     HeroPose p;
     p.hips = {0.0f, 0.17f, -0.10f};
     p.hipsLean = 1.50f;
@@ -186,16 +182,33 @@ HeroPose swimming(float seconds, float speed) {
 const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, float stepSeconds) {
     seconds_ += stepSeconds;
     sinceChange_ += stepSeconds;
-    const float speed = player.speed();
+    // Follows softly: turning the stick in a circle changes the speed all the time.
+    speed_ += (player.speed() - speed_) * std::min(1.0f, stepSeconds * 9.0f);
+    const float speed = speed_;
     // Sideways steps turn the hips. Backwards steps run the legs in reverse.
-    const float direction = player.stepDirection();
-    const bool backwards = std::fabs(direction) > 1.75f;
-    const float walked = backwards ? -player.walked() : player.walked();
-    const float turn = backwards ? std::remainder(direction - kPi, 2.0f * kPi) : direction;
+    // That is only for aiming. Otherwise the body itself turns to where it runs.
+    const float direction = hands.strafe ? player.stepDirection() : 0.0f;
+    backwards_ = std::fabs(direction) > (backwards_ ? 1.30f : 1.85f);
+    const float turn = backwards_ ? std::remainder(direction - kPi, 2.0f * kPi) : direction;
     hipTurn_ += (-turn - hipTurn_) * std::min(1.0f, stepSeconds * 12.0f);
-    if (player.travel() == Travel::kGround && speed > 0.4f) {
-        const float half = player.stance() == Stance::kStand ? strideOf(speed) * 0.5f : 0.65f;
-        steps_ = static_cast<int>(player.walked() / half);
+    // The legs go on from where they are by the way of this frame. Calculating them from the whole
+    // way since the start would make them jump with every small change of speed.
+    const float way = std::max(0.0f, player.walked() - walked_);
+    walked_ = player.walked();
+    if (player.travel() == Travel::kGround) {
+        const float stride = player.stance() == Stance::kStand    ? strideOf(speed)
+                             : player.stance() == Stance::kCrouch ? 1.3f
+                                                                  : 1.0f;
+        // Nobody moves the legs faster than this, whatever happens.
+        constexpr float kMostTurnsPerSecond = 2.3f;
+        const float turns = std::min(way / stride, kMostTurnsPerSecond * stepSeconds);
+        legs_ += turns * 2.0f * kPi * (backwards_ ? -1.0f : 1.0f);
+        half_ += turns * 2.0f;
+        if (half_ >= 1.0f) {
+            half_ -= std::floor(half_);
+            ++steps_;
+        }
+        legs_ = std::remainder(legs_, 2.0f * kPi);
     }
 
     int state = 0;
@@ -221,14 +234,14 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         case Travel::kGround:
             if (player.stance() == Stance::kCrouch) {
                 state = 5;
-                target = crouching(walked, speed);
+                target = crouching(legs_, speed);
             } else if (player.stance() == Stance::kProne) {
                 state = 6;
-                target = lying(walked);
+                target = lying(legs_);
             } else {
                 // Standing melts into walking, so there is no jump between them.
                 state = 7;
-                target = mixPoses(standing(seconds_), running(walked, speed),
+                target = mixPoses(standing(seconds_), running(legs_, speed),
                                   std::clamp(speed / 1.4f, 0.0f, 1.0f));
                 // Knees give way for a moment after a landing.
                 const float dip = std::max(0.0f, 1.0f - player.sinceLanding() / 0.28f);
@@ -256,7 +269,8 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     pose_.hipTurn = free ? hipTurn_ : 0.0f;
     pose_.held = free ? hands.held : HeroPose::Held::kNothing;
     pose_.rifleOnBack = hands.rifleOnBack || (!free && hands.held == HeroPose::Held::kRifle);
-    pose_.pack = hands.pack && player.travel() != Travel::kPlane;
+    pose_.pack = player.travel() == Travel::kPlane ? 0 : hands.pack;
+    pose_.packDesign = hands.packDesign;
     ready_ += ((hands.aiming ? 1.0f : 0.0f) - ready_) * std::min(1.0f, stepSeconds * 14.0f);
     kick_ = hands.shot ? 1.0f : kick_ * std::exp(-stepSeconds * 16.0f);
     pose_.ready = ready_;

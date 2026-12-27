@@ -10,6 +10,7 @@ add_library(totoyo_game STATIC
     audio/mixer.cpp
     core/frame_clock.cpp
     core/mat4.cpp
+    game/backpack_screen.cpp
     game/battle.cpp
     game/data_pack.cpp
     game/game.cpp
@@ -31,6 +32,7 @@ add_library(totoyo_game STATIC
     scenes/lobby_scene.cpp
     scenes/pets.cpp
     scenes/props.cpp
+    scenes/thumbnails.cpp
     scenes/title_scene.cpp
     ui/match_controls.cpp
     ui/ui.cpp

@@ -27,8 +27,20 @@ constexpr std::array<WeaponData, kWeaponCount> kWeapons{{
 }};
 constexpr float kHeadshot = 2.2f;
 
-enum class Loot { kRifle, kPistol, kRifleAmmo, kPistolAmmo, kGrenade, kMedkit, kBackpack };
-constexpr std::size_t kLootCount = 7;
+enum class Loot { kRifle, kPistol, kRifleAmmo, kPistolAmmo, kGrenade, kMedkit, kDrink, kBackpack };
+constexpr std::size_t kLootCount = 8;
+
+// Space that one piece needs in the backpack. Weapons are carried in the hands and need none.
+constexpr int spaceOf(Loot loot) {
+    switch (loot) {
+        case Loot::kRifleAmmo:
+        case Loot::kPistolAmmo: return 1;
+        case Loot::kGrenade: return 10;
+        case Loot::kMedkit: return 15;
+        case Loot::kDrink: return 5;
+        default: return 0;
+    }
+}
 
 // What the player carries in a match. Bots will use the same rules.
 class Inventory {
@@ -37,6 +49,11 @@ public:
     static constexpr float kFullEnergy = 100.0f;
     static constexpr float kMedkitHealth = 75.0f;
     static constexpr float kMedkitSeconds = 3.0f;
+    static constexpr float kDrinkHealth = 25.0f;  // and all energy
+    static constexpr float kDrinkSeconds = 1.6f;
+    // Space without a backpack and with one of level 1, 2 and 3.
+    static constexpr int kSpace[] = {80, 130, 180, 250};
+    static constexpr int kBestPack = 3;
 
     bool owns(Weapon weapon) const { return owned_[index(weapon)]; }
     Weapon current() const { return current_; }
@@ -45,18 +62,24 @@ public:
     int spare(Weapon weapon) const { return spare_[index(weapon)]; }
     int grenades() const { return grenades_; }
     int medkits() const { return medkits_; }
-    bool hasBackpack() const { return backpack_; }
+    int drinks() const { return drinks_; }
+    int packLevel() const { return pack_; }
+    // How many of something are carried. For weapons 1 or 0, for the backpack its level.
+    int count(Loot loot) const;
+    int space() const { return kSpace[pack_]; }
+    int used() const;
     float health() const { return health_; }
     float energy() const { return energy_; }
 
-    int mostSpare(Weapon weapon) const;
-    int mostGrenades() const { return backpack_ ? 5 : 2; }
-    int mostMedkits() const { return backpack_ ? 5 : 2; }
-
-    // True if picking it up would change something.
-    bool wants(Loot loot, int amount) const;
-    // Takes as much as fits and returns how much that was.
+    // How many pieces could be picked up. Weapons and backpacks: 1 or 0.
+    // For a backpack, amount is its level. Only a better one is of use.
+    int room(Loot loot, int amount) const;
+    // Takes as much as fits and returns how much that was, at least 1 if anything was taken.
+    // For a weapon, amount is what is loaded.
     int take(Loot loot, int amount);
+    // Gives away up to this many and returns how many. For weapons it returns what was loaded,
+    // or -1 if there was no such weapon.
+    int drop(Loot loot, int amount);
 
     bool select(Weapon weapon);
 
@@ -70,10 +93,17 @@ public:
     float reloadProgress() const;
     bool useGrenade();
 
-    bool startHealing();
+    // A medkit or a drink. The second form takes a medkit first, a drink if there is none.
+    bool startHealing(Loot with);
+    bool startHealing() { return startHealing(medkits_ > 0 ? Loot::kMedkit : Loot::kDrink); }
+    bool canHeal(Loot with) const;
+    Loot healingWith() const { return healingWith_; }
     void stopHealing() { healing_ = 0.0f; }
     bool healing() const { return healing_ > 0.0f; }
-    float healProgress() const { return healing_ > 0.0f ? 1.0f - healing_ / kMedkitSeconds : 0.0f; }
+    float healProgress() const {
+        const float all = healingWith_ == Loot::kMedkit ? kMedkitSeconds : kDrinkSeconds;
+        return healing_ > 0.0f ? 1.0f - healing_ / all : 0.0f;
+    }
     bool justHealed() const { return justHealed_; }
 
     void hurt(float damage);
@@ -90,7 +120,9 @@ private:
     Weapon current_ = Weapon::kFists;
     int grenades_ = 0;
     int medkits_ = 0;
-    bool backpack_ = false;
+    int drinks_ = 0;
+    int pack_ = 0;
+    Loot healingWith_ = Loot::kMedkit;
     float health_ = kFullHealth;
     float energy_ = kFullEnergy;
     float wait_ = 0.0f;

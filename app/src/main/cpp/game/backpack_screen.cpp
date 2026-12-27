@@ -1,0 +1,435 @@
+// The backpack screen of the match: everything the player carries, with ways to use and drop it.
+#include <algorithm>
+#include <cmath>
+
+#include "game/game.h"
+
+namespace totoyo {
+namespace {
+
+struct Rarity {
+    const char* name;
+    Color color;
+};
+constexpr Rarity kCommon{"Common", rgb(0x7FC97F)};
+constexpr Rarity kRare{"Rare", rgb(0x4FB4FF)};
+constexpr Rarity kEpic{"Epic", rgb(0xD25CFF)};
+constexpr Rarity kLegendary{"Legendary", rgb(0xFFB52E)};
+
+struct LootText {
+    Rarity rarity;
+    const char* lines[3];
+};
+
+LootText textOf(Loot loot) {
+    switch (loot) {
+        case Loot::kRifle: return {kEpic, {"Fast rifle for every", "distance. 30 rounds in", "one magazine."}};
+        case Loot::kPistol: return {kRare, {"Light and exact.", "12 rounds in one", "magazine."}};
+        case Loot::kRifleAmmo: return {kCommon, {"Rounds for the", "Dragon AR. One round", "needs 1 space."}};
+        case Loot::kPistolAmmo: return {kCommon, {"Rounds for the Viper", "Pistol. One round", "needs 1 space."}};
+        case Loot::kGrenade: return {kRare, {"Explodes after 2.6", "seconds. Hold its button", "to aim. Needs 10 space."}};
+        case Loot::kMedkit: return {kRare, {"Heals 75 health in 3", "seconds.", "Needs 15 space."}};
+        case Loot::kDrink: return {kCommon, {"Heals 25 health and", "fills your energy.", "Needs 5 space."}};
+        case Loot::kBackpack: break;
+    }
+    return {kCommon, {"", "", ""}};
+}
+
+Rarity rarityOf(const Item& item) {
+    if (item.id == kPacks[0].id) {
+        return kEpic;  // free, but the best looking of the first ones
+    }
+    return item.price == 0 ? kRare : item.price < 700 ? kEpic : kLegendary;
+}
+
+// A panel with cut corners and a bright edge.
+void cutPanel(UiRenderer& draw, Rect r, Color top, Color bottom, Color edge, float cut, float line) {
+    const auto corners = [](Rect q, float c) {
+        return std::vector<Point2>{{q.x + c, q.y},         {q.right() - c, q.y},      {q.right(), q.y + c},
+                                   {q.right(), q.bottom() - c}, {q.right() - c, q.bottom()}, {q.x + c, q.bottom()},
+                                   {q.x, q.bottom() - c},  {q.x, q.y + c}};
+    };
+    draw.polygon(corners(r, cut), edge);
+    const Rect inner = r.grown(-line);
+    draw.polygon(corners(inner, cut - line * 0.4f), bottom);
+    // The lighter upper half.
+    const Rect upper{inner.x + cut, inner.y, inner.w - cut * 2.0f, inner.h * 0.6f};
+    draw.panel(upper, {top, bottom, {}, 0.0f, 0.0f, 0.0f});
+}
+
+}  // namespace
+
+std::vector<Game::BagTile> Game::bagTiles() const {
+    std::vector<BagTile> tiles;
+    const Inventory& bag = match_.battle().bag();
+    const auto addShelf = [&](Shelf shelf, BagTile::Kind kind) {
+        // The one in use comes first.
+        const std::size_t worn = save_.wornOn(shelf);
+        tiles.push_back({kind, Loot::kBackpack, worn, 1, true});
+        for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
+            if (i != worn && save_.owns(shelf, i)) {
+                tiles.push_back({kind, Loot::kBackpack, i, 1, false});
+            }
+        }
+    };
+    if (bagPage_ == BagPage::kCharacter) {
+        addShelf(Shelf::kOutfit, BagTile::Kind::kOutfit);
+        return tiles;
+    }
+    if (bagPage_ == BagPage::kVehicle || bagTab_ == BagTab::kGift) {
+        return tiles;
+    }
+    const auto add = [&](BagTab tab, Loot loot) {
+        const int count = bag.count(loot);
+        if (count > 0 && (bagTab_ == BagTab::kAll || bagTab_ == tab)) {
+            const bool inHands = (loot == Loot::kRifle && bag.current() == Weapon::kRifle) ||
+                                 (loot == Loot::kPistol && bag.current() == Weapon::kPistol);
+            tiles.push_back({BagTile::Kind::kLoot, loot, 0, count, inHands});
+        }
+    };
+    if (bagTab_ == BagTab::kAll) {
+        tiles.push_back({BagTile::Kind::kPack, Loot::kBackpack, save_.wornOn(Shelf::kPack), 1, true});
+    }
+    add(BagTab::kWeapon, Loot::kRifle);
+    add(BagTab::kWeapon, Loot::kPistol);
+    add(BagTab::kWeapon, Loot::kGrenade);
+    add(BagTab::kItem, Loot::kRifleAmmo);
+    add(BagTab::kItem, Loot::kPistolAmmo);
+    add(BagTab::kSupply, Loot::kMedkit);
+    add(BagTab::kSupply, Loot::kDrink);
+    if (bagTab_ == BagTab::kAll) {
+        for (std::size_t i = 0; i < kPacks.size(); ++i) {
+            if (i != save_.wornOn(Shelf::kPack) && save_.owns(Shelf::kPack, i)) {
+                tiles.push_back({BagTile::Kind::kPack, Loot::kBackpack, i, 1, false});
+            }
+        }
+    }
+    return tiles;
+}
+
+void Game::useBagTile(const BagTile& tile) {
+    Inventory& bag = match_.battle().bag();
+    if (tile.kind == BagTile::Kind::kPack || tile.kind == BagTile::Kind::kOutfit) {
+        save_.wear(tile.kind == BagTile::Kind::kPack ? Shelf::kPack : Shelf::kOutfit, tile.item);
+        store();
+        applyLook();
+        mixer_.play(Sound::kConfirm);
+        return;
+    }
+    if (tile.loot == Loot::kRifle || tile.loot == Loot::kPistol) {
+        bag.stopHealing();
+        bag.select(tile.loot == Loot::kRifle ? Weapon::kRifle : Weapon::kPistol);
+        mixer_.play(Sound::kSwitch);
+    } else if (bag.startHealing(tile.loot)) {
+        // Healing takes time in the match, so the screen makes way.
+        mixer_.play(Sound::kSwitch);
+        popup_ = Popup::kNone;
+    } else {
+        mixer_.play(Sound::kError);
+        toast(tile.loot == Loot::kMedkit ? "Your health is full" : "You do not need this now");
+    }
+}
+
+void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
+    const Inventory& bag = match_.battle().bag();
+    UiRenderer& draw = ui.draw();
+    const Thumbnails& pictures = gpu_->match.pictures;
+    const bool pack = tile.kind == BagTile::Kind::kPack;
+    const bool outfit = tile.kind == BagTile::Kind::kOutfit;
+    const Item* item = pack ? &kPacks[tile.item] : outfit ? &kOutfits[tile.item] : nullptr;
+    const LootText text = textOf(tile.loot);
+    const Rarity rarity = item != nullptr ? rarityOf(*item) : text.rarity;
+    const float middle = rect.centerX();
+
+    // Light around the picture, and a ring it stands on.
+    const float pulse = 0.5f + 0.5f * std::sin(seconds_ * 2.2f);
+    draw.glow({middle - 60.0f, rect.y + 90.0f, 120.0f, 120.0f}, rarity.color.withAlpha(0.42f + 0.10f * pulse), 95.0f, 60.0f);
+    for (int i = 0; i < 2; ++i) {
+        const float w = 122.0f - 26.0f * static_cast<float>(i);
+        std::vector<Point2> outer;
+        for (int k = 0; k < 40; ++k) {
+            const float a = static_cast<float>(k) / 40.0f * 6.2831853f;
+            outer.push_back({middle + std::cos(a) * w, rect.y + 258.0f + std::sin(a) * w * 0.24f});
+        }
+        draw.polygon(outer, rarity.color.withAlpha(i == 0 ? 0.38f : 0.45f));
+    }
+    const Rect picture{middle - 135.0f, rect.y + 8.0f, 270.0f, 270.0f};
+    const int level = std::max(1, bag.packLevel());
+    if (pack) {
+        pictures.drawPack(draw, picture, tile.item, bag.packLevel() == 0 ? 3 : level);
+    } else if (outfit) {
+        draw.icon(Icon::kShirt, middle, rect.y + 150.0f, 190.0f, kOutfits[tile.item].main);
+        draw.icon(Icon::kStar, middle, rect.y + 150.0f, 70.0f, kOutfits[tile.item].accent);
+    } else {
+        pictures.draw(draw, picture, tile.loot);
+    }
+
+    const std::string name = item != nullptr ? item->name : lootName(tile.loot);
+    const float width = ui.font().measure(Face::kTitle, 31.0f, name);
+    ui.label(name, rect.x + 18.0f, rect.y + 328.0f, 31.0f * std::min(1.0f, (rect.w - 36.0f) / width),
+             mix(rarity.color, colors::kWhite, 0.25f), Align::kLeft, Face::kTitle);
+    const Rect chip{rect.x + 18.0f, rect.y + 352.0f, ui.font().measure(Face::kBody, 22.0f, rarity.name) + 62.0f, 38.0f};
+    draw.panel(chip, {mix(rarity.color, colors::kInk, 0.45f), mix(rarity.color, colors::kInk, 0.65f),
+                      rarity.color.withAlpha(0.8f), 2.0f, 6.0f, 0.0f});
+    draw.icon(Icon::kGem, chip.x + 25.0f, chip.centerY(), 24.0f, mix(rarity.color, colors::kWhite, 0.4f));
+    ui.label(rarity.name, chip.x + 46.0f, chip.centerY(), 22.0f);
+
+    std::string lines[3];
+    if (pack) {
+        if (bag.packLevel() == 0) {
+            lines[0] = "Your design. Find a";
+            lines[1] = "backpack on the island";
+            lines[2] = "to wear it.";
+        } else {
+            lines[0] = "Backpack level " + std::to_string(level) + " of 3.";
+            lines[1] = "Carries " + std::to_string(bag.space() - Inventory::kSpace[0]) + " more.";
+            lines[2] = level == 3 ? "This is the best one." : "Level 3 is the best.";
+        }
+    } else if (outfit) {
+        lines[0] = "Your clothes. More of";
+        lines[1] = "them are in the store";
+        lines[2] = "of the lobby.";
+    } else {
+        std::copy(std::begin(text.lines), std::end(text.lines), std::begin(lines));
+    }
+    float y = rect.y + 420.0f;
+    for (const std::string& line : lines) {
+        ui.label(line, rect.x + 18.0f, y, 23.0f, rgb(0xD5DEF8));
+        y += 31.0f;
+    }
+
+    // One large button for what can be done with it.
+    const char* action = nullptr;
+    if (item != nullptr || tile.loot == Loot::kRifle || tile.loot == Loot::kPistol) {
+        action = "EQUIP";
+    } else if (tile.loot == Loot::kMedkit || tile.loot == Loot::kDrink) {
+        action = "USE";
+    }
+    const Rect button{rect.x + 16.0f, rect.bottom() - 90.0f, rect.w - 32.0f, 72.0f};
+    if (tile.inUse) {
+        ui.button("bag action", "IN USE", button, colors::kGreen, 34.0f);
+    } else if (action != nullptr) {
+        const Ui::Touch touch = ui.touch("bag action", button);
+        draw.glow(button, colors::kGold.withAlpha(0.35f), 18.0f, 8.0f);
+        cutPanel(draw, touch.held ? button.grown(-3.0f) : button, colors::kGoldLight, rgb(0xFFB800), rgb(0xFFF3B8), 14.0f, 3.0f);
+        ui.label(action, button.centerX(), button.centerY(), 38.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        if (touch.clicked) {
+            useBagTile(tile);
+        }
+    }
+}
+
+void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
+    constexpr int kColumns = 4;
+    constexpr float kGap = 9.0f;
+    const float w = (area.w - kGap * (kColumns - 1)) / kColumns;
+    const float h = (area.h - kGap * 3.0f) / 4.0f;
+    const auto place = [&](int i) {
+        return Rect{area.x + static_cast<float>(i % kColumns) * (w + kGap),
+                    area.y + static_cast<float>(i / kColumns) * (h + kGap), w, h};
+    };
+    UiRenderer& draw = ui.draw();
+    const int cells = std::max(16, static_cast<int>(tiles.size()));
+    for (int i = 0; i < std::min(cells, 16); ++i) {
+        const Rect r = place(i);
+        const bool filled = i < static_cast<int>(tiles.size());
+        const bool chosen = filled && tiles[static_cast<std::size_t>(i)].same(bagChosen_);
+        if (chosen) {
+            draw.glow(r, colors::kGold.withAlpha(0.65f), 14.0f, 8.0f);
+        }
+        const Color edge = chosen ? colors::kGold : filled ? rgb(0x3C5CB4) : Color{60, 92, 180, 90};
+        draw.panel(r, {filled ? rgb(0x16265C) : Color{16, 28, 70, 130}, filled ? rgb(0x0D1740) : Color{12, 20, 54, 130}, edge,
+                       chosen ? 4.0f : 2.5f, 7.0f, 0.0f});
+        if (filled) {
+            const std::string name = "bag tile " + std::to_string(i);
+            if (ui.touch(name, r).clicked) {
+                bagChosen_ = tiles[static_cast<std::size_t>(i)];
+            }
+        }
+    }
+    const float side = std::min(w, h) - 10.0f;
+    for (std::size_t i = 0; i < tiles.size() && i < 16; ++i) {
+        const BagTile& tile = tiles[i];
+        const Rect r = place(static_cast<int>(i));
+        const Rect square{r.centerX() - side * 0.5f, r.centerY() - side * 0.5f, side, side};
+        if (tile.kind == BagTile::Kind::kLoot) {
+            gpu_->match.pictures.draw(draw, square, tile.loot);
+        } else if (tile.kind == BagTile::Kind::kPack) {
+            const int level = match_.battle().bag().packLevel();
+            gpu_->match.pictures.drawPack(draw, square, tile.item, level == 0 ? 3 : level);
+        }
+    }
+    for (std::size_t i = 0; i < tiles.size() && i < 16; ++i) {
+        const BagTile& tile = tiles[i];
+        const Rect r = place(static_cast<int>(i));
+        if (tile.kind == BagTile::Kind::kOutfit) {
+            draw.icon(Icon::kShirt, r.centerX(), r.centerY(), 92.0f, mix(kOutfits[tile.item].main, colors::kWhite, 0.10f));
+            draw.icon(Icon::kStar, r.centerX(), r.centerY(), 34.0f, kOutfits[tile.item].accent);
+        }
+        if (tile.inUse) {
+            draw.icon(Icon::kCheck, r.right() - 26.0f, r.bottom() - 24.0f, 30.0f, colors::kGold);
+        } else {
+            ui.title(std::to_string(tile.count), r.right() - 14.0f, r.bottom() - 24.0f, 29.0f, colors::kWhite, Align::kRight);
+        }
+    }
+}
+
+void Game::drawBackpack(Ui& ui) {
+    UiRenderer& draw = ui.draw();
+    constexpr float kWidth = 1180.0f;
+    const Rect box{(ui.width() - kWidth) * 0.5f, 18.0f, kWidth, 864.0f};
+    const Rect body{box.x, box.y, box.w, 768.0f};
+    const Color blue = colors::kLine.withAlpha(1.0f);
+    draw.glow(body, rgb(0x2C6BFF).withAlpha(0.55f), 34.0f, 10.0f);
+    cutPanel(draw, body, rgb(0x14255E), rgb(0x0B1436), rgb(0x46B4FF), 22.0f, 3.5f);
+    // Header with light stripes.
+    const Rect header{body.x + 5.0f, body.y + 5.0f, body.w - 10.0f, 74.0f};
+    draw.panel(header, {rgb(0x1E4BB4), rgb(0x12265F), {}, 0.0f, 14.0f, 0.0f});
+    for (int i = 0; i < 4; ++i) {
+        const float x = header.x + 430.0f + 46.0f * static_cast<float>(i);
+        draw.panel({x, header.y, 14.0f + 9.0f * static_cast<float>(i), header.h},
+                   {rgb(0x59B8FF).withAlpha(0.34f - 0.06f * static_cast<float>(i)),
+                    rgb(0x59B8FF).withAlpha(0.05f), {}, 0.0f, 0.0f, 50.0f});
+    }
+    draw.icon(Icon::kBag, header.x + 56.0f, header.centerY(), 64.0f, colors::kWhite);
+    constexpr const char* kHeads[] = {"BACKPACK", "CHARACTER", "VEHICLE"};
+    ui.title(kHeads[static_cast<int>(bagPage_)], header.x + 104.0f, header.centerY(), 50.0f, colors::kWhite, Align::kLeft);
+    const Rect close{header.right() - 78.0f, header.y + 5.0f, 66.0f, 64.0f};
+    const Ui::Touch closing = ui.touch("bag close", close);
+    draw.icon(Icon::kClose, close.centerX(), close.centerY(), closing.held ? 38.0f : 44.0f, colors::kWhite);
+
+    // Pages on the right.
+    const float top = body.y + 92.0f;
+    const Rect rail{body.right() - 154.0f, top, 144.0f, body.bottom() - top - 14.0f};
+    draw.panel({rail.x - 7.0f, rail.y, 2.0f, rail.h}, {blue.withAlpha(0.5f), blue.withAlpha(0.15f)});
+    struct Page {
+        const char* name;
+        Icon icon;
+    };
+    constexpr Page kPages[] = {{"BACKPACK", Icon::kBag}, {"CHARACTER", Icon::kShirt}, {"VEHICLE", Icon::kCar},
+                               {"SETTING", Icon::kGear}};
+    for (int i = 0; i < 4; ++i) {
+        const Rect r{rail.x, rail.y + 26.0f + 150.0f * static_cast<float>(i), rail.w, 136.0f};
+        const bool on = i == static_cast<int>(bagPage_);
+        if (on) {
+            draw.panel(r, {colors::kGold.withAlpha(0.08f), colors::kGold.withAlpha(0.38f), {}, 0.0f, 0.0f, 0.0f});
+            draw.panel({r.x - 3.0f, r.y, 5.0f, r.h}, {colors::kGold, colors::kGold});
+            draw.panel({r.right() - 2.0f, r.y, 5.0f, r.h}, {colors::kGold, colors::kGold});
+        }
+        const Ui::Touch touch = ui.touch(std::string("bag page ") + kPages[i].name, r);
+        const Color ink = on ? colors::kGold : touch.held ? blue : rgb(0xD5DEF8);
+        draw.icon(kPages[i].icon, r.centerX(), r.y + 52.0f, 62.0f, ink);
+        ui.label(kPages[i].name, r.centerX(), r.y + 108.0f, 23.0f, ink, Align::kCenter, Face::kTitle);
+        if (touch.clicked && i < 3) {
+            bagPage_ = static_cast<BagPage>(i);
+            bagTab_ = BagTab::kAll;
+            const std::vector<BagTile> first = bagTiles();
+            if (!first.empty()) {
+                bagChosen_ = first[0];
+            }
+        } else if (touch.clicked) {
+            openPopup(Popup::kSettings);
+        }
+    }
+
+    const Rect details{body.x + 14.0f, top, 296.0f, body.bottom() - top - 14.0f};
+    draw.panel(details, {rgb(0x14225A), rgb(0x0A1130), rgb(0x2A3F84), 2.0f, 8.0f, 0.0f});
+    const Rect right{details.right() + 16.0f, top, rail.x - 22.0f - details.right() - 16.0f, details.h};
+    Rect grid = right;
+    if (bagPage_ == BagPage::kBackpack) {
+        constexpr const char* kTabs[] = {"ALL", "WEAPON", "ITEM", "SUPPLY", "GIFT"};
+        const float each = (right.w - 4.0f * 9.0f) / 5.0f;
+        for (int i = 0; i < 5; ++i) {
+            const Rect r{right.x + static_cast<float>(i) * (each + 9.0f), right.y, each, 54.0f};
+            const bool on = i == static_cast<int>(bagTab_);
+            if (on) {
+                draw.panel(r, {colors::kGoldLight, rgb(0xFFB800), {}, 0.0f, 7.0f, 0.0f});
+            } else {
+                draw.panel(r, {rgb(0x0C1538), rgb(0x0A1130), {}, 0.0f, 7.0f, 0.0f});
+            }
+            ui.label(kTabs[i], r.centerX(), r.centerY(), 26.0f, on ? colors::kInk : rgb(0xD5DEF8), Align::kCenter, Face::kTitle);
+            if (ui.touch(std::string("bag tab ") + kTabs[i], r).clicked) {
+                bagTab_ = static_cast<BagTab>(i);
+                const std::vector<BagTile> first = bagTiles();
+                if (!first.empty()) {
+                    bagChosen_ = first[0];
+                }
+            }
+        }
+        grid.y += 66.0f;
+        grid.h -= 66.0f;
+    }
+
+    std::vector<BagTile> tiles = bagTiles();
+    // The chosen thing may be used up. Counts change all the time.
+    const auto chosen = std::find_if(tiles.begin(), tiles.end(), [&](const BagTile& t) { return t.same(bagChosen_); });
+    if (chosen != tiles.end()) {
+        bagChosen_ = *chosen;
+    } else if (!tiles.empty()) {
+        bagChosen_ = tiles[0];
+    }
+    if (bagPage_ == BagPage::kVehicle || bagTab_ == BagTab::kGift) {
+        const bool vehicle = bagPage_ == BagPage::kVehicle;
+        draw.icon(vehicle ? Icon::kCar : Icon::kGift, right.centerX(), right.centerY() - 70.0f, 150.0f, rgb(0x3C5CB4));
+        ui.title(vehicle ? "COMING SOON" : "NO GIFTS YET", right.centerX(), right.centerY() + 44.0f, 44.0f, colors::kGoldLight);
+        ui.label(vehicle ? "Vehicles come in a later version." : "Lucky Draw will bring gifts soon.", right.centerX(),
+                 right.centerY() + 98.0f, 27.0f, colors::kSoft, Align::kCenter);
+        ui.label("Nothing to show", details.centerX(), details.centerY(), 25.0f, colors::kSoft.withAlpha(0.6f), Align::kCenter);
+    } else {
+        drawBagGrid(ui, grid, tiles);
+        if (tiles.empty()) {
+            ui.label("Nothing here yet. Look for items inside houses.", grid.centerX(), grid.centerY(), 27.0f, colors::kSoft,
+                     Align::kCenter);
+        } else {
+            drawBagDetails(ui, details, bagChosen_);
+        }
+    }
+
+    // Below: drop, and how full the bag is.
+    const Rect row{box.x, body.bottom() + 12.0f, box.w, 80.0f};
+    const Color dark = rgb(0x0A1130);
+    draw.panel(row.grown(5.0f), {dark, dark, {}, 0.0f, 12.0f, 0.0f});
+    const Inventory& bag = match_.battle().bag();
+    const bool canDrop = !tiles.empty() && bagPage_ == BagPage::kBackpack && bagTab_ != BagTab::kGift &&
+                         bagChosen_.kind == BagTile::Kind::kLoot;
+    const auto dropButton = [&](std::string_view name, const char* text, Rect r, int amount) {
+        const Ui::Touch touch = ui.touch(name, r);
+        const Color ink = canDrop ? colors::kWhite : colors::kSoft.withAlpha(0.35f);
+        cutPanel(draw, r, touch.held && canDrop ? rgb(0x2A56B8) : rgb(0x14255E), rgb(0x0D1740),
+              canDrop ? rgb(0x46B4FF) : Color{70, 110, 180, 120}, 12.0f, 3.0f);
+        draw.icon(Icon::kTrash, r.x + 52.0f, r.centerY(), 42.0f, ink);
+        ui.label(text, r.x + 88.0f, r.centerY(), 32.0f, ink, Align::kLeft, Face::kTitle);
+        if (touch.clicked && canDrop) {
+            match_.drop(bagChosen_.loot, amount);
+        }
+    };
+    const bool ammo = bagChosen_.loot == Loot::kRifleAmmo || bagChosen_.loot == Loot::kPistolAmmo;
+    dropButton("bag drop all", "DROP ALL", {row.x, row.y, 266.0f, row.h}, bag.count(bagChosen_.loot));
+    dropButton("bag drop", ammo ? "DROP 30" : "DROP 1", {row.x + 282.0f, row.y, 250.0f, row.h}, ammo ? 30 : 1);
+
+    const Rect more{row.right() - 78.0f, row.y + 1.0f, 78.0f, 78.0f};
+    const float part = static_cast<float>(bag.used()) / static_cast<float>(bag.space());
+    ui.title(std::to_string(bag.used()) + "/" + std::to_string(bag.space()), more.x - 22.0f, row.y + 28.0f, 38.0f,
+             part > 0.9f ? rgb(0xFF8A80) : colors::kWhite, Align::kRight);
+    const Rect bar{more.x - 322.0f, row.y + 58.0f, 300.0f, 12.0f};
+    draw.panel(bar, {colors::kNavy, colors::kNavy, colors::kWhite.withAlpha(0.4f), 1.5f, 5.0f, 0.0f});
+    if (part > 0.01f) {
+        const Color fill = part > 0.9f ? rgb(0xFF6A5A) : colors::kGold;
+        draw.panel({bar.x + 2.0f, bar.y + 2.0f, (bar.w - 4.0f) * std::min(1.0f, part), 8.0f}, {fill, fill, {}, 0.0f, 4.0f, 0.0f});
+    }
+    const Ui::Touch plus = ui.touch("bag more", more);
+    cutPanel(draw, more, plus.held ? rgb(0x2A56B8) : rgb(0x14255E), rgb(0x0D1740), rgb(0x46B4FF), 12.0f, 3.0f);
+    draw.icon(Icon::kPlus, more.centerX(), more.centerY(), 44.0f, colors::kWhite);
+    if (plus.clicked) {
+        const int level = bag.packLevel();
+        toast(level == Inventory::kBestPack
+                  ? "You have the best backpack"
+                  : "Find a level " + std::to_string(level + 1) + " backpack for " +
+                        std::to_string(Inventory::kSpace[level + 1]) + " space");
+    }
+    if (closing.clicked) {
+        popup_ = Popup::kNone;
+    }
+}
+
+}  // namespace totoyo

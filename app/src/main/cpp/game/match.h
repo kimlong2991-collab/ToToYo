@@ -9,6 +9,7 @@
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
 #include "scenes/hero_motion.h"
+#include "scenes/thumbnails.h"
 #include "ui/match_controls.h"
 #include "ui/ui.h"
 #include "world/player.h"
@@ -21,6 +22,7 @@ namespace totoyo {
 struct MatchModels {
     WorldView world;
     BattleModels battle;
+    Thumbnails pictures;
     Mesh plane;
     Mesh parachute;
 
@@ -39,7 +41,11 @@ public:
     void draw(SceneRenderer& renderer, const MatchModels& models, const Hero& hero, float aspect,
               float seconds, std::size_t sky, GLuint skyTexture) const;
     // renderer is the one that has just drawn the world.
-    void drawControls(Ui& ui, const SceneRenderer& renderer, GLuint mapPicture) const;
+    void drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModels& models) const;
+    // Puts something from the bag on the ground.
+    void drop(Loot loot, int amount);
+    // Look of the backpack, a place in kPacks.
+    void setPackDesign(std::size_t design) { packDesign_ = design; }
     void drawMap(Ui& ui, Rect rect) const;
 
     bool wantsPause() const { return controls_.pressed(MatchButton::kPause); }
@@ -77,6 +83,7 @@ private:
     void drawCrosshair(Ui& ui) const;
     void drawHits(Ui& ui, const SceneRenderer& renderer) const;
     void drawWeapons(Ui& ui) const;
+    void drawNearby(Ui& ui, const Thumbnails& pictures) const;
     void drawHealth(Ui& ui) const;
     void drawCompass(Ui& ui) const;
     void drawMiniMap(Ui& ui, GLuint mapPicture) const;
@@ -97,6 +104,7 @@ private:
     float sinceShot_ = 10.0f;
     float sinceEliminated_ = 0.0f;
     int stepsHeard_ = 0;
+    std::size_t packDesign_ = 0;
     Travel lastTravel_ = Travel::kPlane;
     bool aimOn_ = false;
     bool throwing_ = false;

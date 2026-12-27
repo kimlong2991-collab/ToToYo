@@ -46,7 +46,7 @@ uniform sampler2D uPicture;
 out vec4 fragColor;
 void main() {
     if (vMode.y > 1.5) {
-        fragColor = vec4(texture(uPicture, vPlace).rgb, 1.0);
+        fragColor = texture(uPicture, vPlace) * vColor;
         return;
     }
     float alpha;
@@ -133,7 +133,18 @@ void UiRenderer::begin(int screenWidth, int screenHeight, float unitsPerPixel) {
     vertices_.clear();
 }
 
+void UiRenderer::setPicture(GLuint texture) {
+    if (texture != picture_) {
+        flush();
+        picture_ = texture;
+    }
+}
+
 void UiRenderer::end() {
+    flush();
+}
+
+void UiRenderer::flush() {
     if (vertices_.empty()) {
         return;
     }
@@ -253,10 +264,10 @@ void UiRenderer::text(std::string_view text, float x, float y, const TextStyle& 
     run(style.color, 0.0f);
 }
 
-void UiRenderer::picture(Rect rect, float u0, float v0, float u1, float v1) {
+void UiRenderer::picture(Rect rect, float u0, float v0, float u1, float v1, Color color) {
     const float k = pixelsPerUnit_;
     const auto corner = [&](float x, float y, float u, float v) {
-        return Vertex{x * k, y * k, u, v, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode};
+        return Vertex{x * k, y * k, u, v, color, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode};
     };
     add({corner(rect.x, rect.y, u0, v0), corner(rect.right(), rect.y, u1, v0),
          corner(rect.right(), rect.bottom(), u1, v1), corner(rect.x, rect.bottom(), u0, v1)});

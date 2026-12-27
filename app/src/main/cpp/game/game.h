@@ -46,7 +46,8 @@ public:
     Mixer& mixer() { return mixer_; }
 
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
-    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kQuit };
+    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky,
+                       kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -66,14 +67,14 @@ private:
         GLuint sky = 0;
     };
     // What the side panel in the lobby shows.
-    enum class Wardrobe { kClosed, kStore, kOutfits, kBlades, kPets, kSkies };
+    enum class Wardrobe { kClosed, kStore, kOutfits, kBlades, kPets, kSkies, kPacks };
     struct Choice {
         Shelf shelf = Shelf::kOutfit;
         std::size_t item = 0;
     };
 
     void go(Screen next);
-    void openPopup(Popup popup) { popup_ = popup; }
+    void openPopup(Popup popup);
     void toast(std::string text);
     void store();
 
@@ -102,7 +103,28 @@ private:
     void drawPetals(Ui& ui);
     void drawPopup(Ui& ui);
     void drawSettings(Ui& ui, Rect box);
-    void drawBag(Ui& ui, Rect box);
+    void drawLucky(Ui& ui, Rect box);
+
+    // The backpack screen of the match, in backpack_screen.cpp.
+    enum class BagPage { kBackpack, kCharacter, kVehicle };
+    enum class BagTab { kAll, kWeapon, kItem, kSupply, kGift };
+    struct BagTile {
+        enum class Kind { kLoot, kPack, kOutfit };
+        Kind kind = Kind::kLoot;
+        Loot loot = Loot::kRifle;
+        std::size_t item = 0;  // place on the shelf
+        int count = 1;
+        bool inUse = false;
+
+        bool same(const BagTile& other) const {
+            return kind == other.kind && loot == other.loot && item == other.item;
+        }
+    };
+    std::vector<BagTile> bagTiles() const;
+    void drawBackpack(Ui& ui);
+    void drawBagDetails(Ui& ui, Rect rect, const BagTile& tile);
+    void drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles);
+    void useBagTile(const BagTile& tile);
     void drawGameData(Ui& ui, Rect box);
     void drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines);
     void drawToast(Ui& ui);
@@ -135,6 +157,10 @@ private:
     bool worldBuilt_ = false;
     Wardrobe wardrobe_ = Wardrobe::kClosed;
     Choice preview_;
+    BagPage bagPage_ = BagPage::kBackpack;
+    BagTab bagTab_ = BagTab::kAll;
+    BagTile bagChosen_;
+    Popup settingsBack_ = Popup::kNone;  // where the settings return to
     float panelOpen_ = 0.0f;
     float heroTurn_ = 0.0f;
 

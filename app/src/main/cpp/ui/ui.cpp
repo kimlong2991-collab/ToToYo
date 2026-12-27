@@ -180,7 +180,9 @@ bool Ui::menuButton(std::string_view name, std::string_view text, Icon icon, Rec
     draw_.panel(rect, style);
     draw_.icon(icon, rect.x + 46.0f, rect.centerY(), 40.0f,
                selected ? rgb(0x9BE4FF) : colors::kWhite);
-    label(text, rect.x + 80.0f, rect.centerY(), 28.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+    const float width = font_.measure(Face::kTitle, 28.0f, text);
+    label(text, rect.x + 80.0f, rect.centerY(), 28.0f * std::min(1.0f, (rect.w - 96.0f) / width), colors::kWhite,
+          Align::kLeft, Face::kTitle);
     if (dot) {
         draw_.panel({rect.right() - 14.0f, rect.y - 8.0f, 22.0f, 22.0f},
                     {colors::kRed, colors::kRed, colors::kWhite, 2.5f, 11.0f, 0.0f});

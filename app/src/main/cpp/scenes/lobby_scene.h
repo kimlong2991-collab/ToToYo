@@ -15,7 +15,8 @@ public:
     // shift moves the hero sideways to make room for a panel, in half-screens.
     // turn spins the hero, in radians.
     void draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect,
-              float seconds, float shift, float turn, std::size_t sky, GLuint skyTexture) const;
+              float seconds, float shift, float turn, std::size_t sky, GLuint skyTexture, const GearModels* gear = nullptr,
+              std::size_t packDesign = 0, int packLevel = 0) const;
 
 private:
     Mesh plaza_;

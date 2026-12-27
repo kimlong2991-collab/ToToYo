@@ -50,6 +50,7 @@ bool Game::createGpu() {
         gpu_->lobby.build();
         applySky();
         gpu_->match.build();
+        gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear);
         worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
     } else {
         loadStep_ = 0;
@@ -68,6 +69,7 @@ void Game::releaseGpu() {
     gpu_->scene.destroy();
     gpu_->target.destroy();
     gpu_->match.world.destroy();
+    gpu_->match.pictures.destroy();
     ui_.reset();
     gpu_.reset();
 }
@@ -81,6 +83,17 @@ void Game::store() {
 void Game::toast(std::string text) {
     toast_ = std::move(text);
     toastLeft_ = 2.2f;
+}
+
+void Game::openPopup(Popup popup) {
+    if (popup == Popup::kSettings) {
+        settingsBack_ = popup_;
+    } else if (popup == Popup::kBag && popup_ != Popup::kBag) {
+        bagPage_ = BagPage::kBackpack;
+        bagTab_ = BagTab::kAll;
+        bagChosen_ = {BagTile::Kind::kPack, Loot::kBackpack, save_.wornOn(Shelf::kPack), 1, true};
+    }
+    popup_ = popup;
 }
 
 void Game::go(Screen next) {
@@ -160,7 +173,10 @@ void Game::stepLoading(float stepSeconds) {
                 world_.generate();
             }
             break;
-        case 4: gpu_->match.build(); break;
+        case 4:
+            gpu_->match.build();
+            gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear);
+            break;
         case 5:
             worldBuilt_ = worldBuilt_ || gpu_->match.world.buildSome(world_, 4);
             done = worldBuilt_;
@@ -220,11 +236,11 @@ void Game::handleBack() {
     }
     backPressed_ = false;
     if (popup_ != Popup::kNone) {
-        // Settings inside a match go back to the pause menu.
+        // Settings go back to the menu that opened them.
         if (popup_ == Popup::kOut) {
             go(Screen::kLobby);
         }
-        popup_ = screen_ == Screen::kMatch && popup_ == Popup::kSettings ? Popup::kPause : Popup::kNone;
+        popup_ = popup_ == Popup::kSettings ? settingsBack_ : Popup::kNone;
     } else if (screen_ == Screen::kMatch) {
         openPopup(Popup::kPause);
     } else if (screen_ == Screen::kTitle) {
@@ -308,8 +324,10 @@ void Game::stepSounds() {
 void Game::drawWorld(float aspect) {
     const std::size_t sky = skyInUse();
     if (screen_ == Screen::kLobby) {
+        const bool trying = wardrobe_ != Wardrobe::kClosed && preview_.shelf == Shelf::kPack;
+        const std::size_t pack = trying ? preview_.item : save_.wornOn(Shelf::kPack);
         gpu_->lobby.draw(gpu_->scene, gpu_->hero, gpu_->pet, aspect, seconds_, panelOpen_ * -0.34f,
-                         heroTurn_, sky, gpu_->sky);
+                         heroTurn_, sky, gpu_->sky, &gpu_->match.battle.gear, pack, 3);
     } else if (screen_ == Screen::kMatch) {
         match_.draw(gpu_->scene, gpu_->match, gpu_->hero, aspect, seconds_, sky, gpu_->sky);
     } else {
@@ -338,6 +356,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     bool still = nextScreen_ == screen_ && fade_ < 0.5f;
     if (screen_ == Screen::kMatch) {
         constexpr float kLookSpeeds[] = {0.65f, 1.0f, 1.5f};
+        match_.setPackDesign(save_.wornOn(Shelf::kPack));
         match_.update(ui, events, ui.unitsPerPixel(), still && popup_ == Popup::kNone,
                       kLookSpeeds[save_.lookSpeed], stepSeconds);
         if (match_.wantsPause()) {
@@ -374,7 +393,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         case Screen::kTitle: drawTitle(ui); break;
         case Screen::kLobby: drawLobby(ui); break;
         case Screen::kMatchLoading: drawLoading(ui, "Flying to the island...", matchLoad_); break;
-        case Screen::kMatch: match_.drawControls(ui, gpu_->scene, gpu_->match.world.mapPicture()); break;
+        case Screen::kMatch: match_.drawControls(ui, gpu_->scene, gpu_->match); break;
     }
     ui.setEnabled(still);
     if (popup_ != Popup::kNone) {

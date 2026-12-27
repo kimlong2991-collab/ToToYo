@@ -602,19 +602,24 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
                          Mat4::rotationX(0.30f + flutter * 0.13f + static_cast<float>(i) * 0.34f) *
                          Mat4::rotationZ(-1.05f));
     }
-    if (gear != nullptr && pose.pack) {
-        renderer.mesh((*gear)[Gear::kBackpack],
-                      chest * Mat4::translation({0.0f, 0.015f, -0.215f}) * Mat4::rotationY(3.14159f),
+    const float thick = pose.pack > 0 ? GearModels::kPackDepth[pose.pack - 1] : 0.0f;
+    if (gear != nullptr && pose.pack > 0) {
+        renderer.mesh(gear->backpack(pose.packDesign, pose.pack),
+                      chest * Mat4::translation({0.0f, 0.400f - GearModels::kPackHeight[pose.pack - 1],
+                                                 -0.112f - thick * 0.5f}) *
+                          Mat4::rotationY(3.14159f) *
+                          Mat4::scaling({0.90f + 0.09f * static_cast<float>(pose.pack),
+                                         0.94f + 0.06f * static_cast<float>(pose.pack), 1.0f}),
                       kOutline);
     }
-    const float behind = pose.pack ? -0.335f : -0.170f;
+    const float behind = pose.pack > 0 ? -0.165f - thick : -0.170f;
     if (gear != nullptr && pose.rifleOnBack) {
         renderer.mesh((*gear)[Gear::kRifle],
                       chest * Mat4::translation({0.03f, 0.18f, behind}) * Mat4::rotationZ(-0.55f) *
                           Mat4::rotationX(-1.5707963f) * Mat4::rotationZ(1.5707963f),
                       kOutline);
     }
-    if (armed || pose.rifleOnBack || pose.pack) {
+    if (armed || pose.rifleOnBack || (pose.pack > 0 && !pose.bladeInHand)) {
         return;  // guns take the place of the sword
     }
     const Mat4 blade =

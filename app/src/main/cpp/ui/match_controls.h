@@ -8,7 +8,8 @@ namespace totoyo {
 
 enum class MatchButton {
     kNone, kJump, kCrouch, kProne, kSprint, kAct, kPause, kMap,
-    kFire, kFireLeft, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kPistol, kFists
+    kFire, kFireLeft, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kPistol, kFists,
+    kPick0, kPick1, kPick2, kPick3, kPick4, kPick5  // rows of the item list
 };
 
 // Touch controls for the match. Every finger has its own job: one can steer while another looks

@@ -38,7 +38,8 @@ struct HeroPose {
     float kick = 0.0f;      // recoil, 0 to 1
     float reload = 0.0f;    // 0 to 1 while the other hand changes the magazine
     bool rifleOnBack = false;
-    bool pack = false;
+    int pack = 0;            // level of the backpack, 0: none
+    std::size_t packDesign = 0;
 };
 
 // The player's character: stiff parts moved by joints, so any pose or animation is possible.

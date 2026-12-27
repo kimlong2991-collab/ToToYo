@@ -63,9 +63,10 @@ public:
     // y is the middle of the capital letters.
     void text(std::string_view text, float x, float y, const TextStyle& style);
     void icon(Icon icon, float centerX, float centerY, float size, Color color);
-    // Pictures use one texture per frame, set before the first picture. u and v go from 0 to 1.
-    void setPicture(GLuint texture) { picture_ = texture; }
-    void picture(Rect rect, float u0, float v0, float u1, float v1);
+    // Texture for the next pictures. Changing it often in one frame costs time.
+    void setPicture(GLuint texture);
+    // u and v go from 0 to 1. A see-through color makes the picture see-through too.
+    void picture(Rect rect, float u0, float v0, float u1, float v1, Color color = {});
     // Round cut-out around a place in the picture.
     void pictureCircle(float centerX, float centerY, float radius, float u, float v, float reach);
 
@@ -82,6 +83,7 @@ private:
                Color bottom);
     void glyph(const Glyph& glyph, float x, float y, float size, Color color, float grow);
     void add(const Vertex (&corners)[4]);
+    void flush();
 
     const Font* font_ = nullptr;
     ShaderProgram program_;

@@ -7,8 +7,8 @@
 
 namespace totoyo {
 
-enum class Shelf { kOutfit, kBlade, kPet, kSky };
-constexpr std::size_t kShelfCount = 4;
+enum class Shelf { kOutfit, kBlade, kPet, kSky, kPack };
+constexpr std::size_t kShelfCount = 5;
 
 // What an item changes in the 3D world. Each shelf uses the colors in its own way.
 struct Item {
@@ -48,6 +48,18 @@ constexpr std::array<Item, 4> kSkies{{
     {"night", "Moon Night", 0, rgb(0x080C2C), rgb(0x96A8E2), true},
 }};
 
+// Designs of the backpack. Each has a small, a medium and a large form for level 1, 2 and 3.
+constexpr std::array<Item, 8> kPacks{{
+    {"dragon", "Red Dragon", 0, rgb(0x1D1D25), rgb(0xE0202C)},
+    {"ranger", "Forest Ranger", 0, rgb(0x5E6E38), rgb(0xC9B36A)},
+    {"frost", "Frost Armor", 500, rgb(0xC9DDF2), rgb(0x2C7BE8)},
+    {"volt", "Volt Runner", 600, rgb(0x20252F), rgb(0x2FB4FF)},
+    {"amethyst", "Amethyst Core", 700, rgb(0x2A2438), rgb(0xB04CFF)},
+    {"bunny", "Pink Bunny", 800, rgb(0xF27FB4), rgb(0xFFD3E6)},
+    {"panda", "Little Panda", 800, rgb(0xF6F4F0), rgb(0x22222A)},
+    {"cat", "Lucky Cat", 1000, rgb(0xF2A92E), rgb(0xD9202C)},
+}};
+
 struct ItemList {
     const Item* items;
     std::size_t count;
@@ -59,6 +71,7 @@ constexpr ItemList itemsOn(Shelf shelf) {
         case Shelf::kBlade: return {kBlades.data(), kBlades.size()};
         case Shelf::kPet: return {kPets.data(), kPets.size()};
         case Shelf::kSky: return {kSkies.data(), kSkies.size()};
+        case Shelf::kPack: return {kPacks.data(), kPacks.size()};
     }
     return {nullptr, 0};
 }

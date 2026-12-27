@@ -32,6 +32,22 @@ void arrow(UiRenderer& draw, float x, float y, float heading, float size, Color 
     draw.polygon({at(0.0f, -1.0f), at(0.74f, 0.84f), at(0.0f, 0.44f), at(-0.74f, 0.84f)}, color);
 }
 
+// Rows with things to pick up, right of the crosshair.
+Rect nearbyRow(const Ui& ui, int row) {
+    const float left = std::max(ui.width() * 0.5f + 66.0f, ui.right() - 812.0f);
+    return {left, 262.0f + 62.0f * static_cast<float>(row), ui.right() - 508.0f - left, 56.0f};
+}
+
+// The rifle on top, pistol and fists side by side below it.
+Rect weaponBox(const Ui& ui, std::size_t weapon) {
+    constexpr float kWidth = 344.0f;
+    const float left = ui.right() - kWidth - 2.0f;
+    constexpr float kHalf = kWidth * 0.5f - 3.0f;
+    return weapon == 0   ? Rect{left, 10.0f, kWidth, 128.0f}
+           : weapon == 1 ? Rect{left, 144.0f, kHalf, 112.0f}
+                         : Rect{left + kHalf + 6.0f, 144.0f, kHalf, 112.0f};
+}
+
 }  // namespace
 
 void MatchModels::build() {
@@ -117,7 +133,13 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         }
         constexpr MatchButton kSlots[] = {MatchButton::kRifle, MatchButton::kPistol, MatchButton::kFists};
         for (std::size_t i = 0; i < kWeaponCount; ++i) {
-            buttons.push_back({kSlots[i], right - 136.0f, 54.0f + 70.0f * static_cast<float>(i), 32.0f, 132.0f});
+            const Rect box = weaponBox(ui, i);
+            buttons.push_back({kSlots[i], box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
+        }
+        for (std::size_t i = 0; i < battle_.nearby().size(); ++i) {
+            const Rect row = nearbyRow(ui, static_cast<int>(i));
+            buttons.push_back({static_cast<MatchButton>(static_cast<int>(MatchButton::kPick0) + static_cast<int>(i)),
+                               row.centerX(), row.centerY(), row.h * 0.5f + 3.0f, row.w * 0.5f});
         }
     }
     controls_.layout(ui, std::move(buttons));
@@ -209,7 +231,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.pitch = pitch_;
     hands.reload = bag.reloadProgress();
     hands.rifleOnBack = bag.owns(Weapon::kRifle) && bag.current() != Weapon::kRifle;
-    hands.pack = bag.hasBackpack();
+    hands.pack = bag.packLevel();
+    hands.packDesign = packDesign_;
+    hands.strafe = input.face;
     hands.punch = battle_.punched();
     hands.shot = battle_.shot();
     hands.thrown = battle_.thrown();
@@ -267,7 +291,17 @@ void Match::updateBattle(float stepSeconds) {
     constexpr MatchButton kSlots[] = {MatchButton::kRifle, MatchButton::kPistol, MatchButton::kFists};
     for (int i = 0; i < 3; ++i) {
         if (controls_.pressed(kSlots[i])) {
-            input.select = i;
+            // Touching the weapon in the hands reloads it.
+            if (static_cast<int>(bag.current()) == i) {
+                input.reload = true;
+            } else {
+                input.select = i;
+            }
+        }
+    }
+    for (int i = 0; i < static_cast<int>(Battle::kMostNearby); ++i) {
+        if (controls_.pressed(static_cast<MatchButton>(static_cast<int>(MatchButton::kPick0) + i))) {
+            input.pick = i;
         }
     }
     input.handsFree = onFeet() && alive;
@@ -296,34 +330,37 @@ void Match::updateBattle(float stepSeconds) {
 }
 
 void Match::updateCamera(float stepSeconds) {
-    float reach = 3.7f;
-    float height = 1.62f;
-    float shoulder = 0.48f;
+    float reach = 2.75f;
+    float height = 1.42f;
+    float shoulder = 0.50f;
     switch (player_.travel()) {
         case Travel::kPlane: reach = 34.0f; height = 2.0f; shoulder = 0.0f; break;
         case Travel::kFalling: reach = 6.0f; height = 1.1f; shoulder = 0.0f; break;
         case Travel::kGliding: reach = 10.0f; height = 3.0f; shoulder = 0.0f; break;
-        case Travel::kSwimming: reach = 4.4f; height = 1.55f; break;
+        case Travel::kSwimming: reach = 3.2f; height = 1.50f; break;
         default:
             if (player_.stance() == Stance::kCrouch) {
-                height = 1.18f;
+                height = 1.05f;
+                reach = 2.45f;
             } else if (player_.stance() == Stance::kProne) {
-                height = 0.72f;
-                reach = 3.9f;
+                height = 0.66f;
+                reach = 2.9f;
             }
             break;
     }
     const float ease = cameraNew_ ? 1.0f : 1.0f - std::exp(-stepSeconds * 9.0f);
     aim_ += ((aimOn_ ? 1.0f : 0.0f) - aim_) * (cameraNew_ ? 1.0f : 1.0f - std::exp(-stepSeconds * 14.0f));
-    reach += (2.0f - reach) * aim_;
-    shoulder += 0.20f * aim_;
+    // With a backpack on, the camera needs to go further to the side.
+    const bool loadedBack = battle_.bag().packLevel() > 0;
+    reach += ((loadedBack ? 2.30f : 1.95f) - reach) * aim_;
+    shoulder += (loadedBack ? 0.36f : 0.18f) * aim_;
     if (eliminated_) {
         height = 0.9f;
         reach = 5.5f;
     }
     pivotHeight_ += (height - pivotHeight_) * ease;
     // A wider view makes speed feel faster.
-    const float wide = player_.sprinting() || player_.travel() == Travel::kFalling ? 62.0f : 55.0f;
+    const float wide = player_.sprinting() || player_.travel() == Travel::kFalling ? 59.0f : 55.0f;
     const float zoomed = battle_.bag().current() == Weapon::kRifle ? 30.0f : 38.0f;
     camera_.verticalDegrees += (wide + (zoomed - wide) * aim_ - camera_.verticalDegrees) *
                                (aimOn_ ? ease : ease * 0.6f);
@@ -382,12 +419,12 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     const Vec3 center = at + ahead * (radius * 0.62f) + Vec3{0.0f, -high * 0.8f, 0.0f};
     renderer.shadows(center, radius, [&] {
         drawPlayer();
-        battle_.draw(renderer, models.battle, camera_.eye, seconds);
+        battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
         models.world.draw(renderer, camera_.eye);
     });
     renderer.startPicture();
     drawPlayer();
-    battle_.draw(renderer, models.battle, camera_.eye, seconds);
+    battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
     models.world.draw(renderer, camera_.eye);
     if (high < 30.0f) {
         constexpr float kGrassRange[] = {0.0f, 26.0f, 42.0f};
@@ -406,6 +443,10 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         renderer.groundShadow({at.x, floor + 0.04f, at.z}, spot, normal);
     }
     battle_.drawEffects(renderer, models.battle, camera_.eye, seconds);
+}
+
+void Match::drop(Loot loot, int amount) {
+    battle_.drop(world_, loot, amount, player_.position(), player_.heading(), cues_);
 }
 
 Mat4 Match::playerPlace() const {
@@ -573,7 +614,7 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
     for (auto note = battle_.notes().rbegin(); note != battle_.notes().rend(); ++note) {
         const float alpha = std::min(1.0f, (2.6f - note->age) * 2.5f);
         constexpr Icon kIcons[kLootCount] = {Icon::kRifle, Icon::kPistol, Icon::kBullet, Icon::kBullet,
-                                             Icon::kGrenade, Icon::kMedkit, Icon::kBag};
+                                             Icon::kGrenade, Icon::kMedkit, Icon::kCan, Icon::kBag};
         const float width = ui.font().measure(Face::kBody, 25.0f, note->text) + 74.0f;
         const Rect box{ui.width() * 0.5f - width * 0.5f, y - 20.0f, width, 40.0f};
         const Color back = Color{9, 16, 44, 255}.withAlpha(alpha * 0.62f);
@@ -587,32 +628,120 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
 
 void Match::drawWeapons(Ui& ui) const {
     const Inventory& bag = battle_.bag();
-    constexpr Icon kIcons[] = {Icon::kRifle, Icon::kPistol, Icon::kFist};
+    UiRenderer& draw = ui.draw();
     for (std::size_t i = 0; i < kWeaponCount; ++i) {
         const auto weapon = static_cast<Weapon>(i);
-        const Rect box{ui.right() - 268.0f, 22.0f + 70.0f * static_cast<float>(i), 264.0f, 64.0f};
+        const Rect box = weaponBox(ui, i);
         const bool on = bag.current() == weapon;
         const bool owned = bag.owns(weapon);
         if (on) {
-            ui.draw().glow(box, colors::kGold.withAlpha(0.35f), 14.0f, 8.0f);
+            draw.glow(box, colors::kLine.withAlpha(0.55f), 12.0f, 6.0f);
         }
-        const Color fill = on ? Color{36, 58, 122, 215} : Color{9, 16, 44, 150};
-        ui.draw().panel(box, {fill, fill, on ? colors::kGold : colors::kWhite.withAlpha(0.28f),
-                              on ? 3.5f : 2.0f, 8.0f, 0.0f});
-        const Color ink = owned ? colors::kWhite : colors::kWhite.withAlpha(0.28f);
-        ui.draw().icon(kIcons[i], box.x + 52.0f, box.centerY(), i == 0 ? 66.0f : 46.0f, ink);
-        if (weapon == Weapon::kFists) {
-            ui.label("Fists", box.right() - 20.0f, box.centerY(), 25.0f, ink, Align::kRight);
-        } else if (!owned) {
-            ui.label("Empty", box.right() - 20.0f, box.centerY(), 23.0f, ink, Align::kRight);
+        draw.panel(box, {on ? Color{30, 58, 124, 225} : Color{14, 26, 66, 175},
+                         on ? Color{14, 30, 78, 225} : Color{9, 16, 44, 175},
+                         on ? colors::kLine.withAlpha(1.0f) : colors::kWhite.withAlpha(0.22f), on ? 3.0f : 2.0f,
+                         6.0f, 0.0f});
+        // Cut corner.
+        draw.polygon({{box.right() - 22.0f, box.y}, {box.right(), box.y}, {box.right(), box.y + 22.0f}},
+                     on ? colors::kLine.withAlpha(1.0f) : colors::kWhite.withAlpha(0.30f));
+        const Color ink = owned ? colors::kWhite : colors::kWhite.withAlpha(0.25f);
+        const auto rounds = [&](float x, float y, float size, float spareSize) {
+            const std::string loaded = std::to_string(bag.loaded(weapon));
+            const bool few = bag.loaded(weapon) <= kWeapons[i].magazine / 5;
+            ui.label(loaded, x, y, size, few ? rgb(0xFF7A6A) : colors::kWhite, Align::kLeft, Face::kTitle);
+            ui.label("/" + std::to_string(bag.spare(weapon)),
+                     x + ui.font().measure(Face::kTitle, size, loaded) + 7.0f, y + size * 0.13f, spareSize,
+                     colors::kWhite, Align::kLeft, Face::kTitle);
+        };
+        const auto bar = [&](Rect rect) {
+            const float part = kWeapons[i].magazine > 0 ? static_cast<float>(bag.loaded(weapon)) /
+                                                              static_cast<float>(kWeapons[i].magazine)
+                                                        : 0.0f;
+            const Color back = colors::kWhite.withAlpha(0.22f);
+            draw.panel(rect, {back, back, {}, 0.0f, 2.0f, 0.0f});
+            if (part > 0.0f) {
+                draw.panel({rect.x, rect.y, rect.w * std::min(1.0f, part), rect.h},
+                           {colors::kWhite, colors::kWhite, {}, 0.0f, 2.0f, 0.0f});
+            }
+        };
+        if (weapon == Weapon::kRifle) {
+            draw.icon(Icon::kRifle, box.right() - 100.0f, box.y + 46.0f, 172.0f, ink);
+            if (!owned) {
+                ui.label("Empty", box.x + 18.0f, box.y + 46.0f, 30.0f, ink);
+                continue;
+            }
+            rounds(box.x + 16.0f, box.y + 40.0f, 52.0f, 27.0f);
+            const bool quick = on && bag.canReload();
+            ui.label(quick ? "Quick Reload" : bag.reloading() && on ? "Reloading..." : kWeapons[i].name, box.x + 17.0f,
+                     box.y + 86.0f, 24.0f, quick ? colors::kGoldLight : colors::kWhite, Align::kLeft, Face::kTitle);
+            bar({box.x + 14.0f, box.bottom() - 20.0f, box.w - 28.0f, 9.0f});
+        } else if (weapon == Weapon::kPistol) {
+            draw.icon(Icon::kPistol, box.x + 80.0f, box.y + 37.0f, 66.0f, ink);
+            if (!owned) {
+                ui.label("Empty", box.centerX(), box.bottom() - 24.0f, 24.0f, ink, Align::kCenter);
+                continue;
+            }
+            rounds(box.x + 14.0f, box.y + 80.0f, 31.0f, 22.0f);
+            bar({box.x + 12.0f, box.bottom() - 13.0f, box.w - 24.0f, 5.0f});
         } else {
-            const std::string spare = "/ " + std::to_string(bag.spare(weapon));
-            const int loaded = bag.loaded(weapon);
-            ui.label(spare, box.right() - 18.0f, box.centerY() + 2.0f, 24.0f, colors::kSoft, Align::kRight);
-            ui.label(std::to_string(loaded), box.right() - 100.0f, box.centerY(), 38.0f,
-                     loaded <= kWeapons[i].magazine / 5 ? rgb(0xFF7A6A) : colors::kWhite, Align::kRight,
-                     Face::kTitle);
+            draw.icon(Icon::kFist, box.centerX() + 10.0f, box.y + 45.0f, 72.0f, ink);
+            draw.icon(Icon::kInfinity, box.x + 30.0f, box.bottom() - 24.0f, 34.0f, ink);
         }
+    }
+}
+
+void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
+    const std::vector<std::size_t>& nearby = battle_.nearby();
+    if (nearby.empty()) {
+        return;
+    }
+    const Rect first = nearbyRow(ui, 0);
+    ui.title("Tap to pick up", first.x + 8.0f, first.y - 20.0f, 23.0f, colors::kWhite, Align::kLeft);
+    const Inventory& bag = battle_.bag();
+    for (std::size_t i = 0; i < nearby.size(); ++i) {
+        const LootItem& item = battle_.loot()[nearby[i]];
+        const Rect row = nearbyRow(ui, static_cast<int>(i));
+        const bool held = controls_.held(static_cast<MatchButton>(static_cast<int>(MatchButton::kPick0) + static_cast<int>(i)));
+        const bool fits = bag.room(item.loot, item.amount) > 0;
+        const Color fill = held ? Color{70, 110, 190, 230} : Color{12, 22, 58, 200};
+        ui.draw().panel(row, {fill, fill, fits ? colors::kLine.withAlpha(0.65f) : colors::kWhite.withAlpha(0.18f),
+                              2.0f, 7.0f, 0.0f});
+    }
+    // All pictures together, because every change between pictures and boxes costs time.
+    for (std::size_t i = 0; i < nearby.size(); ++i) {
+        const LootItem& item = battle_.loot()[nearby[i]];
+        const Rect row = nearbyRow(ui, static_cast<int>(i));
+        const Rect square{row.x + 4.0f, row.y + 1.0f, 54.0f, 54.0f};
+        const float opacity = bag.room(item.loot, item.amount) > 0 ? 1.0f : 0.45f;
+        if (item.loot == Loot::kBackpack) {
+            pictures.drawPack(ui.draw(), square, packDesign_, item.amount, opacity);
+        } else {
+            pictures.draw(ui.draw(), square, item.loot, opacity);
+        }
+    }
+    for (std::size_t i = 0; i < nearby.size(); ++i) {
+        const LootItem& item = battle_.loot()[nearby[i]];
+        const Rect row = nearbyRow(ui, static_cast<int>(i));
+        const bool weapon = item.loot == Loot::kRifle || item.loot == Loot::kPistol;
+        const bool pack = item.loot == Loot::kBackpack;
+        const bool fits = bag.room(item.loot, item.amount) > 0;
+        const Color ink = fits ? colors::kWhite : colors::kSoft.withAlpha(0.65f);
+        std::string right;
+        if (!fits) {
+            right = weapon ? "Owned" : pack ? "Worse" : "Full";
+        } else if (pack) {
+            right = "Lv." + std::to_string(item.amount);
+        } else if (!weapon) {
+            right = "x" + std::to_string(item.amount);
+        }
+        float free = row.w - 74.0f;
+        if (!right.empty()) {
+            ui.label(right, row.right() - 14.0f, row.centerY(), 23.0f, fits ? colors::kGoldLight : rgb(0xFF8A80),
+                     Align::kRight);
+            free -= ui.font().measure(Face::kBody, 23.0f, right) + 14.0f;
+        }
+        const float width = ui.font().measure(Face::kBody, 24.0f, lootName(item.loot));
+        ui.label(lootName(item.loot), row.x + 64.0f, row.centerY(), 24.0f * std::min(1.0f, free / width), ink);
     }
 }
 
@@ -641,7 +770,7 @@ void Match::drawHealth(Ui& ui) const {
     ui.label(text, rect.centerX(), rect.centerY(), 20.0f, weak ? colors::kWhite : colors::kInk, Align::kCenter);
 
     // How many targets went down.
-    const Rect count{middle + 352.0f, 14.0f, 132.0f, 58.0f};
+    const Rect count{middle + 340.0f, 14.0f, 132.0f, 58.0f};
     draw.panel(count, {Color{9, 16, 44, 150}, Color{9, 16, 44, 150}, {}, 0.0f, 6.0f, 0.0f});
     draw.icon(Icon::kTarget, count.x + 34.0f, count.centerY(), 38.0f, rgb(0xFF7A6A));
     ui.label(std::to_string(battle_.knockedDown()), count.right() - 38.0f, count.centerY(), 34.0f,
@@ -659,7 +788,7 @@ void Match::drawHealth(Ui& ui) const {
     }
 }
 
-void Match::drawControls(Ui& ui, const SceneRenderer& renderer, GLuint mapPicture) const {
+void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModels& models) const {
     if (eliminated_) {
         return;
     }
@@ -667,12 +796,13 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, GLuint mapPictur
         drawCrosshair(ui);
         drawHits(ui, renderer);
         drawWeapons(ui);
+        drawNearby(ui, models.pictures);
     }
     if (onFeet() || player_.travel() == Travel::kSwimming) {
         drawHealth(ui);
     }
     drawCompass(ui);
-    drawMiniMap(ui, mapPicture);
+    drawMiniMap(ui, models.world.mapPicture());
     UiRenderer& draw = ui.draw();
 
     const bool steers = player_.travel() != Travel::kPlane;
@@ -714,6 +844,12 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, GLuint mapPictur
             case MatchButton::kRifle:
             case MatchButton::kPistol:
             case MatchButton::kFists: continue;  // drawn with their ammo
+            case MatchButton::kPick0:
+            case MatchButton::kPick1:
+            case MatchButton::kPick2:
+            case MatchButton::kPick3:
+            case MatchButton::kPick4:
+            case MatchButton::kPick5: continue;  // drawn as a list
             case MatchButton::kFire:
             case MatchButton::kFireLeft:
                 icon = bag.current() == Weapon::kFists ? Icon::kFist : Icon::kBullet;
@@ -733,10 +869,11 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, GLuint mapPictur
                 count = bag.grenades();
                 break;
             case MatchButton::kMedkit:
-                icon = Icon::kMedkit;
-                count = bag.medkits();
+                // Shows what a touch would use.
+                icon = bag.medkits() > 0 || bag.drinks() == 0 ? Icon::kMedkit : Icon::kCan;
+                count = bag.medkits() > 0 ? bag.medkits() : bag.drinks();
                 on = bag.healing();
-                useful = bag.medkits() > 0 && (on || bag.health() < Inventory::kFullHealth);
+                useful = on || bag.canHeal(Loot::kMedkit) || bag.canHeal(Loot::kDrink);
                 break;
             case MatchButton::kBag: icon = Icon::kBag; break;
         }

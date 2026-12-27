@@ -8,6 +8,10 @@ grenades, medkits and backpacks. Shooting has recoil, spread, reloading, aiming 
 head. Until the bots arrive in phase 5, wooden targets near every place are there to shoot at.
 This version also has sounds, new graphics and up to 144 pictures per second.
 
+Things on the ground are picked up from a list. Without a backpack there is space for 80, with
+level 1, 2 and 3 for 130, 180 and 250. A round needs 1, a drink 5, a grenade 10 and a medkit 15.
+Backpacks come in eight designs, chosen in the lobby or on the backpack screen.
+
 | Phase | Content |
 | --- | --- |
 | 1 | Triangle app and GitHub Actions APK build |

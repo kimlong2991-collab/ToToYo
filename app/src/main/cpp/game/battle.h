@@ -15,7 +15,7 @@ namespace totoyo {
 
 struct LootItem {
     Loot loot = Loot::kRifleAmmo;
-    int amount = 1;
+    int amount = 1;  // pieces. Weapons: what is loaded. Backpacks: the level.
     Vec3 place;
     bool taken = false;
 };
@@ -66,6 +66,7 @@ struct BattleInput {
     bool holdGrenade = false;
     bool throwGrenade = false;
     int select = -1;       // a Weapon
+    int pick = -1;         // a place in nearby()
     // Where the player is.
     bool handsFree = true;  // not swimming or in the air under a parachute
     Vec3 feet;
@@ -85,7 +86,8 @@ public:
     // Results that the match needs are in the functions below.
     void update(const WorldMap& world, const BattleInput& input, float stepSeconds,
                 std::vector<SoundCue>& cues);
-    void draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds) const;
+    void draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds,
+              std::size_t packDesign) const;
     // Light, smoke and marks. Call after the sky.
     void drawEffects(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds) const;
 
@@ -93,6 +95,13 @@ public:
     const Inventory& bag() const { return bag_; }
     const std::vector<LootItem>& loot() const { return loot_; }
     const std::vector<Target>& targets() const { return targets_; }
+
+    // Things within reach of the player, as places in loot(). They stay there until picked.
+    static constexpr std::size_t kMostNearby = 6;
+    const std::vector<std::size_t>& nearby() const { return nearby_; }
+    // Puts something from the bag on the ground. Returns false if there was nothing.
+    bool drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float heading,
+              std::vector<SoundCue>& cues);
 
     bool shot() const { return shot_; }
     bool punched() const { return punched_; }
@@ -153,7 +162,8 @@ private:
     static bool fly(const WorldMap& world, Vec3* place, Vec3* velocity, float step);
 
     float random();
-    void collect(const WorldMap& world, Vec3 feet, std::vector<SoundCue>& cues);
+    void lookAround(const WorldMap& world, Vec3 feet);
+    void pick(std::size_t id, std::vector<SoundCue>& cues);
     void fire(const WorldMap& world, const BattleInput& input, std::vector<SoundCue>& cues);
     void hitTarget(std::size_t id, float damage, bool head, Vec3 place, std::vector<SoundCue>& cues);
     void explode(const WorldMap& world, Vec3 place, const BattleInput& input,
@@ -162,6 +172,7 @@ private:
 
     Inventory bag_;
     std::vector<LootItem> loot_;
+    std::vector<std::size_t> nearby_;
     std::vector<Target> targets_;
     std::vector<Grenade> grenades_;
     std::vector<Streak> streaks_;

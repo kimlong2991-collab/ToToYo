@@ -11,12 +11,13 @@ namespace totoyo {
 namespace {
 
 constexpr const char* kTips[] = {
-    "Look for weapons inside houses. Walk over them to pick them up.",
+    "Look for weapons inside houses. Tap an item in the list to pick it up.",
     "Reload before you push.",
     "Hits on the head do more than double damage.",
     "Crouch or lie down for steadier shots.",
     "Hold the grenade button to see where it will land.",
-    "A backpack carries twice as much ammo.",
+    "Better backpacks carry more. Level 3 is the best.",
+    "Tap the weapon in your hands for a quick reload.",
     "Push the stick far forward to sprint.",
     "Tap the small map to see the whole island.",
 };
@@ -248,6 +249,9 @@ void Game::drawLobby(Ui& ui) {
     if (side("DAILY GIFT", Icon::kGift, false, save_.giftReady(today))) {
         openPopup(Popup::kGift);
     }
+    if (side("LUCKY DRAW", Icon::kStar, false, false)) {
+        openPopup(Popup::kLucky);
+    }
     if (side("LOBBY SKY", Icon::kSky, wardrobe_ == Wardrobe::kSkies, false)) {
         openWardrobe(wardrobe_ == Wardrobe::kSkies ? Wardrobe::kClosed : Wardrobe::kSkies);
     }
@@ -257,7 +261,8 @@ void Game::drawLobby(Ui& ui) {
         go(Screen::kTitle);
     }
 
-    Rect tab{ui.left(), 800.0f, 270.0f, 74.0f};
+    // Four buttons next to START, narrower on short screens.
+    Rect tab{ui.left(), 800.0f, std::min(270.0f, (ui.right() - 440.0f - ui.left()) * 0.25f - 18.0f), 74.0f};
     const auto bottom = [&](std::string_view text, Icon icon, Wardrobe wardrobe) {
         if (ui.menuButton(text, text, icon, tab, wardrobe_ == wardrobe)) {
             openWardrobe(wardrobe_ == wardrobe ? Wardrobe::kClosed : wardrobe);
@@ -267,6 +272,7 @@ void Game::drawLobby(Ui& ui) {
     bottom("CHARACTER", Icon::kPerson, Wardrobe::kOutfits);
     bottom("WEAPON", Icon::kSword, Wardrobe::kBlades);
     bottom("PET", Icon::kPaw, Wardrobe::kPets);
+    bottom("BACKPACK", Icon::kBag, Wardrobe::kPacks);
 
     if (wardrobe_ != Wardrobe::kClosed) {
         drawWardrobe(ui);
@@ -310,12 +316,17 @@ std::vector<Game::Choice> Game::wardrobeChoices() const {
         case Wardrobe::kBlades: addShelf(Shelf::kBlade, false); break;
         case Wardrobe::kPets: addShelf(Shelf::kPet, false); break;
         case Wardrobe::kSkies: addShelf(Shelf::kSky, false); break;
+        case Wardrobe::kPacks: addShelf(Shelf::kPack, false); break;
     }
     return choices;
 }
 
 void Game::openWardrobe(Wardrobe wardrobe) {
     matchmaking_.cancel();
+    // Backpacks are seen from behind.
+    if ((wardrobe == Wardrobe::kPacks) != (wardrobe_ == Wardrobe::kPacks)) {
+        heroTurn_ = wardrobe == Wardrobe::kPacks ? 2.65f : 0.0f;
+    }
     wardrobe_ = wardrobe;
     const std::vector<Choice> choices = wardrobeChoices();
     if (!choices.empty()) {
@@ -348,11 +359,18 @@ bool Game::drawCard(Ui& ui, const Choice& choice, Rect rect) {
     ui.draw().panel(swatch, {mix(item.main, colors::kWhite, 0.14f), item.main, {}, 0.0f, 5.0f, 0.0f});
     ui.draw().panel({swatch.right() - swatch.w * 0.44f, swatch.y, swatch.w * 0.26f, swatch.h},
                     {item.accent, item.accent, {}, 0.0f, 0.0f, swatch.h * 0.4f});
-    constexpr Icon kShelfIcons[] = {Icon::kPerson, Icon::kSword, Icon::kPaw, Icon::kSky};
+    constexpr Icon kShelfIcons[] = {Icon::kPerson, Icon::kSword, Icon::kPaw, Icon::kSky, Icon::kBag};
     const float brightness =
         item.main.toVec3().x * 0.3f + item.main.toVec3().y * 0.6f + item.main.toVec3().z * 0.1f;
-    ui.draw().icon(kShelfIcons[static_cast<std::size_t>(choice.shelf)], swatch.x + 40.0f,
-                   swatch.centerY(), 48.0f, brightness > 0.6f ? colors::kInk : colors::kWhite);
+    if (choice.shelf == Shelf::kPack) {
+        const Color back = Color{20, 34, 82, 255};
+        ui.draw().panel(swatch, {mix(back, item.accent, 0.30f), back, {}, 0.0f, 5.0f, 0.0f});
+        gpu_->match.pictures.drawPack(ui.draw(), {swatch.centerX() - 47.0f, swatch.y - 6.0f, 94.0f, 94.0f},
+                                      choice.item, 3);
+    } else {
+        ui.draw().icon(kShelfIcons[static_cast<std::size_t>(choice.shelf)], swatch.x + 40.0f,
+                       swatch.centerY(), 48.0f, brightness > 0.6f ? colors::kInk : colors::kWhite);
+    }
 
     ui.label(item.name, rect.centerX(), rect.bottom() - 56.0f, 22.0f, colors::kWhite,
              Align::kCenter);
@@ -371,7 +389,7 @@ bool Game::drawCard(Ui& ui, const Choice& choice, Rect rect) {
 }
 
 void Game::drawWardrobe(Ui& ui) {
-    constexpr const char* kNames[] = {"", "STORE", "CHARACTER", "WEAPON", "PET", "LOBBY SKY"};
+    constexpr const char* kNames[] = {"", "STORE", "CHARACTER", "WEAPON", "PET", "LOBBY SKY", "BACKPACK"};
     const float slide = (1.0f - panelOpen_) * 700.0f;
     const Rect box{ui.right() - 650.0f + slide, 118.0f, 650.0f, 756.0f};
     const std::vector<Choice> choices = wardrobeChoices();
@@ -444,8 +462,12 @@ void Game::drawPopup(Ui& ui) {
         }
         return;
     }
+    if (popup_ == Popup::kBag) {
+        drawBackpack(ui);
+        return;
+    }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
-                       popup_ == Popup::kCredits || popup_ == Popup::kBag;
+                       popup_ == Popup::kCredits || popup_ == Popup::kLucky;
     const Point2 size = popup_ == Popup::kSettings ? Point2{940.0f, 752.0f}
                         : large                    ? Point2{860.0f, 670.0f}
                         : popup_ == Popup::kPause || popup_ == Popup::kOut ? Point2{720.0f, 500.0f}
@@ -464,7 +486,8 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kGift: heading = "DAILY GIFT"; break;
         case Popup::kPause: heading = "PAUSED"; break;
         case Popup::kMap: heading = ""; break;
-        case Popup::kBag: heading = "BACKPACK"; break;
+        case Popup::kBag: heading = ""; break;
+        case Popup::kLucky: heading = "LUCKY DRAW"; break;
         case Popup::kOut: heading = "ELIMINATED"; break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
@@ -479,7 +502,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kSettings:
             drawSettings(ui, box);
             if (ui.button("settings done", "DONE", single, blue)) {
-                popup_ = screen_ == Screen::kMatch ? Popup::kPause : Popup::kNone;
+                popup_ = settingsBack_;
                 store();
             }
             break;
@@ -521,7 +544,7 @@ void Game::drawPopup(Ui& ui) {
             }
             row.y += 118.0f;
             if (ui.button("pause settings", "SETTINGS", row, blue, 40.0f)) {
-                popup_ = Popup::kSettings;
+                openPopup(Popup::kSettings);
             }
             row.y += 118.0f;
             if (ui.button("pause leave", "LEAVE MATCH", row, colors::kRed, 40.0f)) {
@@ -530,9 +553,10 @@ void Game::drawPopup(Ui& ui) {
             }
             break;
         }
-        case Popup::kBag:
-            drawBag(ui, box);
-            if (ui.button("bag close", "CLOSE", single, blue)) {
+        case Popup::kBag: break;
+        case Popup::kLucky:
+            drawLucky(ui, box);
+            if (ui.button("lucky close", "CLOSE", single, blue)) {
                 popup_ = Popup::kNone;
             }
             break;
@@ -612,36 +636,47 @@ void Game::drawSettings(Ui& ui, Rect box) {
     save_.showFps = row("Show FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
 }
 
-void Game::drawBag(Ui& ui, Rect box) {
-    const Inventory& bag = match_.battle().bag();
-    struct Line {
-        Icon icon;
-        const char* name;
-        int have;
-        int most;
-    };
-    const Line lines[] = {
-        {Icon::kBullet, "Rifle ammo", bag.spare(Weapon::kRifle), bag.mostSpare(Weapon::kRifle)},
-        {Icon::kBullet, "Pistol ammo", bag.spare(Weapon::kPistol), bag.mostSpare(Weapon::kPistol)},
-        {Icon::kGrenade, "Grenades", bag.grenades(), bag.mostGrenades()},
-        {Icon::kMedkit, "Medkits", bag.medkits(), bag.mostMedkits()},
-    };
-    float y = box.y + 112.0f;
-    for (const Line& line : lines) {
-        const Rect rect{box.x + 60.0f, y, box.w - 120.0f, 74.0f};
-        ui.glass(rect, 0.0f, colors::kSoft.withAlpha(0.35f));
-        const Color ink = line.have > 0 ? colors::kWhite : colors::kSoft.withAlpha(0.6f);
-        ui.draw().icon(line.icon, rect.x + 48.0f, rect.centerY(), 44.0f,
-                       line.have > 0 ? colors::kGoldLight : ink);
-        ui.label(line.name, rect.x + 96.0f, rect.centerY(), 30.0f, ink);
-        ui.label(format("%d / %d", line.have, line.most), rect.right() - 28.0f, rect.centerY(), 32.0f, ink,
-                 Align::kRight, Face::kTitle);
-        y += 88.0f;
+void Game::drawLucky(Ui& ui, Rect box) {
+    // A wheel with prizes. It only shows what is coming: nothing can be bought or won yet.
+    UiRenderer& draw = ui.draw();
+    const float x = box.x + 250.0f;
+    const float y = box.y + 318.0f;
+    constexpr float kRadius = 188.0f;
+    constexpr int kParts = 8;
+    const float turn = seconds_ * 0.35f;
+    draw.glow({x - kRadius, y - kRadius, kRadius * 2.0f, kRadius * 2.0f}, colors::kGold.withAlpha(0.5f), 40.0f, kRadius);
+    draw.panel({x - kRadius - 12.0f, y - kRadius - 12.0f, kRadius * 2.0f + 24.0f, kRadius * 2.0f + 24.0f},
+               {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, kRadius + 12.0f, 0.0f});
+    const Color paints[] = {rgb(0xE5202B), rgb(0x2C7BE8), rgb(0xB04CFF), rgb(0x22B36B)};
+    constexpr Icon kPrizes[] = {Icon::kShirt, Icon::kCoin, Icon::kBag, Icon::kSword,
+                                Icon::kPaw, Icon::kGem, Icon::kGift, Icon::kStar};
+    for (int i = 0; i < kParts; ++i) {
+        std::vector<Point2> wedge{{x, y}};
+        for (int k = 0; k <= 6; ++k) {
+            const float a = turn + (static_cast<float>(i) + static_cast<float>(k) / 6.0f) * 6.2831853f / kParts;
+            wedge.push_back({x + std::cos(a) * kRadius, y + std::sin(a) * kRadius});
+        }
+        draw.polygon(wedge, mix(paints[i % 4], colors::kInk, i % 2 == 0 ? 0.0f : 0.18f));
     }
-    ui.label(bag.hasBackpack() ? "Your backpack carries twice as much ammo."
-                               : "Find a backpack to carry more.",
-             box.centerX(), y + 22.0f, 27.0f, bag.hasBackpack() ? colors::kGreen : colors::kGoldLight,
-             Align::kCenter);
+    for (int i = 0; i < kParts; ++i) {
+        const float a = turn + (static_cast<float>(i) + 0.5f) * 6.2831853f / kParts;
+        draw.icon(kPrizes[i], x + std::cos(a) * 126.0f, y + std::sin(a) * 126.0f, 56.0f, colors::kWhite);
+    }
+    draw.panel({x - 42.0f, y - 42.0f, 84.0f, 84.0f}, {colors::kWhite, rgb(0xD8E2FF), colors::kGold, 7.0f, 42.0f, 0.0f});
+    draw.icon(Icon::kStar, x, y, 50.0f, colors::kGold);
+    draw.polygon({{x - 24.0f, y - kRadius - 30.0f}, {x + 24.0f, y - kRadius - 30.0f}, {x, y - kRadius + 22.0f}},
+                 colors::kWhite);
+
+    const float middle = box.x + 645.0f;
+    const Rect sign{middle - 185.0f, box.y + 176.0f, 370.0f, 78.0f};
+    draw.panel(sign, {colors::kGoldLight, rgb(0xFFAE00), colors::kWhite, 3.0f, 8.0f, 20.0f});
+    ui.label("COMING SOON", sign.centerX(), sign.centerY(), 42.0f, colors::kInk, Align::kCenter, Face::kTitle);
+    float line = box.y + 316.0f;
+    for (const char* text : {"Spin the wheel for outfits,", "blades, pets and backpacks.", "", "It will use the coins you",
+                             "get in the game."}) {
+        ui.label(text, middle, line, 27.0f, colors::kSoft, Align::kCenter);
+        line += 38.0f;
+    }
 }
 
 void Game::drawGameData(Ui& ui, Rect box) {
