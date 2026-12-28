@@ -154,6 +154,9 @@ void Game::drawSkins(Ui& ui) {
             }
         } else {
             for (std::size_t i = 0; i < SaveData::itemsOf(kind); ++i) {
+                if (onShelf && itemsOn(shelf).items[i].closed && !save_.owns(shelf, i) && i != item_) {
+                    continue;
+                }
                 if (kind != SkinKind::kOutfit || kOutfits[i].woman == save_.woman) {
                     items.push_back(i);
                 }
@@ -308,13 +311,16 @@ void Game::drawSkins(Ui& ui) {
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
             const Finish& f = kFinishes[i];
             const bool owned = save_.ownsFinish(i);
-            if ((filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || !onlyMine_)) {
+            if ((filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || (!onlyMine_ && !f.closed))) {
                 cards.push_back({i, f.name, f.quality, f.price, f.diamonds, owned, save_.finishOn(kind, item_) == i});
             }
         }
     } else {
         for (std::size_t i = 0; i < (ownHair ? 0 : itemsOn(shelf).count); ++i) {
             const Item& it = itemsOn(shelf).items[i];
+            if (it.closed && !save_.owns(shelf, i)) {
+                continue;
+            }
             cards.push_back({i, it.name, LuckyDraw::qualityOf(it.price), it.price, it.diamonds, save_.owns(shelf, i), save_.wornOn(shelf) == i});
         }
     }
@@ -476,12 +482,16 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
     Shelf shelf{};
     const bool hasFinishes = pageKind(&kind);
     const bool onShelf = pageShelf(&shelf);
-    const auto buy = [&](const char* name, int price, int diamonds, const auto& pay) {
+    const auto buy = [&](const char* name, const std::string& key, int price, int diamonds, const auto& pay) {
         const bool gems = diamonds > 0;
         const bool clicked = ui.button("skin buy", "BUY  " + number(gems ? diamonds : price) + (gems ? "    " : ""), rect, gems ? rgb(0x58BCFF) : colors::kGold, 34.0f);
         if (gems) {
             const float half = font_.measure(Face::kTitle, 34.0f, "BUY  " + number(diamonds) + "    ") * 0.5f;
             shine::gem(ui.draw(), rect.centerX() + half - 2.0f, rect.centerY(), 34.0f);
+        }
+        if (clicked && account()) {
+            askToBuy(key, price, diamonds);
+            return false;
         }
         if (clicked) {
             if (!pay()) {
@@ -502,7 +512,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
     };
     if (ornaments_) {
         if (!save_.ownsCharm(charm_)) {
-            if (buy(kCharms[charm_].name, kCharms[charm_].price, 0, [&] { return save_.buyCharm(charm_); })) {
+            if (buy(kCharms[charm_].name, charmKey(charm_), kCharms[charm_].price, 0, [&] { return save_.buyCharm(charm_); })) {
                 save_.charm = charm_;
                 keep();
             }
@@ -523,7 +533,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
             return;
         }
         if (!save_.owns(shelf, item_)) {
-            if (buy(it.name, it.price, it.diamonds, [&] { return save_.buy(shelf, item_); })) {
+            if (buy(it.name, itemKey(shelf, item_), it.price, it.diamonds, [&] { return save_.buy(shelf, item_); })) {
                 save_.wear(shelf, item_);
                 keep();
             }
@@ -539,7 +549,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
         return;
     }
     if (!finishOwned) {
-        if (buy(kFinishes[finish_].name, kFinishes[finish_].price, kFinishes[finish_].diamonds, [&] { return save_.buyFinish(finish_); })) {
+        if (buy(kFinishes[finish_].name, finishKey(finish_), kFinishes[finish_].price, kFinishes[finish_].diamonds, [&] { return save_.buyFinish(finish_); })) {
             save_.setFinish(kind, item_, finish_);
             if (onShelf) {
                 save_.wear(shelf, item_);
@@ -650,7 +660,7 @@ void Game::drawSlides(Ui& ui) {
         draw.panel({x, box.bottom() - 96.0f, box.w, 96.0f}, {s.dark.withAlpha(0.0f), s.dark.withAlpha(0.92f)});
         ui.label(s.small, x + 20.0f, box.y + 30.0f, 23.0f, mix(s.light, colors::kWhite, 0.55f), Align::kLeft, Face::kTitle);
         ui.title(which == 2 ? kOutfits[newest].name : s.title, x + 20.0f, box.bottom() - 48.0f, 36.0f, colors::kWhite, Align::kLeft);
-        const bool free = which != 0 || host_.today() > save_.lastFreeDraw;
+        const bool free = which != 0 || today() > save_.lastFreeDraw;
         const Rect sign{x + box.w - 128.0f, box.bottom() - 108.0f, 112.0f, 34.0f};
         draw.panel(sign, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 6.0f, 6.0f});
         ui.label(free ? s.button : "DRAW", sign.centerX(), sign.centerY(), 18.0f, colors::kInk, Align::kCenter, Face::kTitle);

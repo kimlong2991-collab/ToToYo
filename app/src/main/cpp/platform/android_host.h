@@ -25,6 +25,7 @@ public:
     DownloadStatus downloadStatus() const override;
     void startDownload() override;
     void pauseDownload() override;
+    void lookForUpdate() override;
     bool connectionCostsMoney() const override;
     int fastestScreen() const override;
     // Asks for a screen mode that fits this many pictures per second.
@@ -32,6 +33,9 @@ public:
     int64_t today() const override;
     uint32_t randomSeed() const override;
     void quit() override;
+    NetStatus netStatus() const override;
+    bool netSend(const std::string& message) override;
+    std::vector<std::string> netTake() override;
 
     // True once for each press of the phone's Back button.
     static bool takeBackPress();

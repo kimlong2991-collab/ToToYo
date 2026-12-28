@@ -16,6 +16,34 @@ env:
   NDK_VERSION: "28.2.13676358"
 
 jobs:
+  server:
+    name: Server
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      # Rust and Node are part of the runner. The server uses no other packages.
+      - name: Build and test
+        working-directory: server
+        run: |
+          cargo test --release --offline
+          cargo build --release --offline
+          bash -n install.sh
+
+      - name: Play with it
+        working-directory: server
+        env:
+          TOTOYO_DATA: ${{ runner.temp }}/data
+          TOTOYO_LISTEN: 127.0.0.1:7788
+        run: |
+          mkdir -p "$TOTOYO_DATA" && cp -r ../content "$TOTOYO_DATA/content"
+          echo test-password-1 | target/release/totoyo-server admin boss
+          target/release/totoyo-server run &
+          for _ in $(seq 20); do curl -fs http://127.0.0.1:7788/health && break; sleep 0.5; done
+          node -e 'if (typeof WebSocket === "undefined") process.exit(1)' || { echo "::notice::This Node has no WebSocket, the play test is left out"; exit 0; }
+          node test/play.mjs http://127.0.0.1:7788 boss test-password-1
+
   test:
     name: C++ tests
     runs-on: ubuntu-24.04

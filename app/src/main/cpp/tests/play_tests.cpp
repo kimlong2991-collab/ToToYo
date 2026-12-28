@@ -3,6 +3,7 @@
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -10,6 +11,8 @@
 #include <fstream>
 #include <iterator>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "game/game.h"
@@ -54,6 +57,22 @@ public:
     void quit() override { hasQuit = true; }
 
     DownloadStatus status{DownloadStatus::State::kIdle, 0, 9437376, 3};
+    // A server of the test: it keeps what the game sends, and the test writes the answers.
+    NetStatus netStatus() const override { return {net, 24}; }
+    bool netSend(const std::string& message) override {
+        sent.push_back(message);
+        return net == NetStatus::State::kOpen;
+    }
+    std::vector<std::string> netTake() override { return std::exchange(answers, {}); }
+    bool hasSent(std::string_view words) {
+        const bool found = std::any_of(sent.begin(), sent.end(), [&](const std::string& m) { return m.find(words) != std::string::npos; });
+        sent.clear();
+        return found;
+    }
+
+    NetStatus::State net = NetStatus::State::kNone;
+    std::vector<std::string> sent;
+    std::vector<std::string> answers;
     int screenRate = 144;
     int64_t day = 20820;
     bool hasQuit = false;
@@ -225,6 +244,149 @@ bool newContext() {
 
 }  // namespace
 
+// The same game with a server: account, friends, shop, top-up and events.
+static void playOnline(const std::string& assets, const std::string& folder) {
+    std::filesystem::remove_all(folder + "/online");
+    std::filesystem::create_directories(folder + "/online");
+    TestHost host(assets, folder + "/online");
+    host.net = NetStatus::State::kOpen;
+    host.status = {DownloadStatus::State::kReady, 1, 1, 3};
+    Game game(host);
+    CHECK(game.createGpu());
+    Tester player(game, folder);
+    const float middle = player.middle();
+    const float left = 64.0f;
+    using Popup = Game::Popup;
+    using Screen = Game::Screen;
+    const auto answer = [&](std::initializer_list<const char*> all) {
+        host.answers.insert(host.answers.end(), all.begin(), all.end());
+        player.wait(0.2f);
+    };
+    const auto write = [&](std::string_view text) {
+        constexpr std::string_view kRows[] = {"1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"};
+        const float wide = std::min(1500.0f, player.width() - 120.0f);
+        for (const char c : text) {
+            for (std::size_t row = 0; row < 4; ++row) {
+                const std::size_t at = kRows[row].find(c);
+                if (at != std::string_view::npos) {
+                    const float key = wide / 10.0f;
+                    player.tap(middle - key * static_cast<float>(kRows[row].size()) * 0.5f + key * (static_cast<float>(at) + 0.5f), 522.0f + 80.0f * static_cast<float>(row));
+                }
+            }
+        }
+    };
+    const auto close = [&] {
+        player.tap(left + 6.0f, 58.0f);
+        CHECK(game.popup() == Popup::kNone);
+    };
+    for (float t = 0.0f; t < 30.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    answer({R"({"t":"cfg","tz":420,"today":20820,"maintenance":false,"motd":"Hello","min":"0.16.0","register":true,"giftCoins":300,"giftDiamonds":9,"shopOn":true,"pay":"Send the money and write your code.","revision":100001,"season":{"number":1,"name":"Sun","first":20800,"last":20874},"lucky0":{"on":true,"one":80,"ten":700,"sure":50,"chances":[62,28,8,2],"until":0},"lucky1":{"on":false,"one":40,"ten":360,"sure":10,"chances":[0,60,30,10],"until":0},"events":[{"id":"e1","title":"New year","text":"A gift","kind":"gift","coins":50,"diamonds":7,"value":0,"until":0,"color":"#ff7ab0"}],"packs":[{"id":"1","name":"100","price":0.99,"currency":"USD","diamonds":100,"bonus":0,"tag":"","until":0},{"id":"2","name":"320","price":2.99,"currency":"USD","diamonds":320,"bonus":20,"tag":"HOT","until":0}],"shop":[{"k":"outfit/sunking","p":0,"d":300,"on":true,"until":0,"was":600},{"k":"outfit/voidmage","p":0,"d":600,"on":false,"until":0,"was":0}]})"});
+    game.backPressed();
+    player.wait(0.3f);
+    while (game.popup() != Popup::kNone) {
+        game.backPressed();
+        player.wait(0.2f);
+    }
+    // PLAY asks who plays. The server is asked about the name while it is written.
+    player.tap(middle, 690.0f);
+    CHECK(game.popup() == Popup::kAccount);
+    player.tap(middle, 228.0f);
+    write("dara");
+    player.wait(0.5f);
+    CHECK(host.hasSent(R"("dara")"));
+    answer({R"({"t":"check","name":"dara","ok":false,"why":"This name is already used"})"});
+    CHECK(!game.online().nameIsFree());
+    player.picture("60-name-used");
+    write("7");
+    player.wait(0.5f);
+    answer({R"({"t":"check","name":"dara7","ok":true,"why":"This name is free"})"});
+    CHECK(game.online().nameIsFree());
+    host.sent.clear();
+    player.tap(middle - 300.0f, 310.0f);
+    write("longpass9");
+    player.tap(middle + 170.0f, 310.0f);
+    write("longpass8");
+    player.tap(middle - 200.0f, 427.0f);
+    CHECK(!host.hasSent("register"));  // the passwords are not the same
+    player.tap(middle + std::min(1500.0f, player.width() - 120.0f) * 0.425f, 762.0f);
+    write("9");
+    player.picture("61-create-account");
+    player.tap(middle - 200.0f, 427.0f);
+    CHECK(host.hasSent("register"));
+    answer({R"({"t":"in","token":"0123456789012345678901234567890123456789012345678901234567890123","look":""})",
+            R"({"t":"me","id":20024792,"name":"dara7","coins":1000,"diamonds":500,"owned":[],"season":1,"points":0,"best":0,"matches":0,"wins":0,"kills":0,"allWins":0,"past":{},"giftDay":0,"freeDay":0,"since0":0,"since1":0,"claimed":[]})",
+            R"({"t":"friends","max":300,"list":[{"id":11112222,"name":"Boran","on":1,"seen":0,"points":900}],"asks":[{"id":33334444,"name":"Lina","on":1,"seen":0,"points":0}],"asked":[]})",
+            R"({"t":"orders","list":[]})", R"({"t":"n","n":1234})"});
+    player.wait(1.0f);
+    CHECK(game.screen() == Screen::kLobby && game.popup() == Popup::kNone);
+    CHECK(game.online().name() == "dara7" && game.online().id() == 20024792 && game.online().people() == 1234);
+    CHECK(game.save().coins == 1000 && game.save().diamonds == 500);
+    player.wait(2.5f);
+    player.picture("62-online-lobby");
+
+    // Friends: say yes, invite.
+    player.tap(left + 205.0f, 486.0f);
+    CHECK(game.popup() == Popup::kFriends);
+    player.picture("63-friends");
+    host.sent.clear();
+    player.tap(-216.0f, 386.0f);
+    CHECK(host.hasSent("accept"));
+    player.tap(-765.0f, 154.0f);
+    CHECK(host.hasSent("invite"));
+    close();
+    // Somebody else invites.
+    answer({R"({"t":"invited","id":11112222,"name":"Boran"})"});
+    player.picture("64-invited");
+    player.tap(middle + 114.0f, 176.0f);
+    CHECK(host.hasSent("join"));
+    answer({R"({"t":"party","leader":11112222,"list":[{"id":11112222,"name":"Boran","on":1,"points":900},{"id":20024792,"name":"dara7","on":1,"points":0}]})"});
+    player.picture("65-party");
+
+    // The gift of the server, not the one of the app.
+    player.tap(left + 205.0f, 352.0f);
+    CHECK(game.popup() == Popup::kGift);
+    player.tap(middle, 610.0f);
+    CHECK(host.hasSent("gift") && game.save().coins == 1000);  // only the server gives
+    CHECK(game.popup() == Popup::kNone);
+    // Events.
+    player.tap(left + 65.0f, 352.0f);
+    CHECK(game.popup() == Popup::kEvents);
+    player.picture("66-events");
+    player.tap(-200.0f, 212.0f);
+    CHECK(host.hasSent("claim"));
+    close();
+    // A touch on the diamonds: packs from cheap to large, then the order.
+    player.tap(left + 780.0f, 45.0f);
+    CHECK(game.popup() == Popup::kShop);
+    player.picture("67-top-up");
+    player.tap(left + 200.0f, 250.0f);
+    CHECK(host.hasSent(R"("order")"));
+    answer({R"({"t":"orders","list":[{"code":"ABCD2345","diamonds":100,"price":0.99,"currency":"USD","state":"waiting","time":0}]})", R"({"t":"order","code":"ABCD2345"})"});
+    player.picture("68-order");
+    close();
+    // A match is told to the server, and only the server counts it.
+    host.sent.clear();
+    player.tap(-220.0f, 775.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {
+        player.wait(0.1f);
+    }
+    CHECK(game.screen() == Screen::kMatch);
+    player.wait(0.5f);
+    CHECK(host.hasSent("start"));
+    // The line breaks and comes back.
+    host.net = NetStatus::State::kConnecting;
+    player.wait(0.5f);
+    CHECK(!game.online().connected() && game.screen() == Screen::kMatch);
+    host.net = NetStatus::State::kOpen;
+    player.wait(0.5f);
+    CHECK(host.hasSent("resume"));
+    // Broken messages do no harm.
+    answer({"", "{", R"({"t":)", R"({"t":"me"})", R"({"t":"friends","list":7})", R"([1,2,3])", R"({"t":"nothing"})"});
+    game.releaseGpu();
+}
+
 int main(int argc, char** argv) {
     if (argc < 3 || !newContext()) {
         std::fprintf(stderr, "Could not open an OpenGL ES 3.0 context: 0x%x\n", eglGetError());
@@ -234,6 +396,11 @@ int main(int argc, char** argv) {
     using Screen = Game::Screen;
     using Popup = Game::Popup;
     using State = DownloadStatus::State;
+
+    if (argc > 3 && std::strcmp(argv[3], "online") == 0) {
+        playOnline(argv[1], pictures);
+        return finishTests("play_tests online");
+    }
 
     TestHost host(argv[1], pictures);
     makeUpdate(host.contentFolder(), 3,
@@ -330,7 +497,10 @@ int main(int argc, char** argv) {
 
     // Daily gift, once.
     const float left = 64.0f;
-    player.tap(left + 120.0f, 465.0f);
+    // The squares on the left, two in a row, and the one button for everything to wear.
+    const auto square = [&](int place) { player.tap(left + 65.0f + 140.0f * static_cast<float>(place % 2), 218.0f + 134.0f * static_cast<float>(place / 2)); };
+    const auto wardrobe = [&] { player.tap(left + 235.0f, 820.0f); };
+    square(3);
     CHECK(game.popup() == Popup::kGift);
     player.picture("05-gift");
     player.tap(middle, 610.0f);
@@ -344,7 +514,7 @@ int main(int argc, char** argv) {
         game.backPressed();
         player.wait(0.8f);
     };
-    player.tap(left + 130.0f, 836.0f);
+    wardrobe();
     player.wait(1.0f);
     // The clothes of the update come first, then the warrior.
     item(4);
@@ -430,7 +600,7 @@ int main(int argc, char** argv) {
 
     // The first draw of a day is free, and the prize is kept.
     const int purse = game.save().coins;
-    player.tap(left + 120.0f, 535.0f);
+    square(1);
     CHECK(game.popup() == Popup::kLucky);
     player.picture("25-lucky-draw");
     player.tap(middle - 245.0f, 790.0f);
@@ -451,7 +621,7 @@ int main(int argc, char** argv) {
 
     // The rank: every badge can be looked at.
     CHECK(game.save().season == 1 && game.save().points == 0);
-    player.tap(left + 160.0f, 166.0f);
+    player.tap(left + 374.0f, 74.0f);
     CHECK(game.popup() == Popup::kRank);
     player.picture("50-rank");
     player.tap(-300.0f, 420.0f);
@@ -460,7 +630,7 @@ int main(int argc, char** argv) {
     back();
     CHECK(game.popup() == Popup::kNone);
     // The shop shows a thing on the hero, and diamonds pay for it.
-    player.tap(left + 120.0f, 255.0f);
+    square(0);
     CHECK(game.popup() == Popup::kShop);
     player.picture("52-shop");
     player.tap(left + 120.0f, 250.0f);
@@ -473,7 +643,7 @@ int main(int argc, char** argv) {
     CHECK(game.save().diamonds == gems);  // too expensive
     back();
     // One draw with diamonds.
-    player.tap(left + 120.0f, 255.0f);
+    square(0);
     player.tap(-150.0f, 676.0f);
     CHECK(game.popup() == Popup::kLucky);
     player.picture("54-diamond-draw");
@@ -485,11 +655,13 @@ int main(int argc, char** argv) {
     CHECK(game.popup() == Popup::kNone && game.screen() == Screen::kLobby);
 
     // Drop styles. Skies are free once the data is there.
-    player.tap(left + 120.0f, 675.0f);
+    wardrobe();
+    page(7);
     player.wait(0.8f);
     player.picture("31-drop-style");
     back();
-    player.tap(left + 120.0f, 605.0f);
+    wardrobe();
+    page(8);
     player.wait(0.8f);
     player.tap(-385.0f, 707.0f);
     player.tap(-385.0f, 825.0f);
@@ -508,7 +680,7 @@ int main(int argc, char** argv) {
     CHECK(game.popup() == Popup::kNone);
 
     // The armory shows every section.
-    player.tap(left + 120.0f, 395.0f);
+    square(4);
     CHECK(game.popup() == Popup::kArmory);
     for (int section = 0; section < 10; ++section) {
         player.tap(middle - std::min(1500.0f, player.width() - 60.0f) * 0.5f + 100.0f, 161.0f + 73.6f * static_cast<float>(section));
@@ -519,7 +691,10 @@ int main(int argc, char** argv) {
     CHECK(game.popup() == Popup::kNone && game.screen() == Screen::kLobby);
 
     // Settings.
-    player.tap(906.0f, 58.0f);
+    // Friends need a server, and there is none here.
+    square(5);
+    CHECK(game.popup() == Popup::kNone);
+    player.tap(-139.0f, 49.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
     player.tap(middle - 83.0f, 204.0f);
@@ -923,12 +1098,13 @@ int main(int argc, char** argv) {
     player.tap(middle, 719.0f);
     CHECK(game.popup() == Popup::kNone);
 
-    // A new start finds the saved choices.
     game.paused();
+    // A new start finds the saved choices.
     Game again(host);
     CHECK(again.save().toText() == game.save().toText());
 
     game.releaseGpu();
+    playOnline(argv[1], pictures);
     CHECK(glGetError() == GL_NO_ERROR);
     return finishTests("play_tests");
 }

@@ -31,3 +31,8 @@ add_test(NAME play_tests COMMAND play_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../../assets ${CMAKE_BINARY_DIR}/screens)
 set_tests_properties(play_tests PROPERTIES
     ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
+
+# The server must know the same things and prices as the app.
+add_executable(catalog_export catalog_export.cpp)
+target_link_libraries(catalog_export PRIVATE totoyo_game)
+add_test(NAME catalog_test COMMAND catalog_export ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../server/src/catalog.json)

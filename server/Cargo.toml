@@ -1,0 +1,18 @@
+[package]
+name = "totoyo-server"
+version = "0.16.0"
+edition = "2021"
+rust-version = "1.63"
+publish = false
+
+# On purpose without any dependency: nothing is downloaded, and it builds with the Rust of the system.
+[dependencies]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+overflow-checks = true
+
+[profile.test]
+opt-level = 2

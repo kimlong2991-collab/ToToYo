@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 
+#include "render/textures.h"
 namespace totoyo::character {
 namespace {
 
@@ -95,14 +96,30 @@ uniform float uTime;
 uniform vec4 uColor;
 uniform vec3 uGlow;
 uniform vec4 uForm;    // metal, rough, cutoff, 1 with a normal picture
+uniform float uDetail; // 1 where the hero stands close and the phone is fast
 out vec4 fragColor;
 )";
 constexpr char kFragmentMain[] = R"(
 void main() {
-    vec4 base = texture(uColorPicture, vUv) * uColor;
+    vec4 base = texture(uColorPicture, vUv, -0.8 * uDetail) * uColor;
     if (base.a < uForm.z) discard;
     vec3 n = normalize(vNormal);
     if (!gl_FrontFacing) n = -n;
+    float close = uDetail * (1.0 - smoothstep(4.5, 9.0, length(uEye - vWorld)));
+    if (close > 0.0) {
+        // Fine lines of the picture get crisp, and the light sees them as real relief.
+        vec3 wide = texture(uColorPicture, vUv, 2.2).rgb * uColor.rgb;
+        vec3 fine = clamp(base.rgb - wide, vec3(-0.22), vec3(0.22));
+        base.rgb = max(base.rgb + fine * 0.42 * close, vec3(0.0));
+        float height = dot(fine, vec3(0.3, 0.59, 0.11)) * 0.0048 * close;
+        vec3 px = dFdx(vWorld);
+        vec3 py = dFdy(vWorld);
+        vec3 a = cross(py, n);
+        vec3 b = cross(n, px);
+        float size = dot(px, a);
+        vec3 push = sign(size) * (dFdx(height) * a + dFdy(height) * b);
+        n = normalize(max(abs(size), 1e-9) * n - push);
+    }
     if (uForm.w > 0.5) {
         vec3 t = normalize(vTangent.xyz - n * dot(n, vTangent.xyz) + vec3(1e-5));
         vec3 bump = texture(uNormalPicture, vUv).xyz * 2.0 - 1.0;
@@ -154,6 +171,9 @@ void main() {
     vec3 r = reflect(-v, n);
     vec3 seen = mix(toLight(uShadow) * 0.55, toLight(mix(uLow, uTop, clamp(r.y, 0.0, 1.0))) * 1.25, smoothstep(-0.25 - rough, 0.25 + rough, r.y));
     color += seen * (mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(1.0 - nv, 5.0)) * (1.0 - rough * 0.8);
+    // Light from behind draws a bright line around the hero.
+    float behind = max(dot(n, normalize(vec3(-uSun.x, 0.35, -uSun.z))), 0.0);
+    color += (skyColor * 0.9 + sunColor * 0.25) * (0.35 + 0.65 * albedo) * pow(1.0 - nv, 3.5) * (0.25 + 0.75 * behind) * 0.75 * uDetail;
     fragColor = vec4(fogged(min(film(color * 0.62) * (1.0 - 0.45 * clamp(glow.r, 0.0, 1.0)) + glow * 0.50, vec3(1.0, 0.95, 0.90)), far), 1.0);
 }
 )";
@@ -212,6 +232,7 @@ GLuint upload(GltfPicture picture, bool small) {
     glGenerateMipmap(GL_TEXTURE_2D);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    sharpenAslant(GL_TEXTURE_2D, small ? 2.0f : 8.0f);
     return texture;
 }
 
@@ -452,6 +473,7 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
         program_.set("uGlowPicture", kGlowUnit);
         program_.set("uNoise", SceneRenderer::kNoisePlace);
         program_.set("uTime", renderer.seconds());
+        program_.set("uDetail", renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
         program_.set("uAura", look != nullptr ? look->aura : Vec3{});
         const Finish* finish = look != nullptr ? look->finish : nullptr;
         program_.set("uFinish", finish != nullptr ? static_cast<int>(finish->pattern) : 0);

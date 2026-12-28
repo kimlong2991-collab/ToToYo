@@ -29,6 +29,16 @@ struct Win {
     int coins = 0;
 };
 
+// What a draw costs and gives right now.
+struct DrawRules {
+    bool on = true;
+    int one = 0;
+    int ten = 0;
+    int sure = 1;
+    int chances[4] = {0, 0, 0, 0};
+    int64_t until = 0;
+};
+
 class LuckyDraw {
 public:
     static constexpr int kOne = 100;
@@ -47,6 +57,7 @@ public:
     // The lists of things have changed.
     static void refresh();
     static Quality qualityOf(int price);
+    static DrawRules rules(bool gems);
 
     explicit LuckyDraw(uint32_t seed) : state_(seed | 1u) {}
     // Gives count prizes to the player. The price must be paid before.

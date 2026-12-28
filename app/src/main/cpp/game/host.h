@@ -17,6 +17,13 @@ struct DownloadStatus {
     int revision = 0;  // of the newest download that is known
 };
 
+struct NetStatus {
+    // Same numbers as in OnlineSocket.kt. kNone: this game has no server.
+    enum class State { kNone = 0, kConnecting = 1, kOpen = 2 };
+    State state = State::kNone;
+    int ping = 0;  // in milliseconds, 0: not measured yet
+};
+
 // What the game needs from the phone. Desktop tests use a simple stand-in.
 class Host {
 public:
@@ -31,6 +38,8 @@ public:
     virtual DownloadStatus downloadStatus() const = 0;
     virtual void startDownload() = 0;
     virtual void pauseDownload() = 0;
+    // Asks if there is something new, without getting it.
+    virtual void lookForUpdate() {}
     // True on mobile data or another connection that may cost money.
     virtual bool connectionCostsMoney() const = 0;
 
@@ -41,6 +50,12 @@ public:
     virtual int64_t today() const = 0;
     virtual uint32_t randomSeed() const = 0;
     virtual void quit() = 0;
+
+    // The connection to the game server, which opens by itself. Without one the game is offline.
+    virtual NetStatus netStatus() const { return {}; }
+    virtual bool netSend(const std::string&) { return false; }
+    // Everything that came since the last call.
+    virtual std::vector<std::string> netTake() { return {}; }
 };
 
 }  // namespace totoyo

@@ -15,6 +15,7 @@
 #include "game/lucky.h"
 #include "game/match.h"
 #include "game/matchmaking.h"
+#include "game/online.h"
 #include "game/rank.h"
 #include "game/save_data.h"
 #include "render/font.h"
@@ -52,12 +53,14 @@ public:
 
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
-                       kRank, kRankUp, kSeasonEnd, kShop, kQuit };
+                       kRank, kRankUp, kSeasonEnd, kShop,
+                       kAccount, kFriends, kEvents, kNotice, kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
     Match& match() { return match_; }
     const Content& content() const { return content_; }
+    const Online& online() const { return online_; }
     const WorldMap& world() const { return world_; }
     const WorldMap& waitingWorld() const { return waitingWorld_; }
 
@@ -73,6 +76,7 @@ private:
         GLuint sky = 0;
         Backdrop backdrop;
         Backdrop badges;          // all ranks and titles on one sheet
+        Backdrop payment;         // the QR code for top-ups, if the download has one
         std::map<std::string, Backdrop> mapCards;  // by the id of the map
         bool sceneReady = false;  // false while only the picture can be drawn
         // Models that came from files, by name. nullptr: this file cannot be used.
@@ -118,7 +122,12 @@ private:
     void drawLoading(Ui& ui, std::string_view caption, float amount);
     void drawTitle(Ui& ui);
     void drawLobby(Ui& ui);
-    void drawTopBar(Ui& ui);
+    // In lobby_screen.cpp.
+    void drawProfile(Ui& ui);
+    void drawMoney(Ui& ui);
+    void drawConnection(Ui& ui, float x, float y);
+    void drawParty(Ui& ui);
+    bool homeTile(Ui& ui, std::string_view text, Icon icon, Rect rect, Color light, bool dot);
     void drawModeCard(Ui& ui);
     void drawMapPicture(Ui& ui, const MapPlan& map, Rect rect);
     void drawSearch(Ui& ui);
@@ -147,7 +156,6 @@ private:
     // In rank_screen.cpp.
     void drawBadgePicture(Ui& ui, int cell, float x, float y, float wide, float high, float opacity);
     void drawBadge(Ui& ui, int rank, float x, float y, float size, float opacity = 1.0f);
-    void drawRankPlate(Ui& ui);
     void drawRank(Ui& ui);
     void drawRankChange(Ui& ui, Rect box);
     void drawRankUp(Ui& ui);
@@ -155,6 +163,40 @@ private:
     // Leaves the result of the match. A new rank is celebrated first.
     void leaveResult(Screen next);
     void stepSeason();
+    // In account.cpp: the player on the server.
+    void stepOnline();
+    void useAccount(const Json& me);
+    void useGuest();
+    void applyMe(const Json& me);
+    // Prices, dates and the season that the server says. Without an account those of the app count.
+    void rememberPrices();
+    void applyPrices();
+    bool account() const { return accountId_ != 0; }
+    // False with a message if the server cannot be asked right now.
+    bool canAsk();
+    int64_t today() const { return account() ? online_.cfg()["today"].large() : host_.today(); }
+    DrawRules rules(bool gems) const;
+    void showWins(const Json& message);
+    void showResult(const Json& message);
+    void reportMatch(int rank, bool left);
+    bool askToBuy(const std::string& key, int price, int diamonds);
+    // In online_screens.cpp.
+    void openAccount();
+    void drawAccount(Ui& ui);
+    void drawFriends(Ui& ui);
+    void drawEvents(Ui& ui);
+    void drawTopUp(Ui& ui, Rect area);
+    void drawInvitation(Ui& ui);
+    static Rect inviteBox(const Ui& ui) { return {ui.width() * 0.5f - 330.0f, 112.0f, 660.0f, 128.0f}; }
+    static Rect inviteButton(Rect box, bool yes) {
+        return yes ? Rect{box.right() - 286.0f, box.y + 28.0f, 140.0f, 72.0f} : Rect{box.right() - 134.0f, box.y + 28.0f, 110.0f, 72.0f};
+    }
+    // A line to write in, and the keys for it. drawKeyboard is true when the last key was pressed.
+    void textField(Ui& ui, const char* name, const char* hint, Rect rect, std::string* text, std::size_t most, bool secret);
+    bool drawKeyboard(Ui& ui, const char* last);
+    // Below y, in lines that fit into this width. Returns where it ends.
+    float paragraph(Ui& ui, const std::string& text, float x, float y, float width, float size, Color color, Align align);
+    static std::string timeLeft(int64_t until);
     // In shop_screen.cpp.
     void drawShop(Ui& ui);
     void drawPrice(Ui& ui, int price, int diamonds, float right, float y, float size);
@@ -221,6 +263,36 @@ private:
     SeasonEnd seasonEnd_;
     float shopScroll_ = 0.0f;
     bool gemDraw_ = false;     // the Lucky Draw takes diamonds
+    bool topUp_ = false;       // the shop shows the packs of diamonds
+
+    Online online_;
+    int accountId_ = 0;        // 0: a guest, everything stays on this phone
+    std::string savePath_;
+    std::string look_;         // what the server knows about the clothes
+    std::string sentLook_;
+    float lookTime_ = 0.0f;
+    std::map<std::string, std::pair<int, int>> prices_;  // of the app and the download, without the server
+    bool resultWaits_ = false; // the server has not counted the match yet
+    Json report_;              // of a match that the server has not heard of
+    int accountPage_ = 0;      // 0 log in, 1 new account, 2 my account
+    std::string typedName_, typedPassword_, typedAgain_, typedFriend_;
+    std::string* typing_ = nullptr;
+    std::size_t typingMost_ = 0;
+    bool capitals_ = false;
+    bool signs_ = false;
+    bool showPassword_ = false;
+    std::string accountNote_;
+    bool accountGood_ = false;
+    std::string notice_;       // a message that must be read
+    int invitedBy_ = 0;
+    std::string inviter_;
+    float inviteLeft_ = 0.0f;
+    float friendScroll_ = 0.0f;
+    float eventScroll_ = 0.0f;
+    std::string orderCode_;    // the order that is shown
+    std::string sure_;         // a button that must be pressed twice
+    float sureLeft_ = 0.0f;
+    bool wasMatch_ = false;
     bool ownLogo_ = true;      // false: the loading picture has one
     int reward_ = -1;          // coins of the last match, -1: not paid yet
     std::size_t editing_ = 1;  // the chosen control in the editor

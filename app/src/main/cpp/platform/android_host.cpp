@@ -5,6 +5,8 @@
 #include <time.h>
 
 #include <atomic>
+#include <mutex>
+#include <utility>
 
 #include "core/log.h"
 
@@ -18,6 +20,10 @@ std::atomic<int> downloadState{0};
 std::atomic<int64_t> downloadDone{0};
 std::atomic<int64_t> downloadTotal{0};
 std::atomic<int> downloadRevision{0};
+std::atomic<int> netState{0};
+std::atomic<int> netPing{0};
+std::mutex netLock;
+std::vector<std::string> netMessages;
 
 }  // namespace
 
@@ -97,6 +103,10 @@ void AndroidHost::pauseDownload() {
     call("pauseDownload");
 }
 
+void AndroidHost::lookForUpdate() {
+    call("lookForUpdate");
+}
+
 bool AndroidHost::connectionCostsMoney() const {
     if (env_ == nullptr) {
         return false;
@@ -146,6 +156,37 @@ void AndroidHost::quit() {
     GameActivity_finish(activity_);
 }
 
+NetStatus AndroidHost::netStatus() const {
+    return {static_cast<NetStatus::State>(netState.load()), netPing.load()};
+}
+
+bool AndroidHost::netSend(const std::string& message) {
+    if (env_ == nullptr) {
+        return false;
+    }
+    const auto length = static_cast<jsize>(message.size());
+    const jbyteArray bytes = env_->NewByteArray(length);
+    if (forget() || bytes == nullptr) {
+        return false;
+    }
+    env_->SetByteArrayRegion(bytes, 0, length, reinterpret_cast<const jbyte*>(message.data()));
+    const jclass type = env_->GetObjectClass(activity_->javaGameActivity);
+    const jmethodID id = env_->GetMethodID(type, "sendNet", "([B)V");
+    bool sent = false;
+    if (!forget()) {
+        env_->CallVoidMethod(activity_->javaGameActivity, id, bytes);
+        sent = !forget();
+    }
+    env_->DeleteLocalRef(type);
+    env_->DeleteLocalRef(bytes);
+    return sent;
+}
+
+std::vector<std::string> AndroidHost::netTake() {
+    const std::lock_guard<std::mutex> guard(netLock);
+    return std::exchange(netMessages, {});
+}
+
 bool AndroidHost::takeBackPress() {
     int waiting = backPresses.load();
     while (waiting > 0) {
@@ -174,4 +215,19 @@ extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onDownloadSt
     totoyo::downloadDone.store(done);
     totoyo::downloadTotal.store(total);
     totoyo::downloadState.store(state);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onNetState(JNIEnv*, jobject, jint state, jint ping) {
+    totoyo::netPing.store(ping);
+    totoyo::netState.store(state);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onNetMessage(JNIEnv* env, jobject, jbyteArray message) {
+    std::string text(static_cast<std::size_t>(env->GetArrayLength(message)), '\0');
+    env->GetByteArrayRegion(message, 0, static_cast<jsize>(text.size()), reinterpret_cast<jbyte*>(text.data()));
+    const std::lock_guard<std::mutex> guard(totoyo::netLock);
+    // While the game does not run nobody reads them.
+    if (totoyo::netMessages.size() < 2000) {
+        totoyo::netMessages.push_back(std::move(text));
+    }
 }

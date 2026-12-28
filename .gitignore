@@ -17,3 +17,4 @@ local.properties
 # Published in the public repo ToToYo-data, not stored here
 data/*.pak
 data/preview-*.jpg
+server/target/

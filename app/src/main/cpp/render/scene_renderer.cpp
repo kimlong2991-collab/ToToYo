@@ -419,7 +419,9 @@ void main() {
         // Small pictures lose their fine leaves, so far trees keep more of them.
         if (leaf.g < mix(0.42, 0.25, smoothstep(10.0, 80.0, far))) discard;
 #endif
-        base *= 0.55 + 0.68 * leaf.r;
+        base *= 0.42 + 0.86 * leaf.r;
+        base = mix(base, vec3(1.0, 0.86, 0.46), leaf.b);
+        base = mix(base, vec3(0.27, 0.20, 0.15) * (0.6 + leaf.r), leaf.a);
         softness = 0.80;
         back = 0.35;
     } else if (vMaterial == 5) {
@@ -459,6 +461,16 @@ void main() {
         vec4 wide = texture(uNoise, p * 0.17);
         base *= 0.78 + 0.22 * wide.r + 0.10 * texture(uNoise, p * 1.3).g;
         rough = 0.16 + 0.30 * wide.r;
+    } else if (vMaterial == 11) {
+        // Bark: long ridges that wander, with dark cracks between them.
+        float bend = texture(uNoise, p * 0.35).r;
+        vec4 ridge = texture(uNoise, vec2(p.x * 1.9 + bend * 0.45, p.y * 0.34));
+        vec4 fine = texture(uNoise, vec2(p.x * 6.0, p.y * 1.5));
+        float crack = smoothstep(0.26, 0.60, ridge.g * 0.7 + ridge.r * 0.45);
+        base *= 0.46 + 0.62 * crack + 0.24 * fine.g;
+        base = mix(base, vec3(0.34, 0.42, 0.22), 0.30 * smoothstep(0.55, 0.80, texture(uNoise, p * 0.21).r));
+        relief = crack * 0.030 + fine.g * 0.006;
+        rough = 0.92;
     }
 
     if (uFinish > 0 && (uFinishOn == 0 || vMaterial == uFinishOn) && vMaterial != 7 && ownGlow < 0.5) {

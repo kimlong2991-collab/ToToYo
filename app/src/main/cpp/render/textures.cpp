@@ -7,6 +7,22 @@
 #include "core/log.h"
 
 namespace totoyo {
+
+void sharpenAslant(GLenum target, float most) {
+    // Numbers of the extension GL_EXT_texture_filter_anisotropic, which almost every phone has.
+    constexpr GLenum kAnisotropy = 0x84FE;
+    constexpr GLenum kMostAnisotropy = 0x84FF;
+    static const bool have = [] {
+        const auto* names = reinterpret_cast<const char*>(glGetString(GL_EXTENSIONS));
+        return names != nullptr && std::strstr(names, "GL_EXT_texture_filter_anisotropic") != nullptr;
+    }();
+    if (have) {
+        GLfloat limit = 1.0f;
+        glGetFloatv(kMostAnisotropy, &limit);
+        glTexParameterf(target, kAnisotropy, std::min(limit, most));
+    }
+}
+
 namespace {
 
 struct Picture {
@@ -70,6 +86,7 @@ GLuint upload(Picture p, bool array, bool small, GLint wrap) {
     glTexParameteri(target, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(target, GL_TEXTURE_WRAP_S, wrap);
     glTexParameteri(target, GL_TEXTURE_WRAP_T, wrap);
+    sharpenAslant(target, small ? 2.0f : 4.0f);
     return texture;
 }
 

@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <initializer_list>
 #include <utility>
 #include <vector>
 
@@ -24,6 +25,9 @@ struct Point2 {
     float x = 0.0f;
     float y = 0.0f;
 };
+
+// The four quarters of the leaf picture.
+enum class LeafKind { kBroad, kBlossom, kNeedles, kPad };
 
 // Builds low-poly models from simple shapes. Every shape uses the current paint and place.
 // Places may move, turn, mirror and scale evenly.
@@ -60,12 +64,16 @@ public:
         Color color;
     };
     void corners(const Corner& a, const Corner& b, const Corner& c);
+    // Several triangles that share their corners.
+    void patch(std::initializer_list<Corner> corners, std::initializer_list<uint32_t> triangles);
     // Free smooth surface: shape and color are asked for with u and v from 0 to 1. It looks towards
     // the side from which u goes right and v goes up. thick > 0 adds a back that far behind it.
     void sheet(const std::function<Vec3(float u, float v)>& shape, const std::function<Color(float u, float v)>& color,
                int slices, int stacks, float thick = 0.0f, float glow = 0.0f);
     // Two-sided picture of a leafy twig. Light treats it as part of a round crown around middle.
-    void leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle);
+    void leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle, LeafKind kind = LeafKind::kBroad);
+    // The same picture on a bent sheet of parts x parts quads, seen from both sides. u and v go from -1 to 1.
+    void leafSheet(const std::function<Vec3(float u, float v)>& shape, int parts, LeafKind kind);
 
     const std::vector<MeshVertex>& vertices() const { return vertices_; }
     const std::vector<uint32_t>& indices() const { return indices_; }

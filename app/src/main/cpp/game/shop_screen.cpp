@@ -1,4 +1,4 @@
-// The shop: special things that cost diamonds. Diamonds are earned in the game and never sold for money.
+// The shop: special things that cost diamonds.
 #include <algorithm>
 #include <cmath>
 
@@ -33,12 +33,23 @@ void Game::drawShop(Ui& ui) {
         popup_ = Popup::kNone;
         return;
     }
-    ui.title("DIAMOND SHOP", ui.left() + 100.0f, 58.0f, 58.0f, rgb(0xA8ECFF), Align::kLeft);
+    ui.title(topUp_ ? "TOP UP" : "DIAMOND SHOP", ui.left() + 100.0f, 58.0f, 54.0f, rgb(0xA8ECFF), Align::kLeft);
+    if (online_.exists()) {
+        const int page = ui.choices("shop page", {"Things", "Top up"}, topUp_ ? 1 : 0, {ui.right() - 640.0f, 28.0f, 380.0f, 60.0f});
+        if ((page == 1) != topUp_) {
+            topUp_ = page == 1;
+            shopScroll_ = 0.0f;
+        }
+    }
     const Rect money{ui.right() - 230.0f, 28.0f, 220.0f, 60.0f};
     ui.glass(money, 10.0f, rgb(0x58BCFF).withAlpha(0.8f));
     gem(draw, money.x + 38.0f, money.centerY(), 40.0f);
     ui.label(std::to_string(save_.diamonds), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
 
+    if (topUp_) {
+        drawTopUp(ui, {ui.left(), 112.0f, ui.right() - ui.left(), 768.0f});
+        return;
+    }
     // Everything that costs diamonds, the newest first.
     std::vector<Prize> things;
     for (const Prize& prize : LuckyDraw::prizes()) {
@@ -91,6 +102,22 @@ void Game::drawShop(Ui& ui) {
             draw.icon(Icon::kCheck, r.right() - 30.0f, r.bottom() - 24.0f, 26.0f, colors::kGreen);
             ui.label("Yours", r.right() - 50.0f, r.bottom() - 24.0f, 22.0f, colors::kGreen, Align::kRight, Face::kTitle);
         } else {
+            const auto more = [&](const auto& it) {
+                if (it.was > thing.diamonds) {
+                    // The price before the sale, crossed out.
+                    const std::string old = std::to_string(it.was);
+                    const float end = r.x + 16.0f + font_.measure(Face::kTitle, 21.0f, old);
+                    ui.label(old, r.x + 16.0f, r.bottom() - 24.0f, 21.0f, colors::kSoft, Align::kLeft, Face::kTitle);
+                    draw.panel({r.x + 13.0f, r.bottom() - 26.0f, end - r.x - 10.0f, 3.0f}, {colors::kRed, colors::kRed});
+                }
+                if (it.until > 0) {
+                    const std::string left = timeLeft(it.until);
+                    const Rect sign{r.x + 8.0f, r.y + 8.0f, font_.measure(Face::kTitle, 17.0f, left) + 20.0f, 28.0f};
+                    draw.panel(sign, {colors::kRed, rgb(0xA01020), {}, 0.0f, 7.0f, 0.0f});
+                    ui.label(left, sign.centerX(), sign.centerY(), 17.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+                }
+            };
+            thing.kind == Prize::Kind::kFinish ? more(kFinishes[thing.item]) : more(itemsOn(thing.shelf).items[thing.item]);
             drawPrice(ui, thing.price, thing.diamonds, r.right() - 16.0f, r.bottom() - 24.0f, 27.0f);
         }
         const Rect inside{r.x, std::max(r.y, area.y), r.w, std::min(r.bottom(), area.bottom()) - std::max(r.y, area.y)};
@@ -113,7 +140,7 @@ void Game::drawShop(Ui& ui) {
         ui.label(value, info.right() - 22.0f, y, 23.0f, rgb(0xA8ECFF), Align::kRight, Face::kTitle);
         y += 40.0f;
     }
-    ui.label("Never sold for money.", info.centerX(), info.bottom() - 28.0f, 20.0f, colors::kSoft, Align::kCenter);
+    ui.label(online_.exists() ? "Or with a top-up." : "All of them are earned by playing.", info.centerX(), info.bottom() - 28.0f, 20.0f, colors::kSoft, Align::kCenter);
     const Rect lucky{info.x, 616.0f, info.w, 120.0f};
     draw.glow(lucky, colors::kGold.withAlpha(0.2f + 0.2f * std::sin(seconds_ * 3.0f) * std::sin(seconds_ * 3.0f)), 24.0f, 8.0f);
     if (ui.button("shop lucky", "DIAMOND DRAW", lucky, colors::kGold, 34.0f)) {

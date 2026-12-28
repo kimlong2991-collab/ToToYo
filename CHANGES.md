@@ -1,5 +1,30 @@
 # Changes
 
+## 0.16.0
+
+**Online**
+
+- New: a game server in Rust (folder `server`) with WebSocket, and an admin page. It needs no other packages of Rust.
+- New: accounts. The game tells at once if a name is already used. Every player gets an ID with 8 digits.
+- New: friends (300 at most), requests, online / in a match / offline, invitations and parties of four.
+- New: ping and number of players online on the home screen.
+- New: events with a date (sale, gift, rank points, coins, extra diamonds), and a page for them.
+- New: a touch on the diamonds shows the diamond packs from cheap to large. The admin confirms every payment by hand.
+- With an account, the server decides about coins, diamonds, prizes, draws and rank points.
+- The admin can change prices, lucky draws, events, seasons, skins and maps, and publish updates for the app.
+- Not yet: other real players inside a match. All others in a match are bots.
+
+**Home screen and graphics**
+
+- New home screen: profile card, squares with light, one WARDROBE button for clothes, weapons, backpacks and pets.
+- The hero on the home screen is drawn in full size with fine lines, relief and light from behind.
+- New leaves, blossoms, needles and bark. New trees, tulips and lotus with veined leaves, buds and seed heads.
+
+**Changed files:** `server/*` (new), `game/account.cpp`, `online.*`, `online_screens.cpp`, `lobby_screen.cpp`, `core/json.*` (new),
+`OnlineSocket.kt` (new), `ContentDownloader.kt`, `MainActivity.kt`, `platform/android_host.*`, `game/game.*`, `screens.cpp`,
+`shop_screen.cpp`, `skins_screen.cpp`, `lucky*`, `rank*`, `save_data.*`, `catalog.h`, `finishes.h`, `scenes/props.cpp`, `render/pictures.cpp`,
+`render/mesh.*`, `render/textures.*`, `render/scene_renderer.cpp`, `character/gltf_character.cpp`, the tests and the workflow.
+
 ## 0.15.0
 
 Ranks, seasons, diamonds, and a new loading picture that can change without a new app.

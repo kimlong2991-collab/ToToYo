@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "core/color.h"
 #include "core/shelfful.h"
@@ -31,6 +32,10 @@ struct Finish {
     // These cannot be bought. They are only in the Lucky Draw.
     bool drawOnly = false;
     int diamonds = 0;  // above 0: costs diamonds. The price then only says how rare it is
+    // From the server:
+    bool closed = false;  // cannot be bought or won right now
+    int64_t until = 0;    // when the offer ends, in milliseconds since 1970
+    int was = 0;          // the price before the sale
     constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 
@@ -78,8 +83,12 @@ struct Charm {
     const char* name;
     Quality quality;
     int price;
+    bool closed = false;
+    int64_t until = 0;
+    int was = 0;
+    int diamonds = 0;
 };
-constexpr std::array<Charm, 7> kCharms{{
+constexpr std::array<Charm, 7> kFirstCharms{{
     {"none", "No ornament", Quality::kRare, 0},
     {"star", "Lucky Star", Quality::kRare, 0},
     {"bell", "Temple Bell", Quality::kRare, 150},
@@ -88,5 +97,6 @@ constexpr std::array<Charm, 7> kCharms{{
     {"lotus", "Pink Lotus", Quality::kLegendary, 700},
     {"moon", "Moon Jade", Quality::kLegendary, 900},
 }};
+inline Shelfful<Charm> kCharms{kFirstCharms};
 
 }  // namespace totoyo

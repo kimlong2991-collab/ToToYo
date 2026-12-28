@@ -23,7 +23,7 @@ constexpr int kMostPoints = 99999;
 // Everything the game remembers between starts.
 struct SaveData {
     int coins = 1000;
-    int diamonds = 100;                           // only earned in the game, never sold for money
+    int diamonds = 100;                           // for special things
     int playerNumber = 0;                         // 0: not chosen yet
     std::array<std::size_t, kShelfCount> worn{kWarriorClothes};  // place of the item in use on each shelf
     bool woman = false;                           // which of the two characters
@@ -95,6 +95,11 @@ struct SaveData {
     // Unknown or damaged lines keep their normal value, so an old or broken file still loads.
     static SaveData fromText(const std::string& text);
 };
+
+// How the save file and the server name a thing, like "outfit/azure".
+std::string itemKey(Shelf shelf, std::size_t item);
+std::string finishKey(std::size_t finish);
+std::string charmKey(std::size_t charm);
 
 constexpr int kDailyGift = 200;
 constexpr int kDailyDiamonds = 5;

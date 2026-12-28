@@ -1,0 +1,173 @@
+// Plays with a running server like phones and an admin do. Node 22 or newer:
+//   node test/play.mjs http://127.0.0.1:7788 adminname adminpassword
+const [base, adminName, adminPass] = process.argv.slice(2);
+let bad = 0;
+const check = (what, ok) => { if (!ok) { bad++; console.log('FAILED: ' + what); } };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+class Phone {
+  constructor() {
+    this.got = []; this.waiting = []; this.last = {};
+    this.ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+    this.open = new Promise((ok, no) => { this.ws.onopen = ok; this.ws.onerror = no; });
+    this.closed = new Promise(ok => { this.ws.onclose = ok; });
+    this.ws.onmessage = e => {
+      const m = JSON.parse(e.data); this.last[m.t] = m; this.got.push(m);
+      this.waiting = this.waiting.filter(w => !w(m));
+    };
+  }
+  send(t, more = {}) { this.ws.send(JSON.stringify({ t, ...more })); }
+  // The next message of one of these kinds.
+  next(...kinds) {
+    return new Promise((ok, no) => {
+      const timer = setTimeout(() => no(new Error('no ' + kinds)), 6000);
+      this.waiting.push(m => kinds.includes(m.t) && (clearTimeout(timer), ok(m), true));
+    });
+  }
+  ask(t, more, ...kinds) { const p = this.next(...kinds); this.send(t, more); return p; }
+}
+const phone = async () => { const p = new Phone(); await p.open; return p; };
+let cookie = '';
+const admin = async (action, body = {}) => {
+  const r = await fetch(base + '/admin/api/' + action, { method: 'POST', headers: { 'x-totoyo': '1', cookie }, body: JSON.stringify(body) });
+  if (r.headers.get('set-cookie')) cookie = r.headers.get('set-cookie').split(';')[0];
+  return { code: r.status, ...(await r.json().catch(() => ({}))) };
+};
+const tag = Math.random().toString(36).slice(2, 7);
+const A = 'Anna' + tag, B = 'Boran' + tag;
+
+const a = await phone();
+await sleep(100);
+check('settings come first', a.got[0]?.t === 'cfg' && a.last.cfg.packs.length > 3 && a.last.cfg.season.number >= 1);
+check('money needs a login', (await a.ask('buy', { key: 'finish/gold' }, 'no')).why.includes('log in'));
+for (const [name, ok] of [['ab', false], ['admin', false], ['1abc', false], ['a b c', false], ['x'.repeat(17), false], [A, true]]) {
+  check('name ' + name, (await a.ask('check', { name }, 'check')).ok === ok);
+}
+check('weak password', (await a.ask('register', { name: A, pass: '12345678' }, 'no')).why.includes('easy'));
+const hello = await a.ask('register', { name: A, pass: 'my-long-pass' }, 'in', 'no');
+check('register', hello.t === 'in' && hello.token.length === 64);
+await sleep(100);
+check('start money', a.last.me.coins === 1000 && a.last.me.diamonds === 100);
+check('name is used now', !(await a.ask('check', { name: A.toUpperCase() }, 'check')).ok);
+const b = await phone();
+check('same name in other letters', (await b.ask('register', { name: A.toUpperCase(), pass: 'my-long-pass' }, 'in', 'no')).why.includes('used'));
+await b.ask('register', { name: B, pass: 'other-long-pass' }, 'in');
+await sleep(100);
+const [ida, idb] = [a.last.me.id, b.last.me.id];
+check('numbers', ida >= 1e7 && ida !== idb);
+
+// Friends and party.
+check('nobody', (await a.ask('add', { who: 'nobody_here' }, 'no')).why.includes('no such'));
+check('myself', (await a.ask('add', { who: A }, 'no')).why.includes('you'));
+await a.ask('add', { who: String(idb) }, 'say'); await sleep(50);
+check('request arrives', b.last.friends.asks[0]?.id === ida);
+await b.ask('accept', { id: ida }, 'friends');
+await sleep(50);
+check('friends', a.last.friends.list[0].name === B && a.last.friends.list[0].on === 1 && a.last.friends.max === 300);
+b.send('start'); await sleep(50);
+check('friend is in a match', a.last.friend.who.on === 2);
+b.send('lobby');
+await Promise.all([b.next('invited'), a.ask('invite', { id: idb }, 'say')]);
+await b.ask('join', { id: ida }, 'party');
+await sleep(50);
+check('party', a.last.party.list.length === 2 && a.last.party.leader === ida);
+check('no second use of an invitation', (await b.ask('join', { id: ida }, 'no')).t === 'no');
+await a.ask('leave', {}, 'party');
+check('party ends', b.last.party.list.length === 0);
+
+// Shop: only at the real price.
+check('cheating price', (await a.ask('buy', { key: 'finish/desert', p: 1, d: 0 }, 'no')).why.includes('price'));
+check('buy', (await a.ask('buy', { key: 'finish/desert', p: 200, d: 0 }, 'bought', 'no')).t === 'bought' && a.last.me.coins === 800);
+check('twice', (await a.ask('buy', { key: 'finish/desert', p: 200, d: 0 }, 'no')).why.includes('already'));
+check('only in the draw', (await a.ask('buy', { key: 'finish/redlight', p: 4000, d: 0 }, 'no')).why.includes('not for sale'));
+check('too expensive', (await a.ask('buy', { key: 'outfit/sunking', p: 6000, d: 600 }, 'no')).why.includes('enough'));
+// Draws.
+const w = await a.ask('draw', { count: 1, gems: false, free: true }, 'wins', 'no');
+check('free draw', w.t === 'wins' && w.list.length === 1 && a.last.me.coins >= 800);
+check('free only once', (await a.ask('draw', { count: 1, free: true }, 'no')).why.includes('free'));
+check('odd number', (await a.ask('draw', { count: 7 }, 'no')).t === 'no');
+check('diamond draw', (await a.ask('draw', { count: 1, gems: true }, 'wins', 'no')).t === 'wins' && a.last.me.diamonds === 60);
+// Gift.
+check('gift', (await a.ask('gift', {}, 'gift', 'no')).diamonds === 5 && (await a.ask('gift', {}, 'gift', 'no')).t === 'no');
+// Matches: nothing impossible.
+const match = { rank: 1, teams: 32, kills: 20, won: true, bots: 1 };
+check('no match without a start', (await a.ask('match', match, 'result', 'no')).t === 'no');
+a.send('start');
+check('too good', (await a.ask('match', match, 'result', 'no')).t === 'no');
+a.send('start');
+const before = a.last.me.coins;
+const r = await a.ask('match', { rank: 32, teams: 32, kills: 0, won: false, bots: 1 }, 'result', 'no');
+check('a lost match', r.t === 'result' && r.coins === 20 && r.titles[0] === 0 && a.last.me.coins === before + 20);
+
+// The admin.
+check('admin needs the sign', (await fetch(base + '/admin/api/stats', { method: 'POST', body: '{}' })).status === 403);
+check('admin needs a login', (await admin('stats')).code === 401);
+check('wrong password', (await admin('login', { name: adminName, pass: 'x' })).code === 401);
+check('login', (await admin('login', { name: adminName, pass: adminPass })).code === 200);
+const stats = await admin('stats');
+check('numbers of the server', stats.online === 2 && stats.users >= 2 && stats.system.memory > 0);
+await Promise.all([a.next('me'), admin('user_money', { id: ida, diamonds: 900, coins: 0, why: 'test' })]);
+check('diamonds from the admin', a.last.me.diamonds === 60 + 5 + 10 + 900);
+await Promise.all([a.next('cfg'), admin('item_save', { keys: ['outfit/sunking'], diamonds: 300 })]);
+check('new price', a.last.cfg.shop.find(i => i.k === 'outfit/sunking').d === 300);
+await Promise.all([a.next('cfg'), admin('event_save', { title: 'Half price', kind: 'sale', value: 50 })]);
+check('sale', a.last.cfg.shop.find(i => i.k === 'outfit/sunking').d === 150 && a.last.cfg.events[0].title === 'Half price');
+check('buy in the sale', (await a.ask('buy', { key: 'outfit/sunking', p: 6000, d: 150 }, 'bought', 'no')).t === 'bought');
+const events = await admin('events');
+await Promise.all([a.next('cfg'), admin('event_save', { id: events.list[0].id, until: Date.now() - 1000 })]);
+check('the sale is over', a.last.cfg.events.length === 0);
+await Promise.all([a.next('cfg'), admin('item_save', { keys: ['outfit/voidmage'], on: false })]);
+check('switched off', !a.last.cfg.shop.find(i => i.k === 'outfit/voidmage').on && (await a.ask('buy', { key: 'outfit/voidmage', p: 6000, d: 600 }, 'no')).t === 'no');
+await admin('item_save', { keys: ['outfit/voidmage', 'outfit/sunking'], reset: true });
+await admin('event_save', { title: 'Hello', kind: 'gift', coins: 50, diamonds: 7 });
+await sleep(100);
+const gift = a.last.cfg.events[0];
+check('event gift', (await a.ask('claim', { event: gift.id }, 'gift', 'no')).diamonds === 7 && (await a.ask('claim', { event: gift.id }, 'gift', 'no')).t === 'no');
+await admin('event_delete', { id: gift.id });
+check('bad chances', (await admin('cfg_save', { lucky0: { chances: [1, 2, 3, 4], one: 1, ten: 1, sure: 1 } })).code === 400);
+// Top-up.
+const pack = a.last.cfg.packs[0];
+const order = await a.ask('order', { pack: pack.id }, 'order', 'no');
+check('order', /^[A-Z2-9]{8}$/.test(order.code) && a.last.orders.list[0].state === 'waiting');
+const had = a.last.me.diamonds;
+await Promise.all([a.next('say'), admin('order_close', { id: order.code, paid: true })]);
+check('paid', a.last.me.diamonds === had + pack.diamonds + pack.bonus && (await admin('order_close', { id: order.code, paid: true })).code === 400);
+// Content.
+check('odd file names', (await admin('file_save', { name: '../x.txt', text: 'x' })).code === 400);
+check('new skin', (await admin('entry_save', { kind: 'finish', entry: 'testskin' + tag, fields: { name: 'Test', quality: 'epic', pattern: 'camo', price: '10' } })).code === 200);
+const pub = await admin('publish', { title: 'Test', news: ['One'] });
+check('publish', pub.revision > 100000);
+const list = await (await fetch(base + '/content/content-1.txt')).text();
+const [, sum, size] = list.match(/file=(\w+) (\d+) catalog-admin\.txt/);
+const whole = await (await fetch(`${base}/content/files/${sum}.bin`)).text();
+const rest = await fetch(`${base}/content/files/${sum}.bin`, { headers: { range: 'bytes=5-' } });
+check('download', whole.length === +size && rest.status === 206 && (await rest.text()) === whole.slice(5));
+await admin('entry_delete', { file: 'catalog-admin.txt', kind: 'finish', entry: 'testskin' + tag });
+// Ban, new login, second phone.
+const c = await phone();
+const [gone, back] = await Promise.all([a.closed, c.ask('resume', { token: hello.token }, 'in', 'out')]);
+check('second phone', back.t === 'in' && a.last.out.why.includes('another phone'));
+await Promise.all([c.closed, admin('user_ban', { id: ida, on: true, why: 'test' })]);
+const d = await phone();
+check('banned', (await d.ask('login', { name: A, pass: 'my-long-pass' }, 'in', 'out', 'no')).why.includes('banned'));
+await admin('user_ban', { id: ida, on: false });
+check('wrong password', (await d.ask('login', { name: A, pass: 'nope nope' }, 'in', 'no')).t === 'no');
+check('login by number', (await d.ask('login', { name: String(ida), pass: 'my-long-pass' }, 'in', 'no')).t === 'in');
+check('change password', (await d.ask('password', { pass: 'my-long-pass', next: 'new-long-pass' }, 'token', 'no')).t === 'token');
+const e = await phone();
+check('old key is dead', (await e.ask('resume', { token: hello.token }, 'in', 'out')).t === 'out');
+// Ping.
+const t0 = performance.now();
+for (let i = 0; i < 20; i++) { await d.ask('ping', { n: i, ms: 5 }, 'pong'); await sleep(100); }
+console.log('average answer time', ((performance.now() - t0 - 2000) / 20).toFixed(2), 'ms');
+check('delete needs the password', (await d.ask('delete', { pass: 'x' }, 'no')).t === 'no');
+await Promise.all([d.closed, d.send('delete', { pass: 'new-long-pass' })]);
+await sleep(50);
+check('friend list is clean', b.last.friends.list.length === 0);
+// A flood is stopped.
+const f = await phone();
+for (let i = 0; i < 200; i++) f.send('ping', { n: i });
+await f.closed;
+b.ws.close(); e.ws.close();
+console.log(bad ? bad + ' FAILED' : 'all passed');
+process.exit(bad ? 1 : 0);

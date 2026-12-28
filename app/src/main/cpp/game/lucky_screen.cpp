@@ -64,18 +64,30 @@ void Game::drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity) {
 }
 
 void Game::startDraw(int count) {
-    const int64_t today = host_.today();
-    const bool free = !gemDraw_ && count == 1 && today > save_.lastFreeDraw;
-    const int cost = free ? 0 : gemDraw_ ? (count == 1 ? LuckyDraw::kGemOne : LuckyDraw::kGemTen) : count == 1 ? LuckyDraw::kOne : LuckyDraw::kTen;
+    const bool free = !gemDraw_ && count == 1 && today() > save_.lastFreeDraw;
+    const DrawRules now = rules(gemDraw_);
+    const int cost = free ? 0 : count == 1 ? now.one : now.ten;
+    if (!now.on) {
+        mixer_.play(Sound::kError);
+        toast("This draw is closed right now");
+        return;
+    }
     int& purse = gemDraw_ ? save_.diamonds : save_.coins;
     if (purse < cost) {
         mixer_.play(Sound::kError);
         toast("You need " + std::to_string(cost - purse) + (gemDraw_ ? " more diamonds. Go up in rank to get them!" : " more coins. Win them in matches!"));
         return;
     }
+    if (account()) {
+        // The server draws. Its answer starts the show.
+        if (canAsk()) {
+            online_.send(Json::object().set("t", "draw").set("gems", gemDraw_).set("count", count).set("free", free));
+        }
+        return;
+    }
     purse -= cost;
     if (free) {
-        save_.lastFreeDraw = today;
+        save_.lastFreeDraw = today();
     }
     LuckyDraw box(host_.randomSeed() ^ (static_cast<uint32_t>(++draws_) * 2654435761u));
     wins_ = box.draw(&save_, count, gemDraw_);
@@ -123,6 +135,7 @@ void Game::drawLucky(Ui& ui) {
     }
     ui.label(std::to_string(gemDraw_ ? save_.diamonds : save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
 
+    const DrawRules now2 = rules(gemDraw_);
     // The best prizes take turns in the middle of the seal.
     const float x = middle - 60.0f;
     const float y = 400.0f;
@@ -174,19 +187,19 @@ void Game::drawLucky(Ui& ui) {
         const QualityLook& look = kQualities[static_cast<std::size_t>(i)];
         draw.panel({rules.x + 24.0f, line - 13.0f, 26.0f, 26.0f}, {look.color, look.color, colors::kWhite, 2.0f, 6.0f, 0.0f});
         ui.label(look.name, rules.x + 64.0f, line, 25.0f);
-        ui.label(std::to_string(gemDraw_ ? LuckyDraw::kGemChances[i] : LuckyDraw::kChances[i]) + "%", rules.right() - 24.0f, line, 25.0f, colors::kWhite, Align::kRight, Face::kTitle);
+        ui.label(std::to_string(now2.chances[i]) + "%", rules.right() - 24.0f, line, 25.0f, colors::kWhite, Align::kRight, Face::kTitle);
         line += 42.0f;
     }
-    const int sure = gemDraw_ ? LuckyDraw::kGemSure : LuckyDraw::kSure;
+    const int sure = now2.sure;
     const int since = gemDraw_ ? save_.diamondDraws : save_.drawsSinceBest;
     const int left = sure - since;
     ui.label("Legendary or better", rules.x + 24.0f, rules.y + 276.0f, 23.0f, colors::kSoft);
     ui.label(left <= 1 ? "in the next draw!" : "in " + std::to_string(left) + " draws or less", rules.x + 24.0f, rules.y + 306.0f, 23.0f, colors::kGoldLight);
     ui.progressBar({rules.x + 24.0f, rules.y + 330.0f, rules.w - 48.0f, 18.0f}, static_cast<float>(since) / static_cast<float>(sure));
     ui.label("Got it already? Coins back.", rules.x + 24.0f, rules.y + 384.0f, 22.0f, colors::kSoft);
-    ui.label(gemDraw_ ? "Earned diamonds, no money." : "Only game coins, no money.", rules.x + 24.0f, rules.y + 414.0f, 22.0f, colors::kSoft);
+    ui.label(now2.until > 0 ? timeLeft(now2.until) : gemDraw_ ? "Things that nothing else has." : "Only with game coins.", rules.x + 24.0f, rules.y + 414.0f, 22.0f, colors::kSoft);
 
-    const bool free = !gemDraw_ && host_.today() > save_.lastFreeDraw;
+    const bool free = !gemDraw_ && today() > save_.lastFreeDraw;
     const float pulse = 0.5f + 0.5f * std::sin(seconds_ * 3.4f);
     const Rect one{x - 350.0f, 734.0f, 330.0f, 112.0f};
     const Rect ten{x + 20.0f, 734.0f, 330.0f, 112.0f};
@@ -213,8 +226,8 @@ void Game::drawLucky(Ui& ui) {
         }
         ui.label(std::to_string(coins), box.centerX() - 16.0f, box.y + 80.0f, 28.0f, (gemDraw_ ? save_.diamonds : save_.coins) >= coins ? colors::kGoldLight : rgb(0xFF8A7A), Align::kLeft, Face::kTitle);
     };
-    price(one, "DRAW 1", free ? 0 : gemDraw_ ? LuckyDraw::kGemOne : LuckyDraw::kOne);
-    price(ten, "DRAW 10", gemDraw_ ? LuckyDraw::kGemTen : LuckyDraw::kTen);
+    price(one, "DRAW 1", free ? 0 : now2.one);
+    price(ten, "DRAW 10", now2.ten);
 }
 
 void Game::drawWins(Ui& ui) {
@@ -345,7 +358,7 @@ void Game::drawWins(Ui& ui) {
         refreshPictures();
         return;
     }
-    if (ui.button("lucky again", "AGAIN  " + std::to_string(gemDraw_ ? (count == 1 ? LuckyDraw::kGemOne : LuckyDraw::kGemTen) : count == 1 ? LuckyDraw::kOne : LuckyDraw::kTen), {x + 20.0f, high - 128.0f, 310.0f, 90.0f}, colors::kGold, 38.0f)) {
+    if (ui.button("lucky again", "AGAIN  " + std::to_string(count == 1 ? rules(gemDraw_).one : rules(gemDraw_).ten), {x + 20.0f, high - 128.0f, 310.0f, 90.0f}, colors::kGold, 38.0f)) {
         startDraw(count);
     }
 }

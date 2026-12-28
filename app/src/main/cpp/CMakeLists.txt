@@ -17,8 +17,10 @@ add_library(totoyo_game STATIC
     character/gltf_character.cpp
     character/skeleton.cpp
     core/frame_clock.cpp
+    core/json.cpp
     core/mat4.cpp
     game/backpack_screen.cpp
+    game/account.cpp
     game/airdrops.cpp
     game/armory.cpp
     game/backdrop.cpp
@@ -28,10 +30,13 @@ add_library(totoyo_game STATIC
     game/content.cpp
     game/game.cpp
     game/inventory.cpp
+    game/lobby_screen.cpp
     game/lucky.cpp
     game/lucky_screen.cpp
     game/match.cpp
     game/matchmaking.cpp
+    game/online.cpp
+    game/online_screens.cpp
     game/rank.cpp
     game/rank_screen.cpp
     game/save_data.cpp

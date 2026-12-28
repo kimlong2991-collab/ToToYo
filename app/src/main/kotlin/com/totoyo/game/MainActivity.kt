@@ -23,11 +23,14 @@ import kotlin.math.roundToInt
 class MainActivity : GameActivity() {
 
     private lateinit var downloader: ContentDownloader
+    private val online = OnlineSocket(::onNetMessage, ::onNetState)
 
     // C++ functions, in android_host.cpp.
     private external fun onBackPress()
     private external fun onDownloadStatus(state: Int, done: Long, total: Long, revision: Int)
     private external fun onScreenRate(rate: Int)
+    private external fun onNetMessage(message: ByteArray)
+    private external fun onNetState(state: Int, ping: Int)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -42,6 +45,7 @@ class MainActivity : GameActivity() {
             listUrl = BuildConfig.CONTENT_LIST_URL,
             filesUrl = BuildConfig.CONTENT_FILES_URL,
             onStatus = ::onDownloadStatus,
+            onServer = online::setHost,
         )
         downloader.refresh()
         // From versions before 0.14.0.
@@ -52,6 +56,17 @@ class MainActivity : GameActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = onBackPress()
         })
+    }
+
+    override fun onStart() {
+        super.onStart()
+        online.start()
+    }
+
+    // In the background the player is offline, and the phone can rest.
+    override fun onStop() {
+        online.stop()
+        super.onStop()
     }
 
     override fun onDestroy() {
@@ -68,13 +83,21 @@ class MainActivity : GameActivity() {
         window.decorView.postDelayed(::hideSystemBars, 2_500)
     }
 
-    // The next four are called by C++ on the game thread.
+    // The next six are called by C++ on the game thread.
 
     @Keep
     fun startDownload() = downloader.start()
 
     @Keep
     fun pauseDownload() = downloader.pause()
+
+    @Keep
+    fun lookForUpdate() = downloader.look()
+
+    @Keep
+    fun sendNet(message: ByteArray) {
+        online.send(message)
+    }
 
     @Keep
     fun connectionCostsMoney(): Boolean =

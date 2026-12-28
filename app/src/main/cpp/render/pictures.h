@@ -8,7 +8,8 @@ namespace totoyo {
 
 // Repeating noise. Red: soft clouds, green: fine grain, blue: long fibers, alpha: cracks.
 GLuint makeNoisePicture();
-// Twigs with leaves. Red: brightness of each leaf, green: how solid it is.
+// Four kinds of leaves, see LeafKind. Red: brightness, green: how solid, blue: pollen and pale
+// parts, alpha: wood.
 GLuint makeLeafPicture();
 
 }  // namespace totoyo

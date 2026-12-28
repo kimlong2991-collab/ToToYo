@@ -3,10 +3,14 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.15.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Version 0.16.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
-follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
+follow their team. Solo, duo and squad work. In a match all other players are still bots, with or without a server.
+
+**Online.** With the server from the folder `server` the game has accounts, player IDs, friends (300 at most), invitations and
+parties, events, sales, seasons, diamond packs and an admin page. Money, prizes and rank points are then decided by the server.
+Without a server, or as a guest, everything is saved on the phone and works offline.
 
 Cars and motorcycles stand near every place and along the roads. Only the player drives, not the
 bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
@@ -28,11 +32,11 @@ A street of large violet flower trees runs from Market Town to Lighthouse Point.
 Sunny Farm and Lotus Lake. Lotus Lake lies north of the town, with lotus on the water. Tulips grow in fields and
 along the streets. Petals fall below the trees and lie on the ground.
 
-**Skins.** The SKINS button in the lobby opens pages for clothes, hair, weapons, blades, rides,
+**Skins.** The WARDROBE button in the lobby opens pages for clothes, hair, weapons, blades, rides,
 backpacks, pets, drop styles and skies. There are 21 finishes in four qualities. A finish that you
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
-**Characters.** There are two, and CHARACTER in the lobby changes between them. The man has short hair, a jacket over
+**Characters.** There are two, and the wardrobe changes between them. The man has short hair, a jacket over
 trousers, eleven clothes and nine hair colors, or he is the Angkor Sun Warrior with a gold crown, long hair and a naga sword. The woman is Snow Angel with cat ears, wings and a tail, or the
 Fire Mage with a hood, a robe of flames and a black staff. Each has own clothes, hair colors are for the man; guns, blades, backpacks, pets and vehicles are for both. A finger turns the character freely.
 
@@ -49,9 +53,10 @@ a match costs points, so a bad one can take some away. Higher ranks have more li
 Five titles wait on the rank page. All players except you are bots, so there is no list of the best players of the world.
 
 **Diamonds.** They buy special clothes, skins and backpacks in the DIAMOND SHOP and pay for the Diamond Draw. They come from the daily
-gift, wins, new ranks, titles and seasons. They are never sold for money.
+gift, wins, new ranks, titles and seasons. With a server the admin
+can also sell packs: a player orders a pack, pays outside of the game, and the admin confirms the money by hand.
 
-**Lucky Draw.** It uses only coins and diamonds from the game. There is no way to pay with real money. One draw
+**Lucky Draw.** It costs coins or diamonds. With a server the admin sets the prices and chances. One draw
 each day is free. The chances are on the screen: 62% rare, 28% epic, 8% legendary, 2% mythic, and a
 legendary or better prize comes within 50 draws. Prizes that you already own give coins back.
 
@@ -112,6 +117,14 @@ The app asks the phone for its fastest screen mode and uses it: 60, 90, 120, 144
 number. **Graphics > Auto** lowers sharpness and detail until the number is reached, and raises them
 again when there is power left. On a weak phone, choose **Graphics > Low** to fix it there. Some phones keep games at 60
 until high refresh rate is turned on in the phone's display or game settings.
+
+## The server
+
+`server/README.md` explains the installation on a VPS, the admin page and the protection. The app learns the address from the
+list in `ToToYo-data`, so no new app is needed:
+
+    bash push-totoyo.sh server play.example.com
+    bash push-totoyo.sh server off
 
 ## Use your own 3D characters
 

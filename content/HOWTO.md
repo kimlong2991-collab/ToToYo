@@ -127,6 +127,12 @@ Write `diamonds=300` into a `[finish]`, `[clothes]`, `[blade]`, `[pack]`, `[pet]
 DIAMOND SHOP and is in the Diamond Draw, but not in the draw with coins. Phones with version 0.14 do not know diamonds:
 give a `price=` as well (like 3000), or it is free there.
 
+## With a game server
+
+Then all of this is easier on the admin page: **Skins & items**, **Maps**, **Seasons**, **Files & update**. Press **Publish** there.
+The app then takes its updates from the server and no longer from GitHub. A picture `pictures/payment.png` (for example your
+QR code, square, 512 x 512) is shown to players who order diamonds.
+
 ## Seasons
 
     [season]

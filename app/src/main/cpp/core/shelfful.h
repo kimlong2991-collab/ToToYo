@@ -24,6 +24,8 @@ public:
 
     std::size_t size() const { return all_.size(); }
     const T& operator[](std::size_t i) const { return all_[i]; }
+    // For what may change while the game runs, like prices.
+    T& edit(std::size_t i) { return all_[i]; }
     const T* data() const { return all_.data(); }
     auto begin() const { return all_.begin(); }
     auto end() const { return all_.end(); }

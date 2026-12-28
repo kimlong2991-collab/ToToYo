@@ -28,6 +28,12 @@ const char* Prize::type() const {
     return kShelves[static_cast<std::size_t>(shelf)];
 }
 
+DrawRules LuckyDraw::rules(bool gems) {
+    DrawRules r{true, gems ? kGemOne : kOne, gems ? kGemTen : kTen, gems ? kGemSure : kSure, {}, 0};
+    std::copy_n(gems ? kGemChances : kChances, 4, r.chances);
+    return r;
+}
+
 Quality LuckyDraw::qualityOf(int price) {
     return price <= 300 ? Quality::kRare : price <= 800 ? Quality::kEpic : price <= 1500 ? Quality::kLegendary : Quality::kMythic;
 }
@@ -48,12 +54,12 @@ const std::vector<Prize>& LuckyDraw::prizes() {
     if (list.empty()) {
         list.push_back({Prize::Kind::kCoins, Shelf::kOutfit, 0, 150, Quality::kRare});
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
-            if (kFinishes[i].price > 0) {
+            if (kFinishes[i].price > 0 && !kFinishes[i].closed) {
                 list.push_back({Prize::Kind::kFinish, Shelf::kOutfit, i, kFinishes[i].price, kFinishes[i].quality, kFinishes[i].diamonds});
             }
         }
         for (std::size_t i = 0; i < kCharms.size(); ++i) {
-            if (kCharms[i].price > 0) {
+            if (kCharms[i].price > 0 && !kCharms[i].closed) {
                 list.push_back({Prize::Kind::kCharm, Shelf::kOutfit, i, kCharms[i].price, kCharms[i].quality});
             }
         }
@@ -61,7 +67,7 @@ const std::vector<Prize>& LuckyDraw::prizes() {
             const auto shelf = static_cast<Shelf>(s);
             for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
                 const int price = itemsOn(shelf).items[i].price;
-                if (price > 0) {
+                if (price > 0 && !itemsOn(shelf).items[i].closed) {
                     list.push_back({Prize::Kind::kItem, shelf, i, price, qualityOf(price), itemsOn(shelf).items[i].diamonds});
                 }
             }

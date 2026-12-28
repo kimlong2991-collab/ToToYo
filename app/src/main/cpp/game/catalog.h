@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 
 #include "core/color.h"
 #include "core/shelfful.h"
@@ -28,6 +29,10 @@ struct Item {
     const char* dress = nullptr;  // clothes that always wear this finish, unless the player chose another
     const char* file = nullptr;   // the picture of a sky
     int diamonds = 0;             // above 0: costs diamonds. The price then only says how rare it is
+    // From the server:
+    bool closed = false;  // cannot be bought or won right now
+    int64_t until = 0;    // when the offer ends, in milliseconds since 1970
+    int was = 0;          // the price before the sale
     // The shape is found by this.
     constexpr const char* shape() const { return like != nullptr ? like : id; }
 };

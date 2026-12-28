@@ -204,22 +204,6 @@ void Game::drawBadge(Ui& ui, int rank, float x, float y, float size, float opaci
     draw.setLight(false);
 }
 
-// Below the name of the player.
-void Game::drawRankPlate(Ui& ui) {
-    const Rect plate{ui.left(), 120.0f, 330.0f, 92.0f};
-    const int level = levelFor(save_.points);
-    const Color light = kRankLooks[static_cast<std::size_t>(rankOf(level))].light;
-    ui.glass(plate, 14.0f, light.withAlpha(0.8f));
-    ui.label(rankName(level), plate.x + 108.0f, plate.y + 28.0f, 27.0f, mix(light, colors::kWhite, 0.45f), Align::kLeft, Face::kTitle);
-    ui.label("SEASON " + std::to_string(std::max(1, save_.season)) + "   " + std::to_string(save_.points) + " points", plate.x + 104.0f, plate.y + 54.0f, 19.0f, colors::kSoft);
-    ui.progressBar({plate.x + 104.0f, plate.y + 70.0f, 196.0f, 11.0f}, progressOf(save_.points));
-    drawBadge(ui, rankOf(level), plate.x + 54.0f, plate.centerY(), 92.0f);
-    if (ui.touch("rank plate", plate).clicked) {
-        rankShown_ = rankOf(level);
-        openPopup(Popup::kRank);
-    }
-}
-
 void Game::drawRank(Ui& ui) {
     UiRenderer& draw = ui.draw();
     const float width = ui.width();
@@ -237,8 +221,8 @@ void Game::drawRank(Ui& ui) {
         return;
     }
     ui.title("RANK", ui.left() + 100.0f, 58.0f, 58.0f, colors::kGoldLight, Align::kLeft);
-    const Season season = seasonOn(host_.today());
-    const auto left = static_cast<int>(std::clamp<int64_t>(season.last - host_.today() + 1, 1, 999));
+    const Season season = seasonOn(today());
+    const auto left = static_cast<int>(std::clamp<int64_t>(season.last - today() + 1, 1, 999));
     ui.title("SEASON " + std::to_string(std::max(season.number, save_.season)) + ": " + season.name, ui.right() - 10.0f, 44.0f, 36.0f, colors::kWhite, Align::kRight);
     ui.label("ends in " + std::to_string(left) + (left == 1 ? " day" : " days"), ui.right() - 10.0f, 82.0f, 24.0f, colors::kSoft, Align::kRight);
 
@@ -326,6 +310,11 @@ void Game::drawRank(Ui& ui) {
 // The part of the match result that shows the points.
 void Game::drawRankChange(Ui& ui, Rect box) {
     const RankResult& r = rankResult_;
+    if (resultWaits_) {
+        ui.glass(box, 0.0f, colors::kSoft.withAlpha(0.5f));
+        ui.label(online_.connected() ? "The server counts your points..." : "No connection. Your points come when you are online again.", box.centerX(), box.centerY(), 25.0f, colors::kSoft, Align::kCenter);
+        return;
+    }
     ui.glass(box, 0.0f, kRankLooks[static_cast<std::size_t>(rankOf(r.levelAfter))].light.withAlpha(0.7f));
     // The bar runs from the old to the new points.
     const float t = smooth((seconds_ - rankTime_ - 0.4f) / 1.4f);
@@ -343,6 +332,9 @@ void Game::drawRankChange(Ui& ui, Rect box) {
     }
     if (p.bots != 0) {
         text += std::string(p.bots > 0 ? "   Hard bots " : "   Easy bots ") + signedNumber(p.bots);
+    }
+    if (p.event > 0) {
+        text += "   Event " + signedNumber(p.event);
     }
     if (p.entry > 0) {
         text += "   Entry -" + std::to_string(p.entry);
@@ -448,7 +440,10 @@ void Game::drawRankUp(Ui& ui) {
 }
 
 void Game::stepSeason() {
-    const Season season = seasonOn(host_.today());
+    if (account()) {
+        return;  // the server does it
+    }
+    const Season season = seasonOn(today());
     if (season.number <= save_.season) {
         return;
     }
@@ -471,7 +466,7 @@ void Game::drawSeasonEnd(Ui& ui, Rect box) {
     ui.title(rankName(seasonEnd_.best), x, box.y + 192.0f, 46.0f, mix(kRankLooks[static_cast<std::size_t>(rank)].light, colors::kWhite, 0.4f));
     gem(ui.draw(), x - 66.0f, box.y + 272.0f, 62.0f);
     ui.title("+" + std::to_string(seasonEnd_.diamonds), x - 24.0f, box.y + 272.0f, 54.0f, rgb(0xA8ECFF), Align::kLeft);
-    const Season season = seasonOn(host_.today());
+    const Season season = seasonOn(today());
     ui.label("SEASON " + std::to_string(season.number) + ": " + season.name, x, box.y + 364.0f, 29.0f, colors::kGoldLight, Align::kCenter, Face::kTitle);
     ui.label("You begin as " + rankName(levelFor(save_.points)), x, box.y + 404.0f, 26.0f, colors::kSoft, Align::kCenter);
     if (ui.button("season go", "START SEASON " + std::to_string(season.number), {box.centerX() - 210.0f, box.bottom() - 104.0f, 420.0f, 76.0f}, colors::kGold, 34.0f)) {

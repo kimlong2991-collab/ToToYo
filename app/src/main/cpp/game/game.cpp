@@ -20,14 +20,15 @@ constexpr int kLoadSteps = 7;
 
 }  // namespace
 
-Game::Game(Host& host) : host_(host) {
+Game::Game(Host& host) : host_(host), online_(host), savePath_(host.saveFile()) {
     // The download first: the save may hold things from it.
     readGuard();
     if (!contentOff_ && content_.open(host_.contentFolder())) {
         guard("content");
     }
     content_.apply();
-    save_ = readSave(host_.saveFile());
+    rememberPrices();
+    save_ = readSave(savePath_);
     if (mapOff_) {
         save_.map = MapPlan::lighthouse().id;
     }
@@ -178,7 +179,7 @@ void Game::releaseGpu() {
 }
 
 void Game::store() {
-    if (!writeSave(host_.saveFile(), save_)) {
+    if (!writeSave(savePath_, save_)) {
         LOG_ERROR("Could not write the save file");
     }
 }
@@ -411,7 +412,9 @@ void Game::useNewContent() {
         guard("content");
     }
     content_.apply();
+    rememberPrices();
     save_ = SaveData::fromText(text);
+    applyPrices();
     wardrobe_ = Wardrobe::kClosed;
     item_ = finish_ = 0;
     view_ = {};
@@ -478,6 +481,7 @@ void Game::handleBack() {
         if (popup_ == Popup::kRankUp) {
             go(afterRank_);
         }
+        typing_ = nullptr;
         popup_ = popup_ == Popup::kSettings   ? settingsBack_
                  : popup_ == Popup::kArmory   ? armoryBack_
                  : popup_ == Popup::kControls ? Popup::kSettings
@@ -523,6 +527,7 @@ void Game::step(float stepSeconds) {
         fade_ = std::max(0.0f, fade_ - stepSeconds / kFadeSeconds);
     }
 
+    stepOnline();
     handleBack();
     if (screen_ == Screen::kLoading) {
         stepLoading(stepSeconds);
@@ -550,6 +555,10 @@ void Game::reward() {
     const int rank = over ? match_.rank() : std::max(2, match_.teamsAlive());
     const int place = std::max(0, match_.teamsAtStart() - rank);
     reward_ = !over ? 0 : 20 + match_.kills() * 25 + place * 4 + (match_.won() ? 200 : 0);
+    if (account()) {
+        reportMatch(rank, !over);
+        return;
+    }
     save_.coins = std::min(save_.coins + reward_, 9999999);
     save_.wins += match_.won() ? 1 : 0;
     rankResult_ = finishRanked(&save_, rank, match_.teamsAtStart(), match_.kills(), over && match_.won());
@@ -657,6 +666,13 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     Ui& ui = *ui_;
     ui.begin(screen, events, stepSeconds);
     bool still = nextScreen_ == screen_ && fade_ < 0.5f;
+    if (inviteLeft_ > 0.0f && screen_ == Screen::kLobby) {
+        // The card lies over everything else, so it is asked first.
+        const Rect box = inviteBox(ui);
+        ui.touch("invite join", inviteButton(box, true));
+        ui.touch("invite no", inviteButton(box, false));
+        ui.touch("invite card", box);
+    }
     if (screen_ == Screen::kMatch) {
         constexpr float kLookSpeeds[] = {0.65f, 1.0f, 1.5f};
         match_.setSkins(save_.skinsNow());
@@ -700,7 +716,14 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     }
     const int quality = automatic ? governor_.level() : save_.quality;
     if (screen_ == Screen::kLobby || screen_ == Screen::kMatch) {
-        gpu_->target.begin(screen.width, screen.height, automatic ? governor_.scale() : kScales[quality], kSamples[quality]);
+        float scale = automatic ? governor_.scale() : kScales[quality];
+        int samples = kSamples[quality];
+        if (screen_ == Screen::kLobby) {
+            // There is only one hero to draw, so it gets every pixel of the screen and smooth edges.
+            scale = quality > 0 ? std::max(scale, automatic && governor_.scale() < 0.70f ? 0.80f : 1.0f) : std::max(scale, 0.75f);
+            samples = quality > 0 ? 4 : 2;
+        }
+        gpu_->target.begin(screen.width, screen.height, scale, samples);
         gpu_->scene.setQuality(quality);
         drawWorld(static_cast<float>(screen.width) / static_cast<float>(screen.height));
         gpu_->target.end(framebuffer, quality > 0);
@@ -745,6 +768,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     if (fade_ > 0.0f) {
         cover(Color{4, 7, 20, 255}.withAlpha(fade_));
     }
+    drawInvitation(ui);
     if (ui.clicks() > 0) {
         mixer_.play(Sound::kClick);
     }

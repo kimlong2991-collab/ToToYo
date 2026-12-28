@@ -41,14 +41,6 @@ std::string format(const char* pattern, int a, int b = 0) {
     return text;
 }
 
-std::string withCommas(int number) {
-    std::string text = std::to_string(number);
-    for (int i = static_cast<int>(text.size()) - 3; i > 0; i -= 3) {
-        text.insert(static_cast<std::size_t>(i), ",");
-    }
-    return text;
-}
-
 std::string megabytes(double bytes) {
     char text[32];
     std::snprintf(text, sizeof(text), "%.1f MB", bytes / 1e6);
@@ -132,13 +124,35 @@ void Game::drawTitle(Ui& ui) {
     const Rect info{middle - 250.0f, 520.0f, 500.0f, 66.0f};
     ui.glass(info);
     ui.draw().icon(Icon::kTeam, info.x + 52.0f, info.centerY(), 40.0f, colors::kWhite);
-    ui.label("OFFLINE MATCH", info.x + 92.0f, info.centerY(), 28.0f);
+    ui.label(online_.connected() ? "BATTLE ROYALE" : "OFFLINE MATCH", info.x + 92.0f, info.centerY(), 28.0f);
     ui.label("31 bots", info.right() - 34.0f, info.centerY(), 28.0f, colors::kGoldLight,
              Align::kRight);
+    if (online_.exists()) {
+        drawConnection(ui, info.right(), 496.0f);
+        const Rect who{ui.right() - 420.0f, 640.0f, 420.0f, 56.0f};
+        if (account()) {
+            ui.glass(who, 0.0f, colors::kGreen.withAlpha(0.7f));
+            ui.label(online_.name() + "   ID " + std::to_string(online_.id()), who.centerX(), who.centerY(), 25.0f, colors::kWhite, Align::kCenter);
+            if (ui.touch("title account", who).clicked) {
+                openAccount();
+            }
+        } else if (ui.button("title login", online_.waiting() ? "ONE MOMENT..." : "LOG IN / CREATE ACCOUNT", who, colors::kGold, 25.0f) && !online_.waiting()) {
+            openAccount();
+        }
+    }
 
     if (ui.goldButton("play", "PLAY", {middle - 300.0f, 622.0f, 600.0f, 142.0f}, Icon::kPlay,
                       104.0f)) {
-        go(Screen::kLobby);
+        // The first time the game asks who plays.
+        if (online_.exists() && !account()) {
+            if (online_.knowsMe() && online_.waiting()) {
+                toast("One moment, you are being logged in");
+            } else {
+                openAccount();
+            }
+        } else {
+            go(Screen::kLobby);
+        }
     }
     if (ui.roundButton("title credits", "Credits", Icon::kInfo, ui.left() + 90.0f, 780.0f, 72.0f)) {
         openPopup(Popup::kCredits);
@@ -153,55 +167,6 @@ void Game::drawTitle(Ui& ui) {
     }
     ui.label("Version " TOTOYO_VERSION, middle, 868.0f, 20.0f, colors::kWhite.withAlpha(0.75f),
              Align::kCenter);
-}
-
-void Game::drawTopBar(Ui& ui) {
-    // Player card with the colors of the outfit.
-    const Rect card{ui.left(), 18.0f, 330.0f, 92.0f};
-    ui.glass(card, 14.0f);
-    const Item& outfit = kOutfits[save_.wornOn(Shelf::kOutfit)];
-    const Rect face{card.x + 18.0f, card.y + 12.0f, 68.0f, 68.0f};
-    ui.draw().panel(face, {outfit.accent, mix(outfit.accent, colors::kInk, 0.55f), colors::kWhite,
-                           2.5f, 8.0f, 0.0f});
-    const Rect portrait{face.x + 3.0f, face.y + 3.0f, 62.0f, 62.0f};
-    gpu_->match.pictures.drawItem(ui.draw(), portrait, SkinKind::kOutfit, save_.wornOn(Shelf::kOutfit));
-    ui.label(format("Player %d", save_.playerNumber), card.x + 104.0f, card.y + 32.0f, 30.0f,
-             colors::kWhite, Align::kLeft, Face::kTitle);
-    ui.label(outfit.name, card.x + 104.0f, card.y + 66.0f, 23.0f, colors::kSoft);
-
-    const Rect money{card.right() + 30.0f, 28.0f, 220.0f, 60.0f};
-    ui.glass(money, 10.0f, colors::kGold.withAlpha(0.7f));
-    ui.draw().icon(Icon::kCoin, money.x + 38.0f, money.centerY(), 42.0f, colors::kGold);
-    ui.label(withCommas(save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite,
-             Align::kRight, Face::kTitle);
-
-    // A touch on the diamonds opens the shop.
-    const Rect gems{money.right() + 14.0f, 28.0f, 214.0f, 60.0f};
-    ui.glass(gems, 10.0f, rgb(0x58BCFF).withAlpha(0.8f));
-    shine::gem(ui.draw(), gems.x + 36.0f, gems.centerY(), 38.0f);
-    ui.label(withCommas(save_.diamonds), gems.right() - 58.0f, gems.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
-    const Rect plus{gems.right() - 46.0f, gems.y + 14.0f, 32.0f, 32.0f};
-    ui.draw().panel(plus, {rgb(0x6AD0FF), rgb(0x1E78E0), {}, 0.0f, 6.0f, 0.0f});
-    ui.label("+", plus.centerX(), plus.centerY(), 30.0f, colors::kWhite, Align::kCenter, Face::kTitle);
-    if (ui.touch("top diamonds", gems).clicked) {
-        openPopup(Popup::kShop);
-    }
-
-    float x = gems.right() + 18.0f;
-    const auto small = [&](std::string_view name, Icon icon, bool dot) {
-        const Rect rect{x, 28.0f, 64.0f, 60.0f};
-        x += 78.0f;
-        return ui.iconButton(name, icon, rect, dot);
-    };
-    if (small("lobby settings", Icon::kGear, false)) {
-        openPopup(Popup::kSettings);
-    }
-    if (small("lobby data", Icon::kDownload, host_.downloadStatus().state == DownloadStatus::State::kIdle && host_.downloadStatus().total > 0)) {
-        openPopup(Popup::kGameData);
-    }
-    if (small("lobby credits", Icon::kInfo, false)) {
-        openPopup(Popup::kCredits);
-    }
 }
 
 void Game::drawMapPicture(Ui& ui, const MapPlan& map, Rect picture) {
@@ -232,43 +197,6 @@ void Game::drawMapPicture(Ui& ui, const MapPlan& map, Rect picture) {
     draw.polygon({at(0.738f, 0.14f), at(0.760f, 0.04f), at(0.782f, 0.14f)}, colors::kRed);
 }
 
-void Game::drawModeCard(Ui& ui) {
-    const Rect card{ui.right() - 400.0f, 410.0f, 392.0f, 238.0f};
-    ui.glass(card, 0.0f, colors::kLine);
-    // The island of the next match. A touch goes on to the next one.
-    const Rect picture{card.x + 14.0f, card.y + 14.0f, card.w - 28.0f, 118.0f};
-    const std::vector<MapPlan>& maps = content_.maps();
-    const MapPlan& map = chosenMap();
-    drawMapPicture(ui, map, picture);
-    ui.draw().panel({picture.x, picture.y, picture.w, picture.h}, {Color{4, 10, 34, 150}, Color{4, 10, 34, 0}, colors::kWhite.withAlpha(0.25f), 1.5f, 4.0f, 0.0f});
-    ui.title("BATTLE ROYALE", picture.x + 18.0f, picture.y + 30.0f, 27.0f, colors::kWhite, Align::kLeft);
-    ui.title(map.name, picture.x + 18.0f, picture.y + 64.0f, 23.0f, colors::kGoldLight, Align::kLeft);
-    if (maps.size() > 1) {
-        const auto at = static_cast<std::size_t>(&map - maps.data());
-        for (std::size_t i = 0; i < maps.size(); ++i) {
-            const Color dot = i == at ? colors::kGold : colors::kWhite.withAlpha(0.45f);
-            ui.draw().panel({picture.x + 20.0f + 22.0f * static_cast<float>(i), picture.bottom() - 20.0f, i == at ? 16.0f : 9.0f, 8.0f}, {dot, dot, {}, 0.0f, 4.0f, 0.0f});
-        }
-        const Rect next{picture.right() - 150.0f, picture.bottom() - 40.0f, 142.0f, 32.0f};
-        ui.draw().panel(next, {colors::kGold, mix(colors::kGold, rgb(0xB05A00), 0.35f), {}, 0.0f, 6.0f, 0.0f});
-        ui.label("CHANGE MAP", next.centerX(), next.centerY(), 19.0f, colors::kInk, Align::kCenter, Face::kTitle);
-        if (ui.touch("change map", picture).clicked) {
-            save_.map = maps[(at + 1) % maps.size()].id;
-            store();
-            mixer_.play(Sound::kClick);
-        }
-    }
-
-    constexpr int kSizes[] = {1, 2, 4};
-    int chosen = save_.teamSize == 4 ? 2 : save_.teamSize - 1;
-    const int next = ui.choices("team size", {"Solo", "Duo", "Squad"}, chosen,
-                                {card.x + 14.0f, card.y + 150.0f, card.w - 28.0f, 70.0f});
-    if (next != chosen) {
-        save_.teamSize = kSizes[next];
-        store();
-    }
-}
-
 void Game::drawSearch(Ui& ui) {
     const Rect box{ui.right() - 400.0f, 410.0f, 392.0f, 238.0f};
     ui.draw().glow(box, colors::kLine.withAlpha(0.5f), 24.0f, 8.0f);
@@ -287,82 +215,6 @@ void Game::drawSearch(Ui& ui) {
     }
     ui.label(format("%d / %d players", matchmaking_.found(), Matchmaking::kPlayers), box.centerX(),
              box.y + 200.0f, 30.0f, colors::kGoldLight, Align::kCenter, Face::kTitle);
-}
-
-void Game::drawLobby(Ui& ui) {
-    drawTopBar(ui);
-
-    if (wardrobe_ != Wardrobe::kClosed) {
-        drawSkins(ui);
-        return;
-    }
-    drawRankPlate(ui);
-    const bool searching = matchmaking_.searching() || nextScreen_ == Screen::kMatchLoading;
-    const int64_t today = host_.today();
-    Rect row{ui.left(), 224.0f, 258.0f, 62.0f};
-    const auto side = [&](std::string_view text, Icon icon, bool selected, bool dot) {
-        const bool clicked = ui.menuButton(text, text, icon, row, selected, dot);
-        row.y += 70.0f;
-        return clicked;
-    };
-    if (side("DIAMOND SHOP", Icon::kGift, false, false)) {
-        openPopup(Popup::kShop);
-    }
-    if (side("SKINS", Icon::kShirt, wardrobe_ == Wardrobe::kOutfits, false)) {
-        openWardrobe(wardrobe_ == Wardrobe::kOutfits ? Wardrobe::kClosed : Wardrobe::kOutfits);
-    }
-    if (side("ARMORY", Icon::kRifle, false, false)) {
-        openPopup(Popup::kArmory);
-    }
-    if (side("DAILY GIFT", Icon::kGift, false, save_.giftReady(today))) {
-        openPopup(Popup::kGift);
-    }
-    if (side("LUCKY DRAW", Icon::kStar, false, today > save_.lastFreeDraw)) {
-        gemDraw_ = false;
-        openPopup(Popup::kLucky);
-    }
-    if (side("LOBBY SKY", Icon::kSky, wardrobe_ == Wardrobe::kSkies, false)) {
-        openWardrobe(wardrobe_ == Wardrobe::kSkies ? Wardrobe::kClosed : Wardrobe::kSkies);
-    }
-    if (side("DROP STYLE", Icon::kParachute, wardrobe_ == Wardrobe::kDrops, false)) {
-        openWardrobe(wardrobe_ == Wardrobe::kDrops ? Wardrobe::kClosed : Wardrobe::kDrops);
-    }
-    if (side("TITLE", Icon::kBack, false, false)) {
-        matchmaking_.cancel();
-        openWardrobe(Wardrobe::kClosed);
-        go(Screen::kTitle);
-    }
-
-    // Four buttons next to START, narrower on short screens.
-    Rect tab{ui.left(), 800.0f, std::min(270.0f, (ui.right() - 440.0f - ui.left()) * 0.25f - 18.0f), 74.0f};
-    const auto bottom = [&](std::string_view text, Icon icon, Wardrobe wardrobe) {
-        if (ui.menuButton(text, text, icon, tab, wardrobe_ == wardrobe)) {
-            openWardrobe(wardrobe_ == wardrobe ? Wardrobe::kClosed : wardrobe);
-        }
-        tab.x += tab.w + 18.0f;
-    };
-    bottom("CHARACTER", Icon::kPerson, Wardrobe::kOutfits);
-    bottom("WEAPON", Icon::kRifle, Wardrobe::kGuns);
-    bottom("PET", Icon::kPaw, Wardrobe::kPets);
-    bottom("BACKPACK", Icon::kBag, Wardrobe::kPacks);
-
-    drawLogo(ui, ui.right() - 150.0f, 56.0f, 66.0f, false);
-    drawSlides(ui);
-    if (searching) {
-        drawSearch(ui);
-        if (ui.button("cancel search", "CANCEL", {ui.right() - 400.0f, 720.0f, 384.0f, 112.0f},
-                      colors::kRed, 54.0f)) {
-            matchmaking_.cancel();
-            go(Screen::kLobby);
-        }
-    } else {
-        drawModeCard(ui);
-        if (ui.goldButton("start", "START", {ui.right() - 420.0f, 706.0f, 400.0f, 138.0f},
-                          Icon::kPlay, 84.0f)) {
-            mixer_.play(Sound::kConfirm);
-            matchmaking_.start(host_.randomSeed());
-        }
-    }
 }
 
 void Game::drawPopup(Ui& ui) {
@@ -395,6 +247,18 @@ void Game::drawPopup(Ui& ui) {
     }
     if (popup_ == Popup::kRankUp) {
         drawRankUp(ui);
+        return;
+    }
+    if (popup_ == Popup::kAccount) {
+        drawAccount(ui);
+        return;
+    }
+    if (popup_ == Popup::kFriends) {
+        drawFriends(ui);
+        return;
+    }
+    if (popup_ == Popup::kEvents) {
+        drawEvents(ui);
         return;
     }
     if (popup_ == Popup::kShop) {
@@ -434,7 +298,11 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kRank:
         case Popup::kRankUp:
         case Popup::kShop:
+        case Popup::kAccount:
+        case Popup::kFriends:
+        case Popup::kEvents:
         case Popup::kControls: heading = ""; break;
+        case Popup::kNotice: heading = "MESSAGE"; break;
         case Popup::kSeasonEnd: title = "SEASON " + std::to_string(seasonEnd_.number) + " IS OVER"; heading = title.c_str(); break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
@@ -465,19 +333,25 @@ void Game::drawPopup(Ui& ui) {
             break;
         case Popup::kGameData: drawGameData(ui, box); break;
         case Popup::kGift: {
-            const int64_t today = host_.today();
-            const bool ready = save_.giftReady(today);
+            const int64_t day = today();
+            const bool ready = save_.giftReady(day);
+            const int coins = account() ? online_.cfg()["giftCoins"].number() : kDailyGift;
+            const int gems = account() ? online_.cfg()["giftDiamonds"].number() : kDailyDiamonds;
             ui.draw().icon(Icon::kCoin, box.centerX() - 230.0f, box.y + 158.0f, 84.0f, colors::kGold);
-            ui.title(format("+%d", kDailyGift), box.centerX() - 172.0f, box.y + 158.0f, 66.0f,
+            ui.title(format("+%d", coins), box.centerX() - 172.0f, box.y + 158.0f, 66.0f,
                      colors::kGoldLight, Align::kLeft);
             shine::gem(ui.draw(), box.centerX() + 86.0f, box.y + 158.0f, 78.0f);
-            ui.title(format("+%d", kDailyDiamonds), box.centerX() + 142.0f, box.y + 158.0f, 66.0f, rgb(0xA8ECFF), Align::kLeft);
+            ui.title(format("+%d", gems), box.centerX() + 142.0f, box.y + 158.0f, 66.0f, rgb(0xA8ECFF), Align::kLeft);
             ui.label(ready ? "Your gift for today is ready." : "Taken today. Come back tomorrow!",
                      box.centerX(), box.y + 246.0f, 28.0f, colors::kSoft, Align::kCenter);
             if (ready ? ui.button("take gift", "TAKE IT", single, colors::kGold)
                       : ui.button("gift done", "CLOSE", single, blue)) {
-                if (ready) {
-                    save_.takeGift(today);
+                if (ready && account()) {
+                    if (canAsk()) {
+                        online_.ask("gift");
+                    }
+                } else if (ready) {
+                    save_.takeGift(day);
                     store();
                     mixer_.play(Sound::kCoin);
                     toast(format("You got %d coins and %d diamonds", kDailyGift, kDailyDiamonds));
@@ -502,7 +376,9 @@ void Game::drawPopup(Ui& ui) {
                     // Counts as a loss on the place of now.
                     reward();
                     const int change = rankResult_.pointsAfter - rankResult_.pointsBefore;
-                    toast("Rank points: " + std::string(change >= 0 ? "+" : "") + std::to_string(change));
+                    if (!account()) {
+                        toast("Rank points: " + std::string(change >= 0 ? "+" : "") + std::to_string(change));
+                    }
                     leaveResult(Screen::kLobby);
                 } else {
                     popup_ = Popup::kNone;
@@ -517,7 +393,16 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kRank:
         case Popup::kRankUp:
         case Popup::kShop:
+        case Popup::kAccount:
+        case Popup::kFriends:
+        case Popup::kEvents:
         case Popup::kControls: break;
+        case Popup::kNotice:
+            paragraph(ui, notice_, box.centerX(), box.y + 142.0f, box.w - 90.0f, 28.0f, colors::kSoft, Align::kCenter);
+            if (ui.button("notice done", "OK", single, blue)) {
+                popup_ = Popup::kNone;
+            }
+            break;
         case Popup::kSeasonEnd: drawSeasonEnd(ui, box); break;
         case Popup::kOut:
             drawResult(ui, box);

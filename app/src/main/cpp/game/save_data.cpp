@@ -13,6 +13,8 @@ namespace {
 constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky", "pack", "drop", "hair"};
 constexpr int kMostCoins = 9999999;
 
+}  // namespace
+
 std::string itemKey(Shelf shelf, std::size_t item) {
     return std::string(kShelfNames[static_cast<std::size_t>(shelf)]) + "/" +
            itemsOn(shelf).items[item].id;
@@ -20,6 +22,8 @@ std::string itemKey(Shelf shelf, std::size_t item) {
 
 std::string finishKey(std::size_t finish) { return std::string("finish/") + kFinishes[finish].id; }
 std::string charmKey(std::size_t charm) { return std::string("charm/") + kCharms[charm].id; }
+
+namespace {
 
 constexpr std::array<const char*, kSkinKinds> kSkinNames{"outfit", "gun", "blade", "pack", "pet", "ride"};
 

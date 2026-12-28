@@ -52,7 +52,8 @@ struct MatchPoints {
     int win = 0;
     int bots = 0;   // more against hard bots, less against easy ones
     int entry = 0;  // what is taken away
-    int total() const { return place + kills + win + bots - entry; }
+    int event = 0;  // more during an event of the server
+    int total() const { return place + kills + win + bots + event - entry; }
 };
 // rank: 1 is the best of all teams. bots: 0 easy, 1 normal, 2 hard.
 MatchPoints matchPoints(int level, int rank, int teams, int kills, bool won, int bots);

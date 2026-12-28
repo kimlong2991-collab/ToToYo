@@ -297,6 +297,19 @@ void MeshBuilder::quad(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
     triangle(v0, v2, v3);
 }
 
+void MeshBuilder::patch(std::initializer_list<Corner> corners, std::initializer_list<uint32_t> triangles) {
+    const Color before = color_;
+    const auto first = static_cast<uint32_t>(vertices_.size());
+    for (const Corner& corner : corners) {
+        color_ = corner.color;
+        add(corner.position, corner.normal, corner.normal);
+    }
+    for (const uint32_t id : triangles) {
+        indices_.push_back(first + id);
+    }
+    color_ = before;
+}
+
 void MeshBuilder::corners(const Corner& a, const Corner& b, const Corner& c) {
     uint32_t ids[3];
     int i = 0;
@@ -339,7 +352,19 @@ void MeshBuilder::sheet(const std::function<Vec3(float u, float v)>& shape, cons
     }
 }
 
-void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle) {
+namespace {
+
+// A place inside one quarter of the leaf picture, as it is stored in the outline.
+void setLeafPlace(MeshVertex& vertex, LeafKind kind, float u, float v) {
+    const float column = kind == LeafKind::kBlossom || kind == LeafKind::kPad ? 0.5f : -0.5f;
+    const float row = kind == LeafKind::kNeedles || kind == LeafKind::kPad ? 0.5f : -0.5f;
+    vertex.outline[0] = static_cast<int8_t>(std::lround((column + u * 0.5f) * 127.0f));
+    vertex.outline[1] = static_cast<int8_t>(std::lround((row + v * 0.5f) * 127.0f));
+}
+
+}  // namespace
+
+void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle, LeafKind kind) {
     const Material before = material_;
     material_ = Material::kLeaves;
     uint32_t ids[4];
@@ -347,11 +372,38 @@ void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle) {
     for (int i = 0; i < 4; ++i) {
         const Vec3 position = center + right * places[i][0] + up * places[i][1];
         ids[i] = add(position, position - middle, {1.0f, 0.0f, 0.0f});
-        vertices_.back().outline[0] = static_cast<int8_t>(places[i][0] * 127.0f);
-        vertices_.back().outline[1] = static_cast<int8_t>(places[i][1] * 127.0f);
+        setLeafPlace(vertices_.back(), kind, places[i][0], places[i][1]);
     }
     indices_.insert(indices_.end(), {ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]});
     indices_.insert(indices_.end(), {ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]});
+    material_ = before;
+}
+
+void MeshBuilder::leafSheet(const std::function<Vec3(float u, float v)>& shape, int parts, LeafKind kind) {
+    const Material before = material_;
+    material_ = Material::kLeaves;
+    const auto at = [parts](int i) { return static_cast<float>(i) / static_cast<float>(parts) * 2.0f - 1.0f; };
+    const auto first = static_cast<uint32_t>(vertices_.size());
+    for (int row = 0; row <= parts; ++row) {
+        for (int column = 0; column <= parts; ++column) {
+            const float u = at(column);
+            const float v = at(row);
+            const Vec3 across = shape(u + 0.05f, v) - shape(u - 0.05f, v);
+            const Vec3 along = shape(u, v + 0.05f) - shape(u, v - 0.05f);
+            add(shape(u, v), normalize(cross(across, along), {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
+            setLeafPlace(vertices_.back(), kind, u, v);
+        }
+    }
+    const auto id = [&](int column, int row) { return first + static_cast<uint32_t>(row * (parts + 1) + column); };
+    for (int row = 0; row < parts; ++row) {
+        for (int column = 0; column < parts; ++column) {
+            const uint32_t a = id(column, row);
+            const uint32_t b = id(column + 1, row);
+            const uint32_t c = id(column + 1, row + 1);
+            const uint32_t d = id(column, row + 1);
+            indices_.insert(indices_.end(), {a, b, c, a, c, d, a, c, b, a, d, c});
+        }
+    }
     material_ = before;
 }
 

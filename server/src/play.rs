@@ -1,0 +1,943 @@
+//! What phones ask for. Money, prizes and points are decided here, never on the phone.
+use crate::crypt;
+use crate::json::J;
+use crate::rank;
+use crate::state::*;
+use std::sync::{Arc, Mutex, MutexGuard};
+
+pub type Shared = Arc<Mutex<State>>;
+
+/// If one message ever breaks something, the game goes on for all others.
+pub fn locked(shared: &Shared) -> MutexGuard<'_, State> {
+    shared.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+const TOKEN_DAYS: i64 = 60;
+const HOUR: i64 = 3_600_000;
+
+fn message(kind: &str) -> J {
+    J::obj().with("t", kind)
+}
+fn no(text: &str) -> J {
+    message("no").with("why", text)
+}
+
+/// None if the name can be used.
+pub fn name_problem(name: &str) -> Option<&'static str> {
+    const TAKEN: [&str; 12] = ["admin", "administrator", "moderator", "support", "system", "server", "totoyo", "official", "staff", "root", "gamemaster", "owner"];
+    if name.len() < 3 {
+        Some("At least 3 letters")
+    } else if name.len() > 16 {
+        Some("At most 16 letters")
+    } else if !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
+        Some("Only a-z, 0-9 and _")
+    } else if !name.as_bytes()[0].is_ascii_alphabetic() {
+        Some("Must begin with a letter")
+    } else if TAKEN.iter().any(|t| name.to_ascii_lowercase().replace('_', "") == *t) {
+        Some("This name is reserved")
+    } else {
+        None
+    }
+}
+pub fn password_problem(password: &str, name: &str) -> Option<&'static str> {
+    const WEAK: [&str; 10] = ["12345678", "123456789", "1234567890", "password", "password1", "11111111", "00000000", "qwertyui", "qwerty123", "abcd1234"];
+    let lower = password.to_ascii_lowercase();
+    if password.len() < 8 {
+        Some("The password needs at least 8 signs")
+    } else if password.len() > 64 {
+        Some("The password is too long")
+    } else if WEAK.contains(&&lower[..]) || lower == name.to_ascii_lowercase() || password.bytes().all(|c| c == password.as_bytes()[0]) {
+        Some("This password is too easy")
+    } else {
+        None
+    }
+}
+
+fn friend(s: &State, id: u32) -> Option<J> {
+    let u = s.users.get(&id)?;
+    let link = s.online.get(&id).and_then(|l| s.links.get(l));
+    Some(
+        J::obj()
+            .with("id", id)
+            .with("name", &u.name[..])
+            .with("on", if link.is_none() { 0 } else if link.map_or(false, |l| l.in_match) { 2 } else { 1 })
+            .with("seen", u.seen)
+            .with("points", u.points),
+    )
+}
+fn people(s: &State, ids: impl Iterator<Item = u32>) -> Vec<J> {
+    ids.filter_map(|id| friend(s, id)).collect()
+}
+pub fn friends_message(s: &State, id: u32) -> J {
+    let u = &s.users[&id];
+    let mut all = people(s, u.friends.iter().copied());
+    all.sort_by_key(|f| (f.int("on") == 0, f.str("name").to_ascii_lowercase()));
+    message("friends").with("max", MOST_FRIENDS).with("list", all).with("asks", people(s, u.asks.iter().copied())).with("asked", people(s, u.asked.iter().copied()))
+}
+fn tell_friends(s: &State, id: u32) {
+    if let (Some(u), Some(me)) = (s.users.get(&id), friend(s, id)) {
+        for f in &u.friends {
+            s.send(*f, &message("friend").with("who", me.clone()));
+        }
+    }
+}
+pub fn me_message(s: &State, id: u32) -> J {
+    let u = &s.users[&id];
+    message("me")
+        .with("id", id)
+        .with("name", &u.name[..])
+        .with("coins", u.coins)
+        .with("diamonds", u.diamonds)
+        .with("owned", u.owned.iter().map(|k| J::from(&k[..])).collect::<Vec<_>>())
+        .with("season", u.season)
+        .with("points", u.points)
+        .with("best", u.best)
+        .with("matches", u.matches)
+        .with("wins", u.wins)
+        .with("kills", u.kills)
+        .with("allWins", u.all_wins)
+        .with("past", J::Obj(u.past.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect()))
+        .with("giftDay", u.gift_day)
+        .with("freeDay", u.free_day)
+        .with("since0", u.since[0])
+        .with("since1", u.since[1])
+        .with("claimed", u.claimed.iter().map(|k| J::from(&k[..])).collect::<Vec<_>>())
+}
+
+/// Everything that is the same for all players.
+pub fn cfg_message(s: &State) -> J {
+    let at = now();
+    let today = s.today(at);
+    let c = &s.cfg;
+    let sale = s.event("sale", 0);
+    let mut shop = Vec::new();
+    for (key, i) in &s.items {
+        let (price, diamonds) = s.price(i, sale);
+        let open = i.open(at);
+        if (price, diamonds) != i.base || !open || i.until > 0 {
+            let mut j = J::obj().with("k", &key[..]).with("p", price).with("d", diamonds).with("on", open);
+            if i.until > 0 && open {
+                j.set("until", i.until);
+            }
+            if sale > 0 {
+                j.set("was", if i.diamonds > 0 { i.diamonds } else { i.price });
+            }
+            shop.push(j);
+        }
+    }
+    let lucky = |key: &str| {
+        let l = c.get(key);
+        J::obj().with("on", active(l, at)).with("one", l.int("one")).with("ten", l.int("ten")).with("sure", l.int("sure")).with("chances", l.get("chances").clone()).with("until", l.int("until"))
+    };
+    let events = s
+        .db
+        .starting("e/")
+        .into_iter()
+        .filter(|(_, e)| active(e, at))
+        .map(|(id, e)| {
+            J::obj().with("id", id).with("title", e.str("title")).with("text", e.str("text")).with("kind", e.str("kind")).with("value", e.int("value")).with("coins", e.int("coins")).with("diamonds", e.int("diamonds")).with("until", e.int("until")).with("color", e.str("color"))
+        })
+        .collect::<Vec<_>>();
+    let more = s.event("bonus", 0);
+    let mut packs = s.db.starting("p/").into_iter().filter(|(_, p)| c.on("topup") && active(p, at)).collect::<Vec<_>>();
+    let cents = |p: &J| match p.get("price") {
+        J::Num(n) => (n * 100.0) as i64,
+        _ => 0,
+    };
+    packs.sort_by_key(|(_, p)| cents(p));
+    let packs = packs
+        .into_iter()
+        .map(|(id, p)| J::obj().with("id", id).with("name", p.str("name")).with("price", p.get("price").clone()).with("currency", p.str("currency")).with("diamonds", p.int("diamonds")).with("bonus", p.int("bonus") + p.int("diamonds") * more / 100).with("tag", p.str("tag")).with("until", p.int("until")))
+        .collect::<Vec<_>>();
+    let season = rank::season_on(c.list("seasons"), today);
+    message("cfg")
+        .with("tz", c.int("tz"))
+        .with("today", today)
+        .with("maintenance", c.on("maintenance"))
+        .with("motd", c.str("motd"))
+        .with("min", c.str("minVersion"))
+        .with("register", c.on("register"))
+        .with("giftCoins", c.int("giftCoins"))
+        .with("giftDiamonds", c.int("giftDiamonds"))
+        .with("shopOn", c.on("shop"))
+        .with("pay", c.str("payText"))
+        .with("revision", s.content.revision())
+        .with("season", J::obj().with("number", season.0).with("name", season.1).with("first", season.2).with("last", season.3))
+        .with("lucky0", lucky("lucky0"))
+        .with("lucky1", lucky("lucky1"))
+        .with("events", events)
+        .with("packs", packs)
+        .with("shop", shop)
+}
+
+fn orders_message(s: &State, id: u32) -> J {
+    let mut mine = s
+        .db
+        .starting("o/")
+        .into_iter()
+        .filter(|(_, o)| o.int("user") == id as i64)
+        .map(|(code, o)| J::obj().with("code", code).with("state", o.str("state")).with("name", o.str("name")).with("price", o.get("price").clone()).with("currency", o.str("currency")).with("diamonds", o.int("diamonds")).with("at", o.int("at")))
+        .collect::<Vec<_>>();
+    mine.sort_by_key(|o| -o.int("at"));
+    mine.truncate(10);
+    message("orders").with("list", mine)
+}
+
+/// A key for this phone, so that the password is needed only once.
+fn new_token(s: &mut State, id: u32) -> String {
+    let token = crypt::random_hex(32);
+    let sum = crypt::hex(&crypt::sha256(token.as_bytes()));
+    let at = now();
+    if let Some(u) = s.users.get_mut(&id) {
+        u.tokens.retain(|t| t.1 > at);
+        while u.tokens.len() >= 5 {
+            let old = u.tokens.remove(0).0;
+            s.tokens.remove(&old);
+        }
+        u.tokens.push((sum.clone(), at + TOKEN_DAYS * DAY));
+    }
+    s.tokens.insert(sum, id);
+    token
+}
+
+/// The player is in. Another phone with the same account has to leave.
+fn enter(s: &mut State, link: u64, id: u32, token: Option<String>) {
+    let at = now();
+    if let Some(u) = s.users.get(&id) {
+        if let Some(why) = &u.ban {
+            let text = if why.is_empty() { "This account is banned.".to_string() } else { format!("This account is banned: {}", why) };
+            s.send_link(link, &message("out").with("why", text));
+            return;
+        }
+    }
+    if s.cfg.on("maintenance") {
+        s.send_link(link, &no("The server is under maintenance. Please come back later."));
+        return;
+    }
+    if let Some(before) = s.online.get(&id).copied() {
+        if before != link {
+            s.close(before, &message("out").with("why", "Your account was opened on another phone."));
+            if let Some(l) = s.links.get_mut(&before) {
+                l.user = None;
+            }
+        }
+    }
+    if let Some(l) = s.links.get_mut(&link) {
+        l.user = Some(id);
+        l.in_match = false;
+    }
+    s.online.insert(id, link);
+    let players = s.online.len();
+    s.most_online = s.most_online.max(players);
+    let season = rank::season_on(s.cfg.list("seasons"), s.today(at));
+    let mut end = None;
+    let day = s.today(at);
+    let mut fresh = false;
+    if let Some(u) = s.users.get_mut(&id) {
+        fresh = u.active_day != day;
+        u.active_day = day;
+        u.seen = at;
+        end = rank::enter(u, season.0);
+    }
+    if fresh {
+        s.count("active", 1);
+    }
+    s.save(id);
+    let mut hello = message("in");
+    if let Some(t) = token {
+        hello.set("token", t);
+    }
+    hello.set("look", &s.users[&id].look[..]);
+    s.send_link(link, &hello);
+    s.send_link(link, &me_message(s, id));
+    s.send_link(link, &friends_message(s, id));
+    s.send_link(link, &orders_message(s, id));
+    if let Some((number, best, gems)) = end {
+        s.send_link(link, &message("season").with("number", number).with("best", best).with("diamonds", gems));
+    }
+    tell_friends(s, id);
+}
+
+/// Players who are online when a new season begins.
+pub fn new_season(s: &mut State) {
+    let season = rank::season_on(s.cfg.list("seasons"), s.today(now()));
+    let late: Vec<u32> = s.online.keys().copied().filter(|id| s.users.get(id).map_or(false, |u| u.season < season.0)).collect();
+    for id in late {
+        let end = s.users.get_mut(&id).and_then(|u| rank::enter(u, season.0));
+        s.save(id);
+        s.send(id, &me_message(s, id));
+        if let Some((number, best, gems)) = end {
+            s.send(id, &message("season").with("number", number).with("best", best).with("diamonds", gems));
+        }
+    }
+}
+
+pub fn party_message(s: &State, party: u32) -> J {
+    let p = &s.parties[&party];
+    message("party").with("leader", p.leader).with("list", people(s, p.members.iter().copied()))
+}
+fn tell_party(s: &State, party: u32) {
+    if let Some(p) = s.parties.get(&party) {
+        let m = party_message(s, party);
+        for id in &p.members {
+            s.send(*id, &m);
+        }
+    }
+}
+fn leave_party(s: &mut State, id: u32) {
+    let party = match s.party_of.remove(&id) {
+        Some(p) => p,
+        None => return,
+    };
+    let mut empty = false;
+    if let Some(p) = s.parties.get_mut(&party) {
+        p.members.retain(|m| *m != id);
+        if p.leader == id {
+            p.leader = p.members.first().copied().unwrap_or(0);
+        }
+        empty = p.members.len() < 2;
+    }
+    s.send(id, &message("party").with("leader", 0).with("list", Vec::new()));
+    if empty {
+        if let Some(p) = s.parties.remove(&party) {
+            for m in p.members {
+                s.party_of.remove(&m);
+                s.send(m, &message("party").with("leader", 0).with("list", Vec::new()));
+            }
+        }
+    } else {
+        tell_party(s, party);
+    }
+}
+
+/// The connection is gone.
+pub fn gone(s: &mut State, link: u64) {
+    let user = s.links.remove(&link).and_then(|l| l.user);
+    if let Some(id) = user {
+        if s.online.get(&id) == Some(&link) {
+            s.online.remove(&id);
+            if let Some(u) = s.users.get_mut(&id) {
+                u.seen = now();
+            }
+            s.save(id);
+            leave_party(s, id);
+            tell_friends(s, id);
+        }
+    }
+}
+
+pub fn delete_user(s: &mut State, id: u32) {
+    if let Some(link) = s.online.remove(&id) {
+        if let Some(l) = s.links.get_mut(&link) {
+            l.user = None;
+        }
+        s.close(link, &message("out").with("why", "This account was deleted."));
+    }
+    leave_party(s, id);
+    if let Some(u) = s.users.remove(&id) {
+        s.names.remove(&u.name.to_ascii_lowercase());
+        for (h, _) in &u.tokens {
+            s.tokens.remove(h);
+        }
+        for other in u.friends.iter().chain(&u.asks).chain(&u.asked) {
+            if let Some(o) = s.users.get_mut(other) {
+                o.friends.remove(&id);
+                o.asks.remove(&id);
+                o.asked.remove(&id);
+            }
+            s.save(*other);
+            if s.online.contains_key(other) {
+                s.send(*other, &friends_message(s, *other));
+            }
+        }
+        s.db.delete(&format!("u/{}", id));
+    }
+}
+
+fn draw(s: &mut State, id: u32, gems: bool, count: i64, m: &J) -> Result<J, String> {
+    let at = now();
+    let c = s.cfg.get(if gems { "lucky1" } else { "lucky0" }).clone();
+    if !active(&c, at) || (count != 1 && count != 10) {
+        return Err("This draw is closed right now.".into());
+    }
+    let today = s.today(at);
+    let u = s.users.get_mut(&id).ok_or("")?;
+    let free = !gems && count == 1 && m.on("free");
+    if free && u.free_day >= today {
+        return Err("The free draw of today is used.".into());
+    }
+    let cost = if free { 0 } else { c.int(if count == 1 { "one" } else { "ten" }) };
+    let purse = if gems { &mut u.diamonds } else { &mut u.coins };
+    if *purse < cost {
+        return Err("Not enough money for this draw.".into());
+    }
+    *purse -= cost;
+    if free {
+        u.free_day = today;
+    }
+    let chances: Vec<u32> = (0..4).map(|i| c.list("chances").get(i).map_or(0, |n| n.as_int().clamp(0, 100) as u32)).collect();
+    let mut wins = Vec::new();
+    let mut drawn: Vec<String> = Vec::new();
+    for _ in 0..count {
+        let since = &mut u.since[gems as usize];
+        let best = chances[2] + chances[3];
+        let sure = *since + 1 >= c.int("sure").max(1) && best > 0;
+        let total: u32 = chances.iter().sum::<u32>().max(1);
+        let mut dice = if sure { chances[0] + chances[1] + crypt::random_below(best) } else { crypt::random_below(total) };
+        let mut quality = 0;
+        while quality < 3 && dice >= chances[quality] {
+            dice -= chances[quality];
+            quality += 1;
+        }
+        *since = if quality >= 2 { 0 } else { *since + 1 };
+        let fitting: Vec<(&String, &Item)> = s.items.iter().filter(|(k, i)| i.price > 0 && i.quality == quality && i.open(at) && (gems || i.diamonds == 0) && !drawn.contains(k)).collect();
+        // Coins are one more thing among the rare ones.
+        let coins = quality == 0 || fitting.is_empty();
+        let pick = crypt::random_below((fitting.len() + coins as usize) as u32) as usize;
+        if pick >= fitting.len() {
+            u.add_coins(150);
+            wins.push(J::obj().with("k", "coins").with("c", 150).with("f", true));
+            continue;
+        }
+        let (key, item) = fitting[pick];
+        let fresh = u.owned.insert(key.clone());
+        let back = if fresh { 0 } else { (item.price / 5).max(20) };
+        u.add_coins(back);
+        drawn.push(key.clone());
+        wins.push(J::obj().with("k", &key[..]).with("c", back).with("f", fresh));
+    }
+    s.save(id);
+    s.count("draws", count);
+    if gems {
+        s.count("diamondsUsed", cost);
+    }
+    Ok(message("wins").with("list", wins))
+}
+
+fn buy(s: &mut State, id: u32, m: &J) -> Result<J, String> {
+    let key = m.str("key").to_string();
+    let item = s.items.get(&key).cloned().ok_or("This is not for sale.")?;
+    if !s.cfg.on("shop") || !item.open(now()) || item.draw_only {
+        return Err("This is not for sale right now.".into());
+    }
+    let (price, diamonds) = s.price(&item, s.event("sale", 0));
+    // The player must have seen this price.
+    if m.int("p") != price || m.int("d") != diamonds {
+        return Err("The price has changed. Please look again.".into());
+    }
+    let u = s.users.get_mut(&id).ok_or("")?;
+    if price == 0 || u.owned.contains(&key) {
+        return Err("You have this already.".into());
+    }
+    let (purse, cost) = if diamonds > 0 { (&mut u.diamonds, diamonds) } else { (&mut u.coins, price) };
+    if *purse < cost {
+        return Err("You do not have enough.".into());
+    }
+    *purse -= cost;
+    u.owned.insert(key.clone());
+    s.save(id);
+    s.count("bought", 1);
+    if diamonds > 0 {
+        s.count("diamondsUsed", diamonds);
+    }
+    Ok(message("bought").with("key", key))
+}
+
+fn finish_match(s: &mut State, id: u32, m: &J) -> Result<J, String> {
+    let at = now();
+    let today = s.today(at);
+    let (more_points, more_coins, win_gems) = (s.event("points", 100), s.event("coins", 100), s.cfg.int("winDiamonds"));
+    let u = s.users.get_mut(&id).ok_or("")?;
+    let span = (at - u.started) / 1000;
+    if u.started == 0 {
+        return Err("No match was running.".into());
+    }
+    u.started = 0;
+    let r = rank::Report { rank: m.int("rank"), teams: m.int("teams"), kills: m.int("kills"), won: m.on("won"), bots: m.int("bots") };
+    // The match runs on the phone, so only what is possible in this time counts.
+    let possible = [32, 16, 8].contains(&r.teams)
+        && (1..=r.teams).contains(&r.rank)
+        && (0..=31).contains(&r.kills)
+        && r.won == (r.rank == 1)
+        && (0..=2).contains(&r.bots)
+        && r.kills * 3 <= span
+        && (!r.won || span >= 60)
+        && (r.rank == r.teams || span >= 15);
+    if !possible {
+        println!("strange match of {}: {} after {}s", id, m.text(), span);
+        return Err("This match does not count.".into());
+    }
+    let left = m.on("left");
+    let mut coins = if left { 0 } else { (20 + r.kills * 25 + (r.teams - r.rank) * 4 + if r.won { 200 } else { 0 }) * more_coins / 100 };
+    u.all_matches += 1;
+    let mut gems = 0;
+    if r.won {
+        u.all_wins += 1;
+        if u.wins_day.0 != today {
+            u.wins_day = (today, 0);
+        }
+        u.wins_day.1 += 1;
+        if u.wins_day.1 <= 10 {
+            gems = win_gems;
+        }
+    }
+    u.add_coins(coins);
+    u.add_diamonds(gems);
+    let out = rank::finish(u, &r, more_points);
+    coins += out.coins;
+    let p = &out.points;
+    let reply = message("result")
+        .with("before", out.before)
+        .with("after", out.after)
+        .with("coins", coins)
+        .with("diamonds", gems + out.diamonds)
+        .with("titles", out.titles.iter().map(|t| J::from(*t)).collect::<Vec<_>>())
+        .with("place", p.place)
+        .with("kills", p.kills)
+        .with("win", p.win)
+        .with("bots", p.bots)
+        .with("entry", p.entry)
+        .with("event", p.event);
+    s.save(id);
+    s.count("matches", 1);
+    Ok(reply)
+}
+
+fn order(s: &mut State, id: u32, m: &J) -> Result<J, String> {
+    let at = now();
+    let pack = s.db.get(&format!("p/{}", m.str("pack"))).filter(|p| s.cfg.on("topup") && active(p, at)).ok_or("This pack is not there any more.")?;
+    let waiting = s.db.starting("o/").iter().filter(|(_, o)| o.int("user") == id as i64 && o.str("state") == "waiting").count();
+    if waiting >= 3 {
+        return Err("You have 3 open orders. Pay or cancel one first.".into());
+    }
+    let mut code;
+    loop {
+        // No letters that look like numbers.
+        code = (0..8).map(|_| b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789"[crypt::random_below(32) as usize] as char).collect::<String>();
+        if s.db.get(&format!("o/{}", code)).is_none() {
+            break;
+        }
+    }
+    let bonus = pack.int("bonus") + pack.int("diamonds") * s.event("bonus", 0) / 100;
+    let o = J::obj().with("user", id).with("pack", m.str("pack")).with("name", pack.str("name")).with("price", pack.get("price").clone()).with("currency", pack.str("currency")).with("diamonds", pack.int("diamonds") + bonus).with("state", "waiting").with("at", at);
+    s.db.put(&format!("o/{}", code), &o);
+    s.send(id, &orders_message(s, id));
+    Ok(message("order").with("code", code))
+}
+
+/// The admin saw the money, or did not.
+pub fn settle_order(s: &mut State, code: &str, paid: bool, who: &str) -> Result<(), String> {
+    let key = format!("o/{}", code);
+    let mut o = s.db.get(&key).ok_or("There is no such order")?;
+    if o.str("state") != "waiting" {
+        return Err("This order is closed already".into());
+    }
+    let id = o.int("user") as u32;
+    o.set("state", if paid { "paid" } else { "refused" });
+    o.set("by", who);
+    o.set("closed", now());
+    let gems = o.int("diamonds");
+    if paid {
+        let u = s.users.get_mut(&id).ok_or("The player is gone")?;
+        u.add_diamonds(gems);
+        if let J::Num(n) = o.get("price") {
+            u.spent += n;
+        }
+        s.save(id);
+        s.count("sold", gems);
+        s.count("orders", 1);
+    }
+    s.db.put(&key, &o);
+    if s.online.contains_key(&id) {
+        s.send(id, &me_message(s, id));
+        s.send(id, &orders_message(s, id));
+        s.send(id, &message("say").with("text", if paid { format!("Thank you! +{} diamonds", gems) } else { format!("Order {} was refused.", code) }));
+    }
+    Ok(())
+}
+
+/// Messages that work without the lock for most of their time.
+fn login(shared: &Shared, link: u64, ip: &str, m: &J) {
+    let name = m.str("name").trim().to_string();
+    let password = m.str("pass").to_string();
+    let fresh = m.str("t") == "register";
+    let mut s = locked(shared);
+    let refuse = |s: &State, text: &str| s.send_link(link, &no(text).with("for", "login"));
+    if s.links.get(&link).map_or(true, |l| l.user.is_some()) {
+        return;
+    }
+    if password.len() > 200 || !s.may("password", ip, 30, 10 * 60_000) {
+        return refuse(&s, "Too many tries. Wait some minutes.");
+    }
+    if fresh {
+        if !s.cfg.on("register") {
+            return refuse(&s, "New accounts are closed right now.");
+        }
+        if let Some(why) = name_problem(&name).or_else(|| password_problem(&password, &name)) {
+            return refuse(&s, why);
+        }
+        if s.names.contains_key(&name.to_ascii_lowercase()) {
+            return refuse(&s, "This name is already used.");
+        }
+        // Many phones share one address, so this is not too small.
+        if !s.may("register", ip, 12, 24 * HOUR) {
+            return refuse(&s, "Too many new accounts from here today.");
+        }
+        drop(s);
+        let lock = crypt::lock_password(&password);
+        let mut s = locked(shared);
+        // Somebody else may have taken it in the meantime.
+        if s.names.contains_key(&name.to_ascii_lowercase()) {
+            return refuse(&s, "This name is already used.");
+        }
+        let id = s.new_id();
+        let user = User::new(id, &name, lock, s.cfg.int("startCoins"), s.cfg.int("startDiamonds"));
+        s.names.insert(name.to_ascii_lowercase(), id);
+        s.users.insert(id, user);
+        s.count("new", 1);
+        let token = new_token(&mut s, id);
+        enter(&mut s, link, id, Some(token));
+        return;
+    }
+    let who = format!("{} {}", ip, name.to_ascii_lowercase());
+    if !s.may("login", &who, 8, 10 * 60_000) || !s.may("account", &name.to_ascii_lowercase(), 60, HOUR) {
+        return refuse(&s, "Too many tries. Wait some minutes.");
+    }
+    // The number of the player works as well as the name.
+    let id = s.names.get(&name.to_ascii_lowercase()).copied().or_else(|| name.parse().ok().filter(|id| s.users.contains_key(id)));
+    let lock = id.map(|id| s.users[&id].lock.clone());
+    drop(s);
+    let right = match &lock {
+        Some(lock) => crypt::check_password(&password, lock),
+        None => {
+            crypt::waste_time(&password);
+            false
+        }
+    };
+    let mut s = locked(shared);
+    match id {
+        // The password may have changed while it was checked.
+        Some(id) if right && s.users.get(&id).map(|u| &u.lock) == lock.as_ref() => {
+            let token = new_token(&mut s, id);
+            enter(&mut s, link, id, Some(token));
+        }
+        _ => refuse(&s, "Wrong name or password."),
+    }
+}
+
+pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
+    let m = match J::parse(text) {
+        Some(m) => m,
+        None => return,
+    };
+    let kind = m.str("t").to_string();
+    if kind == "login" || kind == "register" {
+        return login(shared, link, ip, &m);
+    }
+    let mut guard = locked(shared);
+    let s = &mut *guard;
+    match &kind[..] {
+        "ping" => {
+            if let Some(l) = s.links.get_mut(&link) {
+                l.ping = m.int("ms").clamp(0, 9999);
+            }
+            return s.send_link(link, &message("pong").with("n", m.int("n")));
+        }
+        "check" => {
+            let name = m.str("name");
+            let why = if !s.may("check", ip, 120, 60_000) { Some("Wait a moment") } else { name_problem(name) };
+            let why = why.or_else(|| if s.names.contains_key(&name.to_ascii_lowercase()) { Some("This name is already used") } else { None });
+            return s.send_link(link, &message("check").with("name", name).with("ok", why.is_none()).with("why", why.unwrap_or("This name is free")));
+        }
+        "resume" => {
+            let sum = crypt::hex(&crypt::sha256(m.str("token").as_bytes()));
+            let id = s.tokens.get(&sum).copied().filter(|id| s.users.get(id).map_or(false, |u| u.tokens.iter().any(|t| t.0 == sum && t.1 > now())));
+            return match id {
+                Some(id) if s.may("resume", ip, 200, 60_000) => enter(s, link, id, None),
+                _ => s.send_link(link, &message("out").with("why", "Please log in again.")),
+            };
+        }
+        _ => {}
+    }
+    let me = match s.links.get(&link).and_then(|l| l.user) {
+        Some(id) if s.users.contains_key(&id) => id,
+        _ => return s.send_link(link, &no("Please log in first.")),
+    };
+    let id = m.int("id") as u32;
+    let mut money = false;
+    let result: Result<Option<J>, String> = match &kind[..] {
+        "logout" => {
+            let sum = crypt::hex(&crypt::sha256(m.str("token").as_bytes()));
+            s.tokens.remove(&sum);
+            if let Some(u) = s.users.get_mut(&me) {
+                u.tokens.retain(|t| t.0 != sum);
+                u.seen = now();
+            }
+            s.save(me);
+            leave_party(s, me);
+            s.online.remove(&me);
+            if let Some(l) = s.links.get_mut(&link) {
+                l.user = None;
+            }
+            tell_friends(s, me);
+            Ok(Some(message("out").with("why", "")))
+        }
+        "look" => {
+            let look = m.str("look");
+            if look.len() <= 16_000 {
+                if let Some(u) = s.users.get_mut(&me) {
+                    u.look = look.to_string();
+                }
+                s.save(me);
+            }
+            Ok(None)
+        }
+        "buy" => {
+            money = true;
+            buy(s, me, &m).map(Some)
+        }
+        "draw" => {
+            money = true;
+            draw(s, me, m.on("gems"), m.int("count"), &m).map(Some)
+        }
+        "gift" => {
+            money = true;
+            let today = s.today(now());
+            let (coins, gems) = (s.cfg.int("giftCoins"), s.cfg.int("giftDiamonds"));
+            let u = s.users.get_mut(&me).unwrap();
+            if u.gift_day >= today {
+                Err("You have the gift of today already.".into())
+            } else {
+                u.gift_day = today;
+                u.add_coins(coins);
+                u.add_diamonds(gems);
+                s.save(me);
+                Ok(Some(message("gift").with("coins", coins).with("diamonds", gems)))
+            }
+        }
+        "claim" => {
+            money = true;
+            let event = m.str("event").to_string();
+            match s.db.get(&format!("e/{}", event)) {
+                Some(e) if active(&e, now()) && e.str("kind") == "gift" => {
+                    let u = s.users.get_mut(&me).unwrap();
+                    if u.claimed.insert(event) {
+                        u.add_coins(e.int("coins"));
+                        u.add_diamonds(e.int("diamonds"));
+                        s.save(me);
+                        Ok(Some(message("gift").with("coins", e.int("coins")).with("diamonds", e.int("diamonds"))))
+                    } else {
+                        Err("You have this gift already.".into())
+                    }
+                }
+                _ => Err("This event is over.".into()),
+            }
+        }
+        // "busy": the connection came back in the middle of a match.
+        "start" | "busy" => {
+            if let Some(u) = s.users.get_mut(&me) {
+                if kind == "start" || u.started == 0 {
+                    u.started = now();
+                }
+            }
+            if let Some(l) = s.links.get_mut(&link) {
+                l.in_match = true;
+            }
+            tell_friends(s, me);
+            if let Some(p) = s.party_of.get(&me) {
+                tell_party(s, *p);
+            }
+            Ok(None)
+        }
+        "lobby" => {
+            if let Some(l) = s.links.get_mut(&link) {
+                l.in_match = false;
+            }
+            tell_friends(s, me);
+            if let Some(p) = s.party_of.get(&me) {
+                tell_party(s, *p);
+            }
+            Ok(None)
+        }
+        "match" => {
+            money = true;
+            finish_match(s, me, &m).map(Some)
+        }
+        "order" => {
+            if s.may("order", &me.to_string(), 10, HOUR) {
+                order(s, me, &m).map(Some)
+            } else {
+                Err("Too many orders. Wait a while.".into())
+            }
+        }
+        "cancel" => {
+            let key = format!("o/{}", m.str("code"));
+            match s.db.get(&key) {
+                Some(mut o) if o.int("user") == me as i64 && o.str("state") == "waiting" => {
+                    o.set("state", "cancelled");
+                    s.db.put(&key, &o);
+                    Ok(Some(orders_message(s, me)))
+                }
+                _ => Err("This order is closed already.".into()),
+            }
+        }
+        "add" => {
+            let who = m.str("who").trim().to_ascii_lowercase();
+            let other = s.names.get(&who).copied().or_else(|| who.parse().ok()).filter(|o| s.users.contains_key(o));
+            match other {
+                _ if !s.may("add", &me.to_string(), 40, HOUR) => Err("Too many requests. Wait a while.".into()),
+                None => Err("There is no such player.".into()),
+                Some(o) if o == me => Err("That is you.".into()),
+                Some(o) if s.users[&me].friends.contains(&o) => Err("You are friends already.".into()),
+                Some(_) if s.users[&me].friends.len() >= MOST_FRIENDS => Err(format!("You have {} friends already.", MOST_FRIENDS)),
+                Some(o) if s.users[&me].asks.contains(&o) => accept(s, me, o),
+                Some(o) if s.users[&o].asks.len() >= 100 || s.users[&me].asked.len() >= 100 => Err("Too many open requests.".into()),
+                Some(o) => {
+                    s.users.get_mut(&me).unwrap().asked.insert(o);
+                    s.users.get_mut(&o).unwrap().asks.insert(me);
+                    s.save(me);
+                    s.save(o);
+                    if s.online.contains_key(&o) {
+                        s.send(o, &friends_message(s, o));
+                        s.send(o, &message("say").with("text", format!("{} wants to be your friend", s.users[&me].name)));
+                    }
+                    s.send(me, &friends_message(s, me));
+                    Ok(Some(message("say").with("text", format!("Request sent to {}", s.users[&o].name))))
+                }
+            }
+        }
+        "accept" => accept(s, me, id),
+        "decline" | "remove" => {
+            for (a, b) in [(me, id), (id, me)] {
+                if let Some(u) = s.users.get_mut(&a) {
+                    u.friends.remove(&b);
+                    u.asks.remove(&b);
+                    u.asked.remove(&b);
+                    s.save(a);
+                    if s.online.contains_key(&a) {
+                        s.send(a, &friends_message(s, a));
+                    }
+                }
+            }
+            Ok(None)
+        }
+        "invite" => {
+            let mine = s.party_of.get(&me).and_then(|p| s.parties.get(p)).map_or(1, |p| p.members.len());
+            if !s.users[&me].friends.contains(&id) {
+                Err("You can invite friends only.".into())
+            } else if mine >= 4 {
+                Err("Your party is full.".into())
+            } else if !s.online.contains_key(&id) {
+                Err("Your friend is offline.".into())
+            } else if !s.may("invite", &format!("{} {}", me, id), 4, 60_000) {
+                Err("Wait a moment before you invite again.".into())
+            } else {
+                s.invites.insert((me, id), now() + 60_000);
+                s.send(id, &message("invited").with("id", me).with("name", &s.users[&me].name[..]));
+                Ok(Some(message("say").with("text", format!("Invited {}", s.users[&id].name))))
+            }
+        }
+        "join" => {
+            if s.invites.remove(&(id, me)).map_or(true, |t| t < now()) || !s.online.contains_key(&id) {
+                Err("This invitation is over.".into())
+            } else if s.party_of.get(&id).and_then(|p| s.parties.get(p)).map_or(0, |p| p.members.len()) >= 4 {
+                Err("The party is full.".into())
+            } else {
+                leave_party(s, me);
+                let party = match s.party_of.get(&id) {
+                    Some(p) => *p,
+                    None => {
+                        s.next += 1;
+                        let p = s.next as u32;
+                        s.parties.insert(p, Party { leader: id, members: vec![id] });
+                        s.party_of.insert(id, p);
+                        p
+                    }
+                };
+                s.parties.get_mut(&party).unwrap().members.push(me);
+                s.party_of.insert(me, party);
+                tell_party(s, party);
+                Ok(None)
+            }
+        }
+        "leave" => {
+            leave_party(s, me);
+            Ok(None)
+        }
+        "password" | "delete" => {
+            // Both need the password once more, and that takes a while.
+            if !s.may("login", &me.to_string(), 6, 10 * 60_000) {
+                Err("Too many tries. Wait some minutes.".into())
+            } else {
+                let (lock, name) = (s.users[&me].lock.clone(), s.users[&me].name.clone());
+                drop(guard);
+                let right = crypt::check_password(m.str("pass"), &lock);
+                let next = m.str("next");
+                let problem = if !right {
+                    Some("Wrong password.")
+                } else if kind == "password" {
+                    password_problem(next, &name)
+                } else {
+                    None
+                };
+                let new_lock = if problem.is_none() && kind == "password" { crypt::lock_password(next) } else { String::new() };
+                let mut s = locked(shared);
+                if let Some(why) = problem {
+                    return s.send_link(link, &no(why));
+                }
+                if kind == "delete" {
+                    println!("player {} deleted the account", me);
+                    return delete_user(&mut s, me);
+                }
+                // All other phones have to log in again.
+                if let Some(u) = s.users.get_mut(&me) {
+                    u.lock = new_lock;
+                    let old = std::mem::take(&mut u.tokens);
+                    for (h, _) in old {
+                        s.tokens.remove(&h);
+                    }
+                }
+                let token = new_token(&mut s, me);
+                s.save(me);
+                s.send_link(link, &message("token").with("token", token));
+                return s.send_link(link, &message("say").with("text", "Your password is changed"));
+            }
+        }
+        _ => Ok(None),
+    };
+    match result {
+        Ok(reply) => {
+            // First how much there is now, then what happened.
+            if money {
+                s.send_link(link, &me_message(s, me));
+            }
+            if let Some(reply) = reply {
+                s.send_link(link, &reply);
+            }
+        }
+        Err(why) => s.send_link(link, &no(&why).with("for", kind)),
+    }
+}
+
+fn accept(s: &mut State, me: u32, other: u32) -> Result<Option<J>, String> {
+    if !s.users.get_mut(&me).map_or(false, |u| u.asks.contains(&other)) || !s.users.contains_key(&other) {
+        return Err("This request is over.".into());
+    }
+    if s.users[&me].friends.len() >= MOST_FRIENDS || s.users[&other].friends.len() >= MOST_FRIENDS {
+        return Err(format!("One of you has {} friends already.", MOST_FRIENDS));
+    }
+    for (a, b) in [(me, other), (other, me)] {
+        let u = s.users.get_mut(&a).unwrap();
+        u.asks.remove(&b);
+        u.asked.remove(&b);
+        u.friends.insert(b);
+        s.save(a);
+    }
+    for id in [me, other] {
+        if s.online.contains_key(&id) {
+            s.send(id, &friends_message(s, id));
+        }
+    }
+    s.send(other, &message("say").with("text", format!("{} is your friend now", s.users[&me].name)));
+    Ok(None)
+}

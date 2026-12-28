@@ -57,7 +57,7 @@ private:
     }
 
     std::array<Specials, 3> specials_;  // whole, without magazine, only the magazine
-    std::array<Mesh, kCharms.size()> charms_;
+    std::array<Mesh, kFirstCharms.size()> charms_;
     std::array<Mesh, kGunCount> whole_;
     std::array<Mesh, kGunCount> bodies_;
     std::array<Mesh, kGunCount> magazines_;

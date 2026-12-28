@@ -9,6 +9,7 @@
 #include "character/gltf.h"
 #include "character/gltf_character.h"
 #include "character/skeleton.h"
+#include "core/json.h"
 #include "core/frame_clock.h"
 #include "core/mat4.h"
 #include "core/quality_governor.h"
@@ -710,6 +711,24 @@ void charactersLoadFromFiles() {
     }
 }
 
+// Messages of a server, and damaged ones.
+static void testJson() {
+    const Json j = Json::parse(R"( {"t":"me","n":-12.5,"big":1782900000123,"yes":true,"no":false,"none":null,"list":[1,"two",{"k":3}],"text":"a\"b\\c\u0041\n"} )");
+    CHECK(j["t"].text() == "me" && j["n"].real() == -12.5 && j["big"].large() == 1782900000123LL);
+    CHECK(j["yes"].yes() && !j["no"].yes() && j["none"].empty() && j["nothing"]["deeper"].empty());
+    CHECK(j["list"].list().size() == 3 && j["list"].list()[2]["k"].number() == 3);
+    CHECK(j["text"].text() == "a\"b\\cA\n");
+    CHECK(j["t"].number() == 0 && j["n"].text().empty() && j["t"].list().empty());
+    for (const char* broken : {"", "{", "{\"a\"", "{\"a\":}", "[1,2", "\"open", "{\"a\":1}x", "tru", "{\"a\":\"\\u12\"}", "nan", "--1"}) {
+        CHECK(Json::parse(broken).empty());
+    }
+    // Nobody can fill the memory of the game with depth.
+    CHECK(Json::parse(std::string(100000, '[')).empty());
+    const std::string text = Json::object().set("t", "x").set("name", "a\"\\\n").set("n", 7).set("b", true).write();
+    const Json back = Json::parse(text);
+    CHECK(back["name"].text() == "a\"\\\n" && back["n"].number() == 7 && back["b"].yes());
+}
+
 int main(int argc, char** argv) {
     const std::string folder = argv[1];
     clockMeasuresNormalFrames();
@@ -742,5 +761,6 @@ int main(int argc, char** argv) {
         ourContentIsGood(argv[2], argv[1]);
     }
     damagedFontIsRefused();
+    testJson();
     return finishTests("core_tests");
 }
