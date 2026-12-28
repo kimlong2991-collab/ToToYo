@@ -29,13 +29,18 @@ public:
         std::size_t pack = 0;
         int gun = 0;   // in the hands, 0: the blade
         int ride = 0;  // 0 car, 1 motorcycle
+        float stage = 0.0f;     // 1: a dark place with blue and purple light
+        float flash = 0.0f;     // 1 when something new was put on, then it fades
+        float slash = 0.0f;     // 0 to 1: a stroke with the sword
+        bool showPack = false;
+        bool showPet = true;
+        bool showRide = true;
     };
     void draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect, float seconds, const View& view) const;
 
 private:
     Mesh plaza_;
     Mesh rail_;
-    Mesh ring_;
     Mesh garden_;
     Mesh farShore_;
     Mesh airship_;

@@ -215,6 +215,7 @@ void Game::drawSkins(Ui& ui) {
                     continue;
                 }
                 const std::string_view name = kind == SkinKind::kGun ? gunOf(static_cast<int>(items[i])).name : kind == SkinKind::kRide ? kRides[items[i]] : itemsOn(shelf).items[items[i]].name;
+                draw.panel({r.x + 2.0f, r.bottom() - 40.0f, r.w - 4.0f, 38.0f}, {rgb(0x0A1230).withAlpha(0.0f), rgb(0x0A1230).withAlpha(0.9f)});
                 const float size = 20.0f * std::min(1.0f, (r.w - 16.0f) / font_.measure(Face::kTitle, 20.0f, name));
                 ui.label(name, r.x + 8.0f, r.bottom() - 17.0f, size, colors::kWhite, Align::kLeft, Face::kTitle);
                 if (onShelf && !save_.owns(shelf, items[i])) {
@@ -346,6 +347,7 @@ void Game::drawSkins(Ui& ui) {
         }
         const Card& card = cards[i];
         const Color color = kQualities[static_cast<std::size_t>(card.quality)].color;
+        draw.panel({r.x + 5.0f, r.bottom() - 52.0f, r.w - 10.0f, 46.0f}, {rgb(0x0A1230).withAlpha(0.0f), rgb(0x0A1230).withAlpha(0.85f)});
         ui.label(card.name, r.x + 16.0f, r.bottom() - 22.0f, 24.0f, colors::kWhite, Align::kLeft, Face::kTitle);
         if (card.worn) {
             draw.polygon({{r.x, r.y}, {r.x + 62.0f, r.y}, {r.x, r.y + 62.0f}}, colors::kGold);
@@ -380,6 +382,10 @@ void Game::drawSkins(Ui& ui) {
     }
     drawSkinAction(ui, {panel.x + 12.0f, panel.bottom() - 90.0f, panel.w - 24.0f, 78.0f});
 
+    if (wardrobe_ == Wardrobe::kOutfits) {
+        drawHeroCard(ui);
+    }
+
     // What is looked at, below the hero.
     const std::string_view name = kind == SkinKind::kGun && hasFinishes ? gunOf(static_cast<int>(item_)).name
                                   : kind == SkinKind::kRide && hasFinishes ? kRides[item_] : itemsOn(shelf).items[item_].name;
@@ -390,6 +396,45 @@ void Game::drawSkins(Ui& ui) {
         ui.title(f.name, x, 850.0f, 27.0f, mix(kQualities[static_cast<std::size_t>(f.quality)].color, colors::kWhite, 0.45f).withAlpha(panelOpen_));
     }
     ui.touch("skins back", {panel.x, panel.y, ui.width() - panel.x, panel.h});  // touches here must not turn the hero
+}
+
+// Who this is: quality, name, story, and buttons to see all sides.
+void Game::drawHeroCard(Ui& ui) {
+    UiRenderer& draw = ui.draw();
+    const Item& it = kOutfits[item_];
+    const HeroStory& story = kStories[item_];
+    const Quality quality = LuckyDraw::qualityOf(it.price);
+    const Color color = kQualities[static_cast<std::size_t>(std::max(quality, Quality::kEpic))].color;
+    const float open = panelOpen_;
+    const Rect box{ui.left() - (1.0f - open) * 380.0f, 150.0f, 318.0f, 330.0f};
+    draw.panel(box, {rgb(0x1E1450).withAlpha(0.72f * open), rgb(0x0A0A2A).withAlpha(0.72f * open), mix(color, colors::kWhite, 0.2f).withAlpha(0.55f * open), 2.0f, 8.0f, 0.0f});
+    draw.panel({box.x, box.y, 6.0f, box.h}, {color, mix(color, rgb(0x2A1A6A), 0.6f)});
+    const char* rank = kQualities[static_cast<std::size_t>(std::max(quality, Quality::kEpic))].name;
+    const Rect tag{box.x + 22.0f, box.y + 18.0f, font_.measure(Face::kTitle, 20.0f, rank) + 26.0f, 30.0f};
+    draw.panel(tag, {mix(color, colors::kWhite, 0.25f), color, {}, 0.0f, 5.0f, 0.0f});
+    ui.label(rank, tag.centerX(), tag.centerY(), 20.0f, colors::kInk, Align::kCenter, Face::kTitle);
+    const float size = 36.0f * std::min(1.0f, (box.w - 40.0f) / font_.measure(Face::kTitle, 36.0f, it.name));
+    ui.label(it.name, box.x + 22.0f, box.y + 78.0f, size, colors::kWhite, Align::kLeft, Face::kTitle);
+    ui.label(story.power, box.x + 22.0f, box.y + 114.0f, 21.0f, mix(color, colors::kWhite, 0.55f));
+    float y = box.y + 154.0f;
+    for (const char* line : story.lines) {
+        ui.label(line, box.x + 22.0f, y, 20.0f, colors::kSoft);
+        y += 28.0f;
+    }
+    // All sides. Dragging with a finger turns freely.
+    constexpr const char* kSides[] = {"FRONT", "SIDE", "BACK"};
+    constexpr float kTurns[] = {0.0f, 1.5707963f, 3.1415927f};
+    const float w = (box.w - 44.0f - 16.0f) / 3.0f;
+    for (int i = 0; i < 3; ++i) {
+        const Rect r{box.x + 22.0f + static_cast<float>(i) * (w + 8.0f), box.bottom() - 62.0f, w, 46.0f};
+        const bool on = std::fabs(std::remainder(heroTurn_ - kTurns[i], 6.2831853f)) < 0.2f;
+        draw.panel(r, {on ? rgb(0x8A5CFF) : rgb(0x2A2468), on ? rgb(0x4A6CFF) : rgb(0x181848), colors::kWhite.withAlpha(on ? 0.7f : 0.2f), 1.5f, 6.0f, 0.0f});
+        ui.label(kSides[i], r.centerX(), r.centerY(), 20.0f, on ? colors::kWhite : colors::kSoft, Align::kCenter, Face::kTitle);
+        if (ui.touch(std::string("side ") + kSides[i], r).clicked) {
+            // The shortest way around.
+            heroTurn_ += std::remainder(kTurns[i] - heroTurn_, 6.2831853f);
+        }
+    }
 }
 
 void Game::drawSkinAction(Ui& ui, Rect rect) {

@@ -21,20 +21,38 @@ struct Item {
 };
 
 constexpr std::array<Item, 10> kOutfits{{
-    {"crimson", "Crimson General", 0, rgb(0x211C20), rgb(0xA8202A)},
-    {"azure", "Azure Sword Saint", 600, rgb(0x24344E), rgb(0x3E8CC0)},
+    {"crimson", "Dragon Warrior", 0, rgb(0x211C20), rgb(0xA8202A)},
+    {"azure", "Ice Guardian", 600, rgb(0xBFD0E4), rgb(0x2C6CB4)},
     {"jade", "Jade Fairy", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
     {"ink", "Shadow Ink", 800, rgb(0x18161C), rgb(0x6A4CB0)},
     {"sakura", "Peach Blossom", 900, rgb(0xD4C2C4), rgb(0xD8688C)},
     {"gold", "Golden Emperor", 1200, rgb(0x7E1C1E), rgb(0xD8982C)},
     {"captain", "White Captain", 0, rgb(0xCDCFD6), rgb(0x3C3678)},
-    {"snow", "Snow Immortal", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
-    {"lotus", "Moon Lotus", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
+    {"snow", "Ice Sword Master", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
+    {"lotus", "Lotus Princess", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
     {"phoenix", "Phoenix Queen", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
 }};
 
+// What the skins screen tells about each outfit, in the same order.
+struct HeroStory {
+    const char* power;
+    std::array<const char*, 3> lines;
+};
+constexpr std::array<HeroStory, kOutfits.size()> kStories{{
+    {"Fire of the red dragon", {"He guards the gate of the", "red mountain. His sword", "burns when he is angry."}},
+    {"Shield of eternal ice", {"Ice armor from the deepest", "lake. No arrow has ever", "gone through it."}},
+    {"Song of the jade forest", {"Trees wake up where she", "walks, and her sword is", "as light as a leaf."}},
+    {"Shadow of the last night", {"Nobody hears his steps.", "Dark ink becomes a blade", "in his hand."}},
+    {"Wind of spring blossoms", {"Petals dance around her.", "They look soft, but they", "are sharper than steel."}},
+    {"Light of the golden sun", {"The emperor left his", "throne to fight beside", "his people."}},
+    {"Star of the high sea", {"Captain of the airships.", "He is the first to jump", "and the last to leave."}},
+    {"Breath of the snow peak", {"A silent master with silver", "hair. The air freezes", "along his blue sword."}},
+    {"Dream of the violet lotus", {"Princess of the moon lake.", "Her magic sword opens", "like a flower."}},
+    {"Wings of the phoenix", {"She fell once and came", "back in flames. Now fire", "obeys her."}},
+}};
+
 constexpr std::array<Item, 3> kBlades{{
-    {"ember", "Ember Blade", 0, rgb(0x30161C), rgb(0xFF2E2E)},
+    {"ember", "Spirit Blade", 0, rgb(0x30161C), rgb(0xFF2E2E)},
     {"frost", "Frost Blade", 400, rgb(0x16243A), rgb(0x3CC8FF)},
     {"volt", "Volt Blade", 400, rgb(0x2A2412), rgb(0xFFD42E)},
 }};

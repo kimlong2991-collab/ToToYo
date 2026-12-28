@@ -605,6 +605,118 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         pose_.rifleOnBack = pose_.rifleOnBack || pose_.held == HeroPose::Held::kRifle;
         pose_.held = HeroPose::Held::kNothing;
     }
+
+    // Another weapon: the old one goes down, the new one comes up.
+    const int gun = hands.held == HeroPose::Held::kNothing ? -1 - hands.melee : hands.gun;
+    if (gun != lastGun_) {
+        switch_ = lastGun_ == -1 && gun < 0 ? 0.0f : 1.0f;
+        lastGun_ = gun;
+    }
+    switch_ = std::max(0.0f, switch_ - stepSeconds * 3.4f);
+    pose_.lower = switch_ * switch_ * (3.0f - 2.0f * switch_);
+    if (switch_ > 0.0f && free && pose_.held == HeroPose::Held::kNothing && pose_.melee != kFistsId) {
+        // Pulls it from the back over the shoulder.
+        const float t = pose_.lower;
+        pose_.armSwing[1] += (2.75f - pose_.armSwing[1]) * t;
+        pose_.elbow[1] += (1.9f - pose_.elbow[1]) * t;
+    }
+    // A wound throws the upper body back for a moment.
+    hit_ = hands.hurt ? 1.0f : std::max(0.0f, hit_ - stepSeconds * 3.6f);
+    if (hit_ > 0.0f && free) {
+        const float t = std::sin(hit_ * kPi * 0.5f) * hit_;
+        pose_.spineLean -= 0.26f * t;
+        pose_.spineTurn += 0.22f * t;
+        pose_.headNod += 0.24f * t;
+        pose_.hips.y -= 0.035f * t;
+        for (int i = 0; i < 2; ++i) {
+            pose_.legSwing[i] += 0.09f * t;
+            pose_.knee[i] += 0.18f * t;
+        }
+    }
+    // The winner lifts one fist, then both arms, and bounces.
+    joy_ += ((hands.won && free && player.stance() == Stance::kStand ? 1.0f : 0.0f) - joy_) * std::min(1.0f, stepSeconds * 5.0f);
+    if (joy_ > 0.02f && speed < 1.0f) {
+        const float beat = seconds_ * 5.2f;
+        const float bounce = std::max(0.0f, std::sin(beat));
+        const float both = 0.5f + 0.5f * std::sin(seconds_ * 1.3f);
+        const auto set = [this](float& value, float to) { value += (to - value) * joy_; };
+        set(pose_.armSwing[1], 2.75f + 0.18f * std::sin(beat));
+        set(pose_.armOut[1], 0.28f);
+        set(pose_.elbow[1], 0.35f + 0.5f * bounce);
+        set(pose_.armSwing[0], 0.35f + 2.35f * both);
+        set(pose_.armOut[0], 0.42f);
+        set(pose_.elbow[0], 1.10f - 0.70f * both);
+        set(pose_.spineLean, -0.10f);
+        set(pose_.headNod, -0.20f);
+        pose_.hips.y += 0.05f * bounce * joy_;
+        for (int i = 0; i < 2; ++i) {
+            pose_.ankle[i] -= 0.35f * bounce * joy_;
+        }
+        pose_.rifleOnBack = pose_.rifleOnBack || pose_.held == HeroPose::Held::kRifle;
+        pose_.held = HeroPose::Held::kNothing;
+    }
+
+    // Models from a file have clips for all of this.
+    using character::Action;
+    Action action = Action::kIdle;
+    if (hands.dead) {
+        action = Action::kDeath;
+    } else if (joy_ > 0.5f) {
+        action = Action::kVictory;
+    } else if (hit_ > 0.4f) {
+        action = Action::kHit;
+    } else if (punch_ > 0.0f || throw_ > 0.0f) {
+        action = Action::kAttack;
+    } else if (state_ == 1 || state_ == 2) {
+        action = Action::kFall;
+    } else if (state_ == 3) {
+        action = Action::kSwim;
+    } else if (state_ == 4) {
+        action = player.velocity().y > 0.0f ? Action::kJump : Action::kFall;
+    } else if (state_ == 9) {
+        action = Action::kRide;
+    } else if (state_ == 8) {
+        action = Action::kSlide;
+    } else if (state_ == 5) {
+        action = Action::kCrouch;
+    } else if (state_ == 6) {
+        action = Action::kProne;
+    } else if (hands.reload > 0.0f) {
+        action = Action::kReload;
+    } else if (switch_ > 0.3f) {
+        action = Action::kSwitch;
+    } else if (speed > 0.6f) {
+        action = speed > 6.2f ? Action::kSprint : speed > 2.6f ? Action::kRun : Action::kWalk;
+    } else if (player.sinceLanding() < 0.25f) {
+        action = Action::kLand;
+    } else if (hands.aiming) {
+        action = Action::kAim;
+    }
+    since_ += stepSeconds;
+    if (action != action_) {
+        before_ = action_;
+        action_ = action;
+        since_ = 0.0f;
+    }
+    pose_.action = action_;
+    pose_.before = before_;
+    pose_.since = since_;
+
+    // Air pushes hair and clothes to the back, a curve to the side and a fall upwards.
+    const bool drives = player.travel() == Travel::kDriving;
+    const float air = drives ? std::min(1.0f, player.speed() * 0.05f) : std::min(1.0f, speed / 7.5f);
+    const float rise = player.travel() == Travel::kGround || drives ? 0.0f : std::clamp(-player.velocity().y * 0.055f, -0.25f, 1.3f);
+    pose_.pace = air;
+    pose_.magic = 0.30f;
+    pose_.seconds = seconds_;
+    sway_.update(air * (backwards_ ? -0.25f : 1.0f), -curve_ * 1.8f, rise, skirtOf(pose_).lower, seconds_, stepSeconds);
+    pose_.sway = sway_;
+    pose_.face = character::livingFace(seconds_, 1);
+    pose_.face.brow -= 0.7f * ready_;
+    pose_.face.smile += 0.5f * joy_ - 0.5f * ready_ - 1.0f * hit_;
+    pose_.face.brow -= 0.8f * hit_;
+    pose_.face.blink = std::max(pose_.face.blink, hands.dead ? 1.0f : 0.75f * hit_);
+    pose_.face.open = std::max(0.6f * joy_, 0.7f * hit_);
     return pose_;
 }
 

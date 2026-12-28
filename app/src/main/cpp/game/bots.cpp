@@ -248,6 +248,7 @@ bool Bots::hurt(int number, float damage, int by, const Scene& scene) {
     }
     bot.bag.hurt(damage);
     bot.bag.stopHealing();
+    bot.wounded = bot.wounded || by >= 0;
     if (bot.bag.health() > 0.0f) {
         // Now it knows where the enemy is.
         if (by >= 0 && by != number && (bot.target < 0 || !bot.visible)) {
@@ -951,6 +952,8 @@ void Bots::animate(Bot& bot, float step) {
     hands.punch = bot.punched;
     hands.thrown = bot.thrown;
     hands.picked = bot.picked;
+    hands.hurt = bot.wounded;
+    bot.wounded = false;
     hands.healing = !bot.bag.healing() ? 0 : bot.bag.healingWith() == Loot::kMedkit ? 1 : 2;
     hands.strafe = hands.aiming;
     bot.pose = bot.motion.update(bot.body, hands, step);

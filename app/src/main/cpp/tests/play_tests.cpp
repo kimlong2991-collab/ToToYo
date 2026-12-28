@@ -404,6 +404,9 @@ int main(int argc, char** argv) {
     CHECK(game.fpsLimit() == 144 && game.save().fps == 0);
     player.tap(middle + 337.0f, 146.0f);
     CHECK(game.save().quality == 2);
+    player.tap(middle - 45.0f, 146.0f);
+    CHECK(game.save().quality == 3);  // finds the best by itself
+    player.tap(middle + 337.0f, 146.0f);
     player.tap(middle - 45.0f, 262.0f);
     CHECK(game.save().sound == 0);
     player.tap(middle + 337.0f, 262.0f);

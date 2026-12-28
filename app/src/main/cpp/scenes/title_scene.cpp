@@ -103,6 +103,9 @@ void TitleScene::draw(SceneRenderer& renderer, const Hero& hero, const WorldView
         pose.headTurn = -0.42f;
         pose.headNod = 0.05f;
         pose.breath = std::sin(seconds * 1.7f);
+        pose.seconds = seconds;
+        pose.pace = 0.16f + 0.08f * std::sin(seconds * 0.7f);
+        pose.face = character::livingFace(seconds, 5);
         pose.legSwing[0] = 1.02f;
         pose.knee[0] = 0.75f;
         pose.legOut[0] = 0.22f;

@@ -342,6 +342,8 @@ void MeshBuilder::sheet(const std::function<Vec3(float u, float v)>& shape, cons
 void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle) {
     const Material before = material_;
     material_ = Material::kLeaves;
+    // Pink crowns get the picture with blossoms.
+    const bool blossoms = color_.r > color_.g + 12 && color_.b + 14 > color_.g;
     uint32_t ids[4];
     const float places[4][2] = {{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}};
     for (int i = 0; i < 4; ++i) {
@@ -349,6 +351,7 @@ void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle) {
         ids[i] = add(position, position - middle, {1.0f, 0.0f, 0.0f});
         vertices_.back().outline[0] = static_cast<int8_t>(places[i][0] * 127.0f);
         vertices_.back().outline[1] = static_cast<int8_t>(places[i][1] * 127.0f);
+        vertices_.back().outline[2] = blossoms ? 127 : 0;
     }
     indices_.insert(indices_.end(), {ids[0], ids[1], ids[2], ids[0], ids[2], ids[3]});
     indices_.insert(indices_.end(), {ids[0], ids[2], ids[1], ids[0], ids[3], ids[2]});

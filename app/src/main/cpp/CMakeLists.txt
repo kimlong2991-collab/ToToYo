@@ -8,6 +8,14 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Shared by the phone build and the desktop tests.
 add_library(totoyo_game STATIC
     audio/mixer.cpp
+    character/character_clothing.cpp
+    character/character_face.cpp
+    character/character_hair.cpp
+    character/character_model.cpp
+    character/character_renderer.cpp
+    character/gltf.cpp
+    character/gltf_character.cpp
+    character/skeleton.cpp
     core/frame_clock.cpp
     core/mat4.cpp
     game/backpack_screen.cpp
@@ -26,17 +34,18 @@ add_library(totoyo_game STATIC
     game/save_data.cpp
     game/screens.cpp
     game/skins_screen.cpp
+    render/effects.cpp
     render/font.cpp
     render/mesh.cpp
     render/pictures.cpp
     render/scene_renderer.cpp
     render/scene_target.cpp
     render/shader_program.cpp
+    render/textures.cpp
     render/ui_renderer.cpp
     scenes/gear.cpp
     scenes/guns.cpp
     scenes/hero.cpp
-    scenes/hero_body.cpp
     scenes/hero_motion.cpp
     scenes/khmer.cpp
     scenes/lobby_scene.cpp
@@ -86,4 +95,13 @@ if(ANDROID)
 else()
     enable_testing()
     add_subdirectory(tests)
+    # The game in a window on a Linux PC: cmake -DTOTOYO_PC=ON
+    option(TOTOYO_PC "Build the PC version" OFF)
+    if(TOTOYO_PC)
+        find_package(X11 REQUIRED)
+        find_package(Threads REQUIRED)
+        add_executable(totoyo_pc platform/pc/pc_main.cpp)
+        target_compile_options(totoyo_pc PRIVATE -Wall -Wextra)
+        target_link_libraries(totoyo_pc PRIVATE totoyo_game ${EGL_LIBRARY} X11::X11 Threads::Threads)
+    endif()
 endif()

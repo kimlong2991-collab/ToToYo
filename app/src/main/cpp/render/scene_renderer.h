@@ -1,11 +1,18 @@
 #pragma once
 
+#include <array>
+#include <cstdint>
 #include <functional>
+#include <string>
+#include <vector>
 
+#include "character/character_renderer.h"
 #include "core/mat4.h"
 #include "game/finishes.h"
+#include "render/effects.h"
 #include "render/mesh.h"
 #include "render/shader_program.h"
+#include "render/textures.h"
 
 namespace totoyo {
 
@@ -45,7 +52,8 @@ struct GroundPictures {
 // A frame goes: begin, shadows, startPicture, then everything visible.
 class SceneRenderer {
 public:
-    bool create();
+    // pictures is assets/textures.bin. Without it everything still works, with plain surfaces.
+    bool create(const std::vector<uint8_t>& pictures = {}, bool small = false);
     void destroy();
 
     // 0 low (no shadows), 1 medium, 2 high.
@@ -66,6 +74,8 @@ public:
     // With ground pictures the water knows its depth and gets foam at the beach.
     void water(float height, const GroundPictures* ground = nullptr);
     void mesh(const Mesh& mesh, const Mat4& model);
+    // A person, moved by its bones. simple is for the distance.
+    void character(const character::SkinnedMesh& mesh, const std::array<Mat4, character::kBoneCount>& bones, const character::CharacterLook& look, bool simple = false);
     // Everything drawn after this gets the finish, until it is called with nullptr. With a number
     // of a Material only these surfaces get it.
     void finish(const Finish* finish, int material = 0);
@@ -78,6 +88,28 @@ public:
     void halo(const Mesh& mesh, const Mat4& model, Vec3 color, float width);
     // Dark round spot under a character.
     void groundShadow(Vec3 center, float radius, Vec3 normal = {0.0f, 1.0f, 0.0f});
+
+    // Small lights are collected with spark() and drawn together at the end of the picture.
+    void spark(const Spark& spark) {
+        if (!drawingShadows_ && !mirror_) {
+            sparks_.push_back(spark);
+        }
+    }
+    void drawSparks();
+    void magicCircle(Vec3 center, float radius, Vec3 color, float light) { effects_.circle(center, radius, color, seconds_, light); }
+    void swirl(Vec3 foot, float height, float radius, Vec3 color, float light) {
+        cull(false);
+        effects_.swirl(foot, height, radius, color, seconds_, light);
+    }
+    float seconds() const { return seconds_; }
+
+    // For characters with their own shaders: puts the shared light code before a fragment shader,
+    // sets camera and light, and turns a place over while a mirror is drawn.
+    static std::string withLight(const char* fragment);
+    void lightFor(const ShaderProgram& program) const;
+    const Mat4& shadowView() const { return shadowView_; }
+    Mat4 turned(const Mat4& place) const { return mirrored(place); }
+    void cull(bool on);
 
     // Grass blades around the camera that move in the wind.
     void grass(const GroundPictures& ground, float range);
@@ -94,7 +126,15 @@ private:
 
     void useCamera(const ShaderProgram& program) const;
     void useLight(const ShaderProgram& program) const;
-    void useSurface(const Mat4& model, float opacity, bool holes) const;
+    // What a surface program knows already, so nothing is sent twice.
+    struct Sent {
+        unsigned picture = 0;
+        const Finish* finish = nullptr;
+        int finishOn = 0;
+        float opacity = 1.0f;
+    };
+
+    void useSurface(const Mat4& model, float opacity, bool holes);
     void buildGrassPatch();
     Mat4 mirrored(const Mat4& model) const;
 
@@ -107,9 +147,17 @@ private:
     ShaderProgram spotProgram_;
     ShaderProgram depthProgram_;
     ShaderProgram grassProgram_;
+    ShaderProgram lowSurfaceProgram_;
+    ShaderProgram lowSolidProgram_;
+    character::CharacterRenderer characters_;
+    Textures textures_;
+    Effects effects_;
+    std::vector<Spark> sparks_;  // keeps its memory from picture to picture
+    std::array<Sent, 4> sent_;
+    unsigned picture_ = 1;
+    unsigned sentCharacters_ = 0;
     GLuint emptyArray_ = 0;
     GLuint noise_ = 0;
-    GLuint leaves_ = 0;
     GLuint grassArray_ = 0;
     GLuint grassBlades_ = 0;
     GLuint grassPlaces_ = 0;
@@ -121,6 +169,7 @@ private:
     Environment environment_;
     Mat4 viewProjection_;
     Mat4 shadowMatrix_;
+    Mat4 shadowView_;
     Vec3 forward_;
     Vec3 right_;
     Vec3 up_;
@@ -136,6 +185,8 @@ private:
     bool drawingShadows_ = false;
     bool haveShadows_ = false;
     bool mirror_ = false;
+    bool culling_ = false;
+    bool haveLow_ = false;
 };
 
 }  // namespace totoyo

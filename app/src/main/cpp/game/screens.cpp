@@ -481,7 +481,7 @@ void Game::drawSettings(Ui& ui, Rect box) {
         y += 58.0f;
         return next;
     };
-    save_.quality = row("Graphics", {"Low", "Medium", "High"}, save_.quality);
+    save_.quality = (row("Graphics", {"Auto", "Low", "Medium", "High"}, (save_.quality + 1) % 4) + 3) % 4;
     // Only what this screen can show. The last choice is always the screen's own maximum.
     const int fastest = std::max(30, host_.fastestScreen());
     std::vector<int> rates;

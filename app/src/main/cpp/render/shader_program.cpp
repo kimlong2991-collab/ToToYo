@@ -74,6 +74,10 @@ GLint ShaderProgram::uniform(const char* name) const {
 }
 
 void ShaderProgram::destroy() {
+    if (id_ != 0 && current_ == id_) {
+        current_ = 0;
+        glUseProgram(0);
+    }
     glDeleteProgram(id_);
     id_ = 0;
     places_.clear();

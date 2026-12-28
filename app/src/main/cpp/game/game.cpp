@@ -36,7 +36,7 @@ int Game::fpsLimit() const {
 bool Game::createGpu() {
     gpu_ = std::make_unique<Gpu>();
     worldBuilt_ = false;
-    if (!gpu_->ui.create(font_) || !gpu_->scene.create() || !gpu_->target.create()) {
+    if (!gpu_->ui.create(font_) || !gpu_->scene.create(host_.loadAsset("textures.bin"), save_.quality == 0) || !gpu_->target.create()) {
         LOG_ERROR("Could not prepare drawing");
         gpu_.reset();
         ui_.reset();
@@ -129,7 +129,16 @@ void Game::applyLook() {
         return;
     }
     const SaveData look = trying();
+    view_.flash = 1.0f;
     gpu_->hero.build(kOutfits[look.wornOn(Shelf::kOutfit)], kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
+    // A model made in another program takes the place of the built-in one.
+    const std::string id = kOutfits[look.wornOn(Shelf::kOutfit)].id;
+    if (const std::vector<uint8_t> file = host_.loadAsset(("characters/" + id + ".glb").c_str()); !file.empty()) {
+        std::string error;
+        if (!gpu_->hero.useFile(file, gpu_->scene, save_.quality == 0, &error)) {
+            LOG_ERROR("characters/%s.glb: %s", id.c_str(), error.c_str());
+        }
+    }
     gpu_->pet.build(look.wornOn(Shelf::kPet));
 }
 
@@ -385,9 +394,19 @@ void Game::drawWorld(float aspect) {
         follow(&view_.high, goal.high);
         const bool pets = wardrobe_ == Wardrobe::kPets;
         const bool rides = wardrobe_ == Wardrobe::kRides;
-        follow(&view_.turn, goal.turn + (pets || rides ? 0.0f : heroTurn_));
+        follow(&view_.turn, goal.turn + 1.4f * view_.flash * view_.flash * view_.stage + (pets || rides ? 0.0f : heroTurn_));
         view_.petTurn = pets ? heroTurn_ : 0.0f;
         view_.rideTurn = rides ? heroTurn_ : 0.0f;
+        // The skins screen is a dark place where only the hero shines.
+        const bool stage = wardrobe_ != Wardrobe::kClosed && wardrobe_ != Wardrobe::kSkies && wardrobe_ != Wardrobe::kDrops;
+        follow(&view_.stage, stage ? 1.0f : 0.0f);
+        view_.stage = !stage && view_.stage < 0.02f ? 0.0f : view_.stage;
+        view_.flash *= std::exp(-stepSeconds_ * 1.6f);
+        view_.showPack = wardrobe_ == Wardrobe::kPacks;
+        view_.showPet = !stage || pets;
+        view_.showRide = !stage || rides;
+        slashTime_ = wardrobe_ == Wardrobe::kBlades ? std::fmod(slashTime_ + stepSeconds_, 3.6f) : 0.0f;
+        view_.slash = std::clamp((slashTime_ - 1.2f) / 1.3f, 0.0f, 1.0f);
         view_.sky = sky;
         view_.skyTexture = gpu_->sky;
         view_.gear = &gpu_->match.battle.gear;
@@ -460,11 +479,15 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
 
     constexpr float kScales[] = {0.60f, 0.80f, 1.0f};
     constexpr int kSamples[] = {0, 2, 4};
-    gpu_->target.begin(screen.width, screen.height, kScales[save_.quality],
-                       kSamples[save_.quality]);
-    gpu_->scene.setQuality(save_.quality);
+    const bool automatic = save_.quality > 2;
+    if (automatic && screen_ != Screen::kLoading && screen_ != Screen::kMatchLoading) {
+        governor_.update(stepSeconds, 1.0f / static_cast<float>(fpsLimit()));
+    }
+    const int quality = automatic ? governor_.level() : save_.quality;
+    gpu_->target.begin(screen.width, screen.height, automatic ? governor_.scale() : kScales[quality], kSamples[quality]);
+    gpu_->scene.setQuality(quality);
     drawWorld(static_cast<float>(screen.width) / static_cast<float>(screen.height));
-    gpu_->target.end(framebuffer, save_.quality > 0);
+    gpu_->target.end(framebuffer, quality > 0);
 
     const auto cover = [&ui](Color color) {
         ui.draw().panel({-10.0f, -10.0f, ui.width() + 20.0f, ui.height() + 20.0f}, {color, color});

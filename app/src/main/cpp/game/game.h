@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "audio/mixer.h"
+#include "core/quality_governor.h"
 #include "game/data_pack.h"
 #include "game/host.h"
 #include "game/lucky.h"
@@ -105,6 +106,7 @@ private:
     void refreshPictures();
     void drawSkins(Ui& ui);
     void drawSkinAction(Ui& ui, Rect rect);
+    void drawHeroCard(Ui& ui);
     void drawSlides(Ui& ui);
     void drawLogo(Ui& ui, float x, float y, float size, bool subtitle);
     void drawPetals(Ui& ui);
@@ -204,6 +206,8 @@ private:
     BagTile bagChosen_;
     Popup settingsBack_ = Popup::kNone;  // where the settings return to
     float panelOpen_ = 0.0f;
+    QualityGovernor governor_;  // for automatic graphics
+    float slashTime_ = 0.0f;
     float heroTurn_ = 0.0f;
 
     DataPack pack_;

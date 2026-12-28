@@ -443,8 +443,9 @@ void WorldView::destroy() {
 
 void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
     // Low quality changes to simple models earlier.
-    constexpr float kNear[] = {70.0f, 100.0f, 150.0f};
-    const float limit = kNear[renderer.quality()] * zoom;
+    constexpr float kNear[] = {46.0f, 72.0f, 115.0f};
+    // Shadows of simple models look the same from a few steps away.
+    const float limit = renderer.drawingShadows() ? std::min(kNear[renderer.quality()], 24.0f) : kNear[renderer.quality()] * zoom;
     for (const Piece& piece : pieces_) {
         if (piece.radius <= 0.0f || !renderer.sees(piece.center, piece.radius)) {
             continue;

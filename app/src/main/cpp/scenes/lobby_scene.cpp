@@ -1,5 +1,6 @@
 #include "scenes/lobby_scene.h"
 
+#include <algorithm>
 #include <cmath>
 
 #include "scenes/props.h"
@@ -8,18 +9,6 @@ namespace totoyo {
 namespace {
 
 constexpr float kLake = -1.1f;
-
-void ringShape(MeshBuilder& b, float inner, float outer, float y) {
-    constexpr int kSides = 64;
-    for (int i = 0; i < kSides; ++i) {
-        const float a0 = static_cast<float>(i) / kSides * 6.2831853f;
-        const float a1 = static_cast<float>(i + 1) / kSides * 6.2831853f;
-        const auto at = [y](float a, float r) {
-            return Vec3{std::cos(a) * r, y, -std::sin(a) * r};
-        };
-        b.quad(at(a0, inner), at(a0, outer), at(a1, outer), at(a1, inner));
-    }
-}
 
 }  // namespace
 
@@ -68,18 +57,6 @@ void LobbyScene::build() {
         }
         b.box({0.0f, 0.70f, -8.15f}, {30.0f, 0.10f, 0.26f});
         b.box({0.0f, 0.20f, -8.15f}, {30.0f, 0.06f, 0.24f});
-    });
-    make(ring_, [](MeshBuilder& b) {
-        b.paintGlowing(rgb(0xFFC04A));
-        ringShape(b, 1.56f, 1.62f, 0.016f);
-        b.paintGlowing(rgb(0xFF7A3C));
-        ringShape(b, 1.40f, 1.42f, 0.016f);
-        for (int i = 0; i < 4; ++i) {
-            b.place(Mat4::rotationY(static_cast<float>(i) * 1.5707963f + 0.785f) *
-                    Mat4::translation({0.0f, 0.018f, 1.86f}) * Mat4::rotationX(-1.5707963f));
-            b.paintGlowing(rgb(0xFFC04A));
-            b.plate({{-0.14f, 0.0f}, {0.14f, 0.0f}, {0.0f, 0.13f}}, 0.004f);
-        }
     });
     make(garden_, [](MeshBuilder& b) {
         const auto planter = [&](float x, float z) {
@@ -157,7 +134,7 @@ void LobbyScene::build() {
 }
 
 void LobbyScene::destroy() {
-    for (Mesh* mesh : {&plaza_, &rail_, &ring_, &garden_, &farShore_, &airship_}) {
+    for (Mesh* mesh : {&plaza_, &rail_, &garden_, &farShore_, &airship_}) {
         mesh->destroy();
     }
 }
@@ -172,10 +149,27 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     Environment environment = props::environmentFor(view.sky);
     environment.fogStart = 70.0f;
     environment.fogEnd = 520.0f;
+    if (view.stage > 0.0f) {
+        const auto dim = [&](Vec3* value, Vec3 to) { *value = mix(*value, to, view.stage); };
+        dim(&environment.skyTop, {0.035f, 0.030f, 0.130f});
+        dim(&environment.skyLow, {0.230f, 0.150f, 0.480f});
+        dim(&environment.cloud, {0.400f, 0.280f, 0.720f});
+        dim(&environment.light, {0.940f, 0.880f, 1.000f});
+        dim(&environment.shadow, {0.300f, 0.270f, 0.520f});
+        dim(&environment.waterDeep, {0.040f, 0.050f, 0.200f});
+        dim(&environment.waterShine, {0.450f, 0.350f, 0.950f});
+        // The haze swallows the shore, so the hero stands out.
+        environment.fogStart += (4.0f - environment.fogStart) * view.stage;
+        environment.fogEnd += (34.0f - environment.fogEnd) * view.stage;
+    }
     renderer.begin(camera, environment, aspect, seconds);
 
     HeroPose pose;
     pose.breath = std::sin(seconds * 1.7f);
+    pose.seconds = seconds;
+    pose.magic = 0.55f + 0.45f * view.stage;
+    pose.pace = 0.25f * view.flash;
+    pose.face = character::livingFace(seconds, 3);
     pose.hips.y = 0.925f + pose.breath * 0.003f;
     pose.spineTurn = 0.05f;
     pose.headTurn = std::sin(seconds * 0.5f) * 0.14f;
@@ -192,8 +186,31 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     pose.armOut[1] = 0.40f + pose.breath * 0.01f;
     pose.armSwing[1] = 0.12f;
     pose.elbow[1] = 0.42f;
-    pose.pack = view.gear != nullptr ? 3 : 0;
+    pose.pack = view.gear != nullptr && view.showPack ? 3 : 0;
     pose.packDesign = view.pack;
+    if (view.slash > 0.0f) {
+        // Up, down across the body, and back to rest.
+        const auto part = [&](float from, float to) {
+            const float t = std::clamp((view.slash - from) / (to - from), 0.0f, 1.0f);
+            return t * t * (3.0f - 2.0f * t);
+        };
+        const float up = part(0.0f, 0.30f);
+        const float down = part(0.34f, 0.52f);
+        const float home = 1.0f - part(0.72f, 1.0f);
+        const auto set = [&](float* value, float to) { *value += (to - *value) * up * home; };
+        set(&pose.armSwing[1], 2.60f - 2.15f * down);
+        set(&pose.elbow[1], 1.05f - 0.85f * down);
+        set(&pose.armOut[1], 0.30f - 0.50f * down);
+        set(&pose.armSwing[0], 0.55f - 1.0f * down);
+        set(&pose.spineTurn, -0.55f + 1.15f * down);
+        set(&pose.spineLean, -0.08f + 0.36f * down);
+        set(&pose.legSwing[0], 0.10f + 0.40f * down);
+        set(&pose.knee[0], 0.15f + 0.45f * down);
+        set(&pose.legSwing[1], -0.05f - 0.30f * down);
+        pose.hips.y -= 0.065f * down * home;
+        pose.face.brow = -0.8f * up * home;
+        pose.pace += 0.5f * down * home;
+    }
     if (view.gun > 0) {
         // Shows the weapon: held in front of the body, or in the right hand.
         const Gun& gun = gunOf(view.gun);
@@ -212,8 +229,10 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     const Mat4 ridePlace = Mat4::translation({-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
     const auto drawNear = [&] {
         hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
-        pet.draw(renderer, petPlace, seconds, view.skins != nullptr ? view.skins->pet : nullptr);
-        if (view.vehicles != nullptr) {
+        if (view.showPet) {
+            pet.draw(renderer, petPlace, seconds, view.skins != nullptr ? view.skins->pet : nullptr);
+        }
+        if (view.vehicles != nullptr && view.showRide) {
             const Vehicle vehicle(view.ride == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, {}, 0.0f);
             view.vehicles->drawAt(renderer, vehicle, ridePlace, view.skins != nullptr ? view.skins->rides[static_cast<std::size_t>(view.ride)] : nullptr);
         }
@@ -238,13 +257,19 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     } else {
         renderer.mesh(plaza_, Mat4::identity());
     }
-    renderer.mesh(ring_, Mat4::rotationY(seconds * 0.25f));
     renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
-    renderer.groundShadow({0.86f, 0.012f, 0.40f}, 0.40f);
+    if (view.showPet) {
+        renderer.groundShadow({0.86f, 0.012f, 0.40f}, 0.40f);
+    }
     drawNear();
     drawFar();
     renderer.water(kLake);
-    renderer.sky(view.skyTexture);
+    renderer.sky(view.stage < 0.02f ? view.skyTexture : 0);
+    const bool dressed = view.skins != nullptr && view.skins->outfit != nullptr && view.skins->outfit->pattern != Pattern::kNone;
+    const Vec3 light = dressed ? view.skins->outfit->light.toVec3() : hero.energy();
+    renderer.magicCircle({0.0f, 0.022f, 0.0f}, 1.62f, light, 0.55f + 0.35f * view.stage + 0.6f * view.flash);
+    renderer.swirl({0.0f, 0.05f, 0.0f}, 1.95f, 0.62f, light, 0.22f + 0.33f * view.stage + 1.2f * view.flash);
+    renderer.drawSparks();
 }
 
 }  // namespace totoyo

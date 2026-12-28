@@ -1,0 +1,346 @@
+#include "character/gltf_character.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+namespace totoyo::character {
+namespace {
+
+constexpr int kBoneUnit = 0;
+constexpr int kColorUnit = 13;
+constexpr int kNormalUnit = 14;
+constexpr int kMetalUnit = 15;
+
+// Bones lie in a picture with three pixels for each one, so there is no small limit.
+constexpr char kVertexHead[] = R"(#version 300 es
+precision highp float;
+precision highp int;
+layout(location = 0) in vec3 aPosition;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aTangent;
+layout(location = 3) in vec2 aUv;
+layout(location = 4) in uvec4 aBone;
+layout(location = 5) in vec4 aWeight;
+uniform highp sampler2D uBones;
+mat3x4 skin() {
+    mat3x4 m = mat3x4(0.0);
+    for (int i = 0; i < 4; ++i) {
+        int b = int(aBone[i]) * 3;
+        m += mat3x4(texelFetch(uBones, ivec2(b, 0), 0), texelFetch(uBones, ivec2(b + 1, 0), 0), texelFetch(uBones, ivec2(b + 2, 0), 0)) * aWeight[i];
+    }
+    return m;
+}
+)";
+constexpr char kVertexMain[] = R"(
+uniform mat4 uViewProjection;
+out vec3 vWorld;
+out vec3 vNormal;
+out vec4 vTangent;
+out vec2 vUv;
+void main() {
+    mat3x4 m = skin();
+    vWorld = vec4(aPosition, 1.0) * m;
+    vNormal = vec4(aNormal, 0.0) * m;
+    vTangent = vec4(vec4(aTangent.xyz, 0.0) * m, aTangent.w);
+    vUv = aUv;
+    gl_Position = uViewProjection * vec4(vWorld, 1.0);
+}
+)";
+constexpr char kDepthMain[] = R"(
+uniform mat4 uShadowView;
+void main() { gl_Position = uShadowView * vec4(vec4(aPosition, 1.0) * skin(), 1.0); }
+)";
+constexpr char kDepthFragment[] = "#version 300 es\nprecision mediump float;\nvoid main() {}\n";
+
+constexpr char kFragment[] = R"(
+in vec3 vWorld;
+in vec3 vNormal;
+in vec4 vTangent;
+in vec2 vUv;
+uniform vec3 uEye;
+uniform vec3 uTop;
+uniform sampler2D uColorPicture;
+uniform sampler2D uNormalPicture;
+uniform sampler2D uMetalPicture;
+uniform vec4 uColor;
+uniform vec3 uGlow;
+uniform vec4 uForm;    // metal, rough, cutoff, 1 with a normal picture
+out vec4 fragColor;
+void main() {
+    vec4 base = texture(uColorPicture, vUv) * uColor;
+    if (base.a < uForm.z) discard;
+    vec3 n = normalize(vNormal);
+    if (!gl_FrontFacing) n = -n;
+    if (uForm.w > 0.5) {
+        vec3 t = normalize(vTangent.xyz - n * dot(n, vTangent.xyz) + vec3(1e-5));
+        vec3 bump = texture(uNormalPicture, vUv).xyz * 2.0 - 1.0;
+        n = normalize(t * bump.x + cross(n, t) * vTangent.w * bump.y + n * max(bump.z, 0.1));
+    }
+    vec4 form = texture(uMetalPicture, vUv);
+    float metal = uForm.x * form.b;
+    float rough = clamp(uForm.y * form.g, 0.06, 1.0);
+    vec3 v = uEye - vWorld;
+    float far = length(v);
+    v /= far;
+    vec3 albedo = toLight(base.rgb);
+    float facing = dot(n, uSun);
+    float open = sunlight(vWorld, n);
+    vec3 sunColor = toLight(uLight) * 1.9;
+    vec3 skyColor = toLight(mix(uTop, uLow, 0.5));
+    vec3 around = toLight(uShadow) * (1.05 + 0.65 * n.y) + skyColor * 0.10 * max(n.y, 0.0) + sunColor * vec3(0.060, 0.052, 0.036) * (1.0 - n.y) * 0.8;
+    vec3 color = albedo * (1.0 - metal * 0.72) * (sunColor * smoothstep(-0.25, 1.0, facing) * open + around);
+    vec3 h = normalize(uSun + v);
+    float nv = max(dot(n, v), 0.0);
+    // The usual model of tiny mirrors (GGX).
+    float a = rough * rough;
+    float nh = max(dot(n, h), 0.0);
+    float d = nh * nh * (a * a - 1.0) + 1.0;
+    float spread = a * a / (3.14159265 * d * d);
+    float hide = 0.25 / max(mix(nv, 1.0, a * 0.5) * mix(max(facing, 0.0), 1.0, a * 0.5), 0.05);
+    vec3 mirror = mix(vec3(0.04), albedo, metal);
+    vec3 fresnel = mirror + (1.0 - mirror) * pow(1.0 - max(dot(h, v), 0.0), 5.0);
+    color += sunColor * open * max(facing, 0.0) * min(spread * hide, 12.0) * fresnel;
+    vec3 r = reflect(-v, n);
+    vec3 seen = mix(toLight(uShadow) * 0.55, toLight(mix(uLow, uTop, clamp(r.y, 0.0, 1.0))) * 1.25, smoothstep(-0.25 - rough, 0.25 + rough, r.y));
+    color += seen * (mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(1.0 - nv, 5.0)) * (1.0 - rough * 0.8);
+    fragColor = vec4(fogged(film(color) + uGlow, far), 1.0);
+}
+)";
+
+struct GpuVertex {
+    Vec3 position;
+    Vec3 normal;
+    float tangent[4];
+    float u;
+    float v;
+    uint8_t bone[4];
+    uint8_t weight[4];
+};
+
+GLuint upload(GltfPicture picture, bool small) {
+    while (small && picture.width > 1024 && picture.height > 1024) {
+        const int w = picture.width / 2;
+        const int h = picture.height / 2;
+        std::vector<uint8_t> half(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
+        for (int y = 0; y < h; ++y) {
+            for (int x = 0; x < w * 4; ++x) {
+                const auto at = [&](int px, int py) { return picture.rgba[static_cast<std::size_t>(((py * picture.width) + px / 4) * 4 + px % 4)]; };
+                const int c = x % 4;
+                const int px = x / 4 * 8 + c;
+                half[static_cast<std::size_t>(y * w * 4 + x)] = static_cast<uint8_t>((at(px, y * 2) + at(px + 4, y * 2) + at(px, y * 2 + 1) + at(px + 4, y * 2 + 1) + 2) / 4);
+            }
+        }
+        picture = {w, h, std::move(half)};
+    }
+    GLuint texture = 0;
+    glActiveTexture(GL_TEXTURE0);
+    glGenTextures(1, &texture);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture.width, picture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture.rgba.data());
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    return texture;
+}
+
+}  // namespace
+
+int GltfCharacter::clipFor(const GltfModel& model, Action action) {
+    const auto first = [&model](std::initializer_list<std::string_view> words) { return model.clip(words); };
+    int clip = -1;
+    switch (action) {
+        case Action::kIdle: break;
+        case Action::kWalk: clip = first({"walk", "run"}); break;
+        case Action::kRun: clip = first({"run", "jog", "sprint", "walk"}); break;
+        case Action::kSprint: clip = first({"sprint", "run", "walk"}); break;
+        case Action::kJump: clip = first({"jump", "fall"}); break;
+        case Action::kFall: clip = first({"fall", "jump"}); break;
+        case Action::kLand: clip = first({"land"}); break;
+        case Action::kCrouch: clip = first({"crouch", "sneak"}); break;
+        case Action::kSlide: clip = first({"slide", "crouch"}); break;
+        case Action::kProne: clip = first({"prone", "crawl", "crouch"}); break;
+        case Action::kSwim: clip = first({"swim", "fall"}); break;
+        case Action::kRide: clip = first({"ride", "sit", "drive"}); break;
+        case Action::kAim: clip = first({"aim", "combat", "fight"}); break;
+        case Action::kAttack: clip = first({"attack", "slash", "sword", "punch"}); break;
+        case Action::kSwitch: clip = first({"switch", "equip", "draw"}); break;
+        case Action::kReload: clip = first({"reload"}); break;
+        case Action::kHit: clip = first({"hit", "damage", "hurt"}); break;
+        case Action::kDeath: clip = first({"death", "die", "dead"}); break;
+        case Action::kVictory: clip = first({"victory", "win", "dance", "cheer"}); break;
+    }
+    if (clip < 0) {
+        clip = first({"idle", "stand"});
+    }
+    return clip >= 0 ? clip : model.clips.empty() ? -1 : 0;
+}
+
+bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error) {
+    destroy();
+    if (!loadGlb(file, &model_, error)) {
+        return false;
+    }
+    if (!program_.create((std::string(kVertexHead) + kVertexMain).c_str(), renderer.withLight(kFragment).c_str()) ||
+        !depth_.create((std::string(kVertexHead) + kDepthMain).c_str(), kDepthFragment)) {
+        *error = "the shader does not work on this phone";
+        destroy();
+        return false;
+    }
+    // Any model gets the height of a hero.
+    grow_ = model_.height > 0.01f ? 1.78f / model_.height : 1.0f;
+    for (GltfPicture& picture : model_.pictures) {
+        pictures_.push_back(upload(std::move(picture), small));
+    }
+    white_ = upload({1, 1, {255, 255, 255, 255}}, false);
+    glGenTextures(1, &bones_);
+    for (GltfPart& from : model_.parts) {
+        std::vector<GpuVertex> vertices;
+        vertices.reserve(from.vertices.size());
+        for (const GltfVertex& v : from.vertices) {
+            GpuVertex g{};
+            g.position = v.position;
+            g.normal = v.normal;
+            std::copy_n(v.tangent, 4, g.tangent);
+            g.u = v.u;
+            g.v = v.v;
+            int left = 255;
+            for (int k = 0; k < 4; ++k) {
+                g.bone[k] = static_cast<uint8_t>(v.bone[k]);
+                const int share = std::min(left, static_cast<int>(std::lround(v.weight[k] * 255.0f)));
+                g.weight[k] = static_cast<uint8_t>(share);
+                left -= share;
+            }
+            g.weight[0] = static_cast<uint8_t>(g.weight[0] + left);
+            vertices.push_back(g);
+        }
+        Part part;
+        part.count = static_cast<GLsizei>(from.indices.size());
+        part.material = from.material;
+        part.lod = from.lod;
+        glGenVertexArrays(1, &part.array);
+        glGenBuffers(2, part.buffers);
+        glBindVertexArray(part.array);
+        glBindBuffer(GL_ARRAY_BUFFER, part.buffers[0]);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(GpuVertex)), vertices.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, part.buffers[1]);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(from.indices.size() * sizeof(uint32_t)), from.indices.data(), GL_STATIC_DRAW);
+        const auto place = [](std::size_t offset) { return reinterpret_cast<const void*>(offset); };
+        constexpr GLsizei kSize = sizeof(GpuVertex);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, kSize, place(offsetof(GpuVertex, position)));
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, kSize, place(offsetof(GpuVertex, normal)));
+        glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, kSize, place(offsetof(GpuVertex, tangent)));
+        glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, kSize, place(offsetof(GpuVertex, u)));
+        glVertexAttribIPointer(4, 4, GL_UNSIGNED_BYTE, kSize, place(offsetof(GpuVertex, bone)));
+        glVertexAttribPointer(5, 4, GL_UNSIGNED_BYTE, GL_TRUE, kSize, place(offsetof(GpuVertex, weight)));
+        for (GLuint i = 0; i < 6; ++i) {
+            glEnableVertexAttribArray(i);
+        }
+        glBindVertexArray(0);
+        parts_.push_back(part);
+        // The shape is on the GPU now.
+        from.vertices.clear();
+        from.vertices.shrink_to_fit();
+        from.indices.clear();
+        from.indices.shrink_to_fit();
+    }
+    return true;
+}
+
+void GltfCharacter::destroy() {
+    for (Part& part : parts_) {
+        glDeleteVertexArrays(1, &part.array);
+        glDeleteBuffers(2, part.buffers);
+    }
+    parts_.clear();
+    if (!pictures_.empty()) {
+        glDeleteTextures(static_cast<GLsizei>(pictures_.size()), pictures_.data());
+        pictures_.clear();
+    }
+    if (bones_ != 0) {
+        glDeleteTextures(1, &bones_);
+        glDeleteTextures(1, &white_);
+        program_.destroy();
+        depth_.destroy();
+    }
+    bones_ = white_ = 0;
+    model_ = {};
+}
+
+void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action before, Action now, float since, float seconds, int lod) const {
+    if (parts_.empty()) {
+        return;
+    }
+    const auto timeOf = [&](Action action, int clip, float time) {
+        if (clip < 0) {
+            return 0.0f;
+        }
+        const float length = model_.clips[static_cast<std::size_t>(clip)].length;
+        // These happen once and then stay as they are.
+        const bool once = action == Action::kDeath || action == Action::kJump || action == Action::kLand || action == Action::kHit || action == Action::kAttack ||
+                          action == Action::kSwitch || action == Action::kReload || action == Action::kSlide;
+        return once ? std::min(time, length) : length > 0.0f ? std::fmod(seconds, length) : 0.0f;
+    };
+    const int first = clipFor(model_, before);
+    const int second = clipFor(model_, now);
+    const float share = std::clamp(since / 0.20f, 0.0f, 1.0f);
+    static thread_local std::vector<Mat4> bones;
+    static thread_local std::vector<float> rows;
+    model_.pose(share < 1.0f ? first : second, timeOf(share < 1.0f ? before : now, share < 1.0f ? first : second, share < 1.0f ? 1.0e6f : since), share < 1.0f ? second : -1,
+                timeOf(now, second, since), share * share * (3.0f - 2.0f * share), &bones);
+    const Mat4 whole = renderer.turned(place * Mat4::scaling({grow_, grow_, grow_}));
+    rows.resize(bones.size() * 12);
+    for (std::size_t i = 0; i < bones.size(); ++i) {
+        const Mat4 m = whole * bones[i];
+        for (std::size_t r = 0; r < 3; ++r) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                rows[i * 12 + r * 4 + c] = m.m[c * 4 + r];
+            }
+        }
+    }
+    glActiveTexture(GL_TEXTURE0 + kBoneUnit);
+    glBindTexture(GL_TEXTURE_2D, bones_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, static_cast<GLsizei>(bones.size() * 3), 1, 0, GL_RGBA, GL_FLOAT, rows.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    const bool shadow = renderer.drawingShadows();
+    const ShaderProgram& program = shadow ? depth_ : program_;
+    if (shadow) {
+        depth_.use();
+        depth_.set("uShadowView", renderer.shadowView());
+    } else {
+        renderer.lightFor(program_);
+        program_.set("uColorPicture", kColorUnit);
+        program_.set("uNormalPicture", kNormalUnit);
+        program_.set("uMetalPicture", kMetalUnit);
+    }
+    program.set("uBones", kBoneUnit);
+    renderer.cull(false);
+    lod = std::min(lod, model_.lods() - 1);
+    for (const Part& part : parts_) {
+        if (part.lod != lod) {
+            continue;
+        }
+        if (!shadow) {
+            static const GltfMaterial kPlain;
+            const GltfMaterial& m = part.material < 0 ? kPlain : model_.materials[static_cast<std::size_t>(part.material)];
+            const auto bind = [this](int unit, int picture) {
+                glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+                glBindTexture(GL_TEXTURE_2D, picture < 0 ? white_ : pictures_[static_cast<std::size_t>(picture)]);
+            };
+            bind(kColorUnit, m.colorPicture);
+            bind(kNormalUnit, m.normalPicture);
+            bind(kMetalUnit, m.metalRoughPicture);
+            program_.set("uColor", m.color[0], m.color[1], m.color[2], m.color[3]);
+            program_.set("uGlow", m.glow);
+            program_.set("uForm", m.metal, m.rough, m.cutoff, m.normalPicture >= 0 ? 1.0f : 0.0f);
+        }
+        glBindVertexArray(part.array);
+        glDrawElements(GL_TRIANGLES, part.count, GL_UNSIGNED_INT, nullptr);
+    }
+}
+
+}  // namespace totoyo::character

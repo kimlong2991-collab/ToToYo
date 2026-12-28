@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that an APK really contains the game library for both phone types, the font and the sounds.
+# Checks that an APK really contains the game library for both phone types, the font, the sounds and the pictures.
 # Usage: scripts/check_apk.sh path/to/app.apk path/to/ndk
 set -euo pipefail
 
@@ -13,7 +13,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 unzip -q "$apk" 'lib/*' 'assets/*' -d "$work"
 
-for asset in ui.font sounds.bin; do
+for asset in ui.font sounds.bin textures.bin; do
     if [[ ! -s "$work/assets/$asset" ]]; then
         echo "Missing assets/$asset in $apk" >&2
         exit 1

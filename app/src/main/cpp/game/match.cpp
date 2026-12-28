@@ -1021,6 +1021,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.punch = battle_.punched();
     hands.shot = battle_.shot();
     hands.thrown = battle_.thrown();
+    hands.hurt = battle_.sinceHurt() <= stepSeconds;
+    hands.won = won_;
+    hands.dead = eliminated_;
     pose_ = motion_.update(player_, hands, stepSeconds);
 
     if (motion_.steps() != stepsHeard_) {
@@ -1300,6 +1303,8 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     }
     renderer.water(0.0f, &view.ground());
     renderer.sky(skyTexture);
+    drawShotLights(renderer);
+    renderer.drawSparks();
     if (renderer.quality() == 0) {
         // Without real shadows, vehicles need a dark spot too.
         for (const Vehicle& vehicle : vehicles_) {
@@ -1337,6 +1342,48 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     drawMotes(renderer, models, seconds);
 }
 
+// A weapon with a skin of a high quality shoots light in the colors of the skin. The kick of the
+// weapon fades by itself, so it is also the age of the light.
+void Match::drawShotLights(SceneRenderer& renderer) const {
+    const Finish* finish = pose_.held == HeroPose::Held::kNothing ? nullptr : skins_.guns[static_cast<std::size_t>(pose_.gun)];
+    if (finish == nullptr || finish->quality < Quality::kEpic || pose_.kick < 0.04f || cameraReach_ <= 0.75f) {
+        return;
+    }
+    const float left = pose_.kick;
+    const Vec3 light = finish->light.toVec3();
+    const Mat4 place = playerPlace();
+    const Vec3 muzzle = Hero::muzzle(place, pose_);
+    const float yaw = player_.heading();
+    const Vec3 way{std::sin(yaw) * std::cos(pose_.aimPitch), std::sin(pose_.aimPitch), -std::cos(yaw) * std::cos(pose_.aimPitch)};
+    Spark flash;
+    flash.at = muzzle + way * 0.08f;
+    flash.color = light;
+    flash.shape = static_cast<float>(Spark::Shape::kStar);
+    flash.size = 0.55f + 0.35f * left;
+    flash.light = left;
+    flash.turn = left * 3.0f;
+    renderer.spark(flash);
+    const int count = 8 + 5 * static_cast<int>(finish->quality);
+    for (int i = 0; i < count; ++i) {
+        const float a = static_cast<float>(i) * 2.399963f;
+        const float far = (1.0f - left) * (0.35f + 0.25f * static_cast<float>(i % 4));
+        Spark s;
+        s.at = muzzle + way * (0.1f + far * 1.6f) + Vec3{std::sin(a), std::cos(a), std::sin(a * 1.7f)} * (far * 0.42f);
+        s.color = i % 3 == 0 ? Vec3{1.0f, 1.0f, 1.0f} : light;
+        s.shape = static_cast<float>(i % 4 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
+        s.size = 0.05f + 0.03f * static_cast<float>(i % 3);
+        s.light = left;
+        renderer.spark(s);
+        // The way of the bullet.
+        Spark trail = s;
+        trail.at = muzzle + way * (1.2f + 1.9f * static_cast<float>(i));
+        trail.shape = static_cast<float>(Spark::Shape::kEmber);
+        trail.size = 0.10f;
+        trail.light = left * left * 0.8f;
+        renderer.spark(trail);
+    }
+}
+
 void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const {
     int fine = 0;
     for (const Bot& bot : bots_.list()) {
@@ -1357,9 +1404,27 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
             const float sink = std::max(0.0f, bot.sinceDown - 3.8f) * 0.45f;
             place = Mat4::translation(at + Vec3{0.0f, 0.16f * t - sink, 0.0f}) * facing(bot.body.heading()) *
                     Mat4::rotationX(-1.5f * t * t);
+            // The spirit leaves in a cloud of golden light.
+            if (bot.sinceDown < 1.6f && far < 90.0f) {
+                const float v = bot.sinceDown / 1.6f;
+                for (int i = 0; i < 22; ++i) {
+                    const float a = static_cast<float>(i) * 2.399963f + v * 3.0f;
+                    const float r = 0.25f + 0.75f * v * (0.4f + 0.6f * std::fabs(std::sin(static_cast<float>(i) * 7.1f)));
+                    Spark s;
+                    s.at = at + Vec3{std::sin(a) * r, 0.25f + v * (0.8f + 1.8f * std::fabs(std::sin(static_cast<float>(i) * 3.3f))), std::cos(a) * r};
+                    s.color = i % 3 == 0 ? Vec3{1.0f, 1.0f, 0.9f} : Vec3{1.0f, 0.72f, 0.28f};
+                    s.shape = static_cast<float>(i % 2 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
+                    s.size = 0.07f + 0.05f * std::fabs(std::sin(static_cast<float>(i) * 5.7f));
+                    s.light = (1.0f - v) * std::fmin(1.0f, v * 8.0f);
+                    s.turn = a;
+                    renderer.spark(s);
+                }
+            }
         }
         // The nearest ones in full detail.
-        const bool close = far < (renderer.quality() == 0 ? 16.0f : 34.0f) && fine < 9;
+        constexpr float kFine[] = {13.0f, 24.0f, 34.0f};
+        constexpr int kMostFine[] = {3, 6, 9};
+        const bool close = far < (renderer.drawingShadows() ? 9.0f : kFine[renderer.quality()]) && fine < kMostFine[renderer.quality()];
         fine += close ? 1 : 0;
         const std::size_t look = bot.look % MatchModels::kLooks;
         (close ? models.fighters : models.farFighters)[look].draw(renderer, place, bot.pose,

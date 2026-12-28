@@ -24,7 +24,7 @@ struct SaveData {
     std::array<std::size_t, kShelfCount> worn{};  // place of the item in use on each shelf
     std::set<std::string> bought;                 // like "outfit/azure"
     int teamSize = 1;                             // 1, 2 or 4
-    int quality = 1;                              // 0 low, 1 medium, 2 high
+    int quality = 3;                              // 0 low, 1 medium, 2 high, 3 finds the best by itself
     int fps = 0;                                  // 30, 60, 90, 120 or 0: as fast as the screen
     int sound = 2;                                // 0 off, 1 quiet, 2 normal
     bool music = true;                            // on the title and home screens

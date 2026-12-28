@@ -65,6 +65,113 @@ vec3 fogged(vec3 color, float far) {
 }
 )";
 
+// Color of the finish, see game/finishes.h. Shared by weapons, vehicles and clothes.
+constexpr char kFinishCode[] = R"(
+uniform int uFinish;
+uniform vec3 uFinishDark;
+uniform vec3 uFinishMain;
+uniform vec3 uFinishLight;
+uniform vec2 uFinishForm;
+
+float soft(vec2 p) { return texture(uNoise, p).r; }
+
+// Color of the finish at a place on the model. glow says how much shines by itself.
+vec3 finishAt(vec2 p, out float glow) {
+    glow = 0.0;
+    vec2 q = p * uFinishForm.x;
+    float n = soft(q * 0.11);
+    if (uFinish == 1) return uFinishMain;
+    if (uFinish == 2) {
+        float a = soft(q * 0.075 + 0.13);
+        float b = soft(q * 0.095 + vec2(0.57, 0.31));
+        vec3 c = mix(uFinishMain, uFinishDark, smoothstep(0.53, 0.55, a));
+        return mix(c, uFinishLight, smoothstep(0.58, 0.60, b));
+    }
+    if (uFinish == 3) {
+        float wave = q.x + q.y * 0.35 + (n - 0.5) * 3.2;
+        float stripe = abs(fract(wave) - 0.5) * 2.0 + (soft(q * 0.31) - 0.5) * 0.7;
+        vec3 c = mix(uFinishMain, uFinishLight, smoothstep(0.4, 0.9, n));
+        return mix(uFinishDark, c, smoothstep(0.36, 0.44, stripe));
+    }
+    if (uFinish == 4) {
+        // Rows of overlapping round scales with a bright rim.
+        q.y *= 1.6;
+        float line = floor(q.y);
+        vec2 cell = vec2(fract(q.x + mod(line, 2.0) * 0.5) - 0.5, fract(q.y));
+        float d = length(vec2(cell.x * 1.25, cell.y - 0.18));
+        vec3 c = mix(uFinishMain * 1.25, uFinishDark, smoothstep(0.05, 0.72, d));
+        c = mix(c, uFinishLight, smoothstep(0.54, 0.60, d) * (1.0 - smoothstep(0.62, 0.70, d)) * 0.85);
+        return mix(c, uFinishMain, (n - 0.5) * 0.7);
+    }
+    if (uFinish == 5) {
+        vec2 cell = floor(q);
+        vec2 f = fract(q);
+        float weave = mod(cell.x + cell.y, 2.0) < 1.0 ? f.x : f.y;
+        vec3 c = mix(uFinishDark, uFinishMain, 0.25 + 0.75 * weave);
+        float band = smoothstep(0.47, 0.48, fract(q.x * 0.045 + q.y * 0.020)) * (1.0 - smoothstep(0.53, 0.54, fract(q.x * 0.045 + q.y * 0.020)));
+        return mix(c, uFinishLight, band);
+    }
+    if (uFinish == 6) {
+        float cut = smoothstep(0.0, 0.16, abs(soft(q * 0.13) - 0.5));
+        return mix(uFinishDark, mix(uFinishMain, uFinishLight, texture(uNoise, q * vec2(0.4, 0.05)).b * 0.5), 0.35 + 0.65 * cut);
+    }
+    if (uFinish == 7) {
+        float vein = abs(soft(q * 0.10) - soft(q * 0.17 + 0.4) * 0.6 - 0.2);
+        float thin = abs(soft(q * 0.23 + 0.7) - 0.5);
+        vec3 c = mix(uFinishDark, uFinishMain, 0.25 + 1.0 * n);
+        c = mix(uFinishLight, c, smoothstep(0.008, 0.030, vein));
+        return mix(mix(c, uFinishLight, 0.8), c, smoothstep(0.004, 0.016, thin));
+    }
+    if (uFinish == 8) {
+        float cloud = soft(q * 0.09 + vec2(uTime * 0.004, 0.0));
+        float dust = soft(q * 0.21 + 0.4);
+        vec3 c = mix(uFinishDark, uFinishMain, smoothstep(0.35, 0.75, cloud));
+        c = mix(c, uFinishLight, smoothstep(0.58, 0.92, cloud * 0.6 + dust * 0.5) * 0.75);
+        vec2 cell = floor(q * 3.4);
+        vec2 f = fract(q * 3.4) - 0.5;
+        float chance = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float star = (1.0 - smoothstep(0.03, 0.17, length(f))) * step(0.80, chance) * (0.55 + 0.45 * sin(uTime * 2.5 + chance * 90.0));
+        glow = clamp(star + smoothstep(0.62, 0.90, cloud) * 0.22, 0.0, 1.0);
+        return mix(c, vec3(1.0), star);
+    }
+    if (uFinish == 9) {
+        float crack = 1.0 - smoothstep(0.0, 0.055, abs(soft(q * 0.12) * 0.7 + soft(q * 0.27) * 0.3 - 0.5));
+        float pulse = 0.72 + 0.28 * sin(uTime * 1.6 + q.x * 0.8);
+        glow = crack * pulse;
+        vec3 c = mix(uFinishDark, uFinishMain, texture(uNoise, q * 0.5).g);
+        return mix(c, mix(uFinishLight, vec3(1.0, 0.86, 0.42), crack * crack * 0.7), crack);
+    }
+    if (uFinish == 10) {
+        vec2 cell = floor(q);
+        vec2 f = abs(fract(q) - 0.5);
+        float chance = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5453);
+        float line = chance < 0.5 ? f.x : f.y;
+        float on = (1.0 - smoothstep(0.035, 0.075, line)) * step(0.22, fract(chance * 7.0));
+        on = max(on, (1.0 - smoothstep(0.12, 0.17, length(f))) * step(0.7, fract(chance * 13.0)));
+        glow = on * (0.65 + 0.35 * sin(uTime * 3.0 - q.x * 0.7));
+        return mix(mix(uFinishDark, uFinishMain, n), uFinishLight, on);
+    }
+    if (uFinish == 11) {
+        vec2 cell = floor(q);
+        vec2 f = fract(q) - 0.5;
+        float chance = fract(sin(dot(cell, vec2(17.1, 61.7))) * 43758.5453);
+        f += (vec2(chance, fract(chance * 9.0)) - 0.5) * 0.35;
+        float a = atan(f.y, f.x) + chance * 6.28;
+        float flower = 0.20 + 0.11 * abs(cos(a * 2.5));
+        float on = (1.0 - smoothstep(flower - 0.03, flower, length(f))) * step(0.42, chance);
+        vec3 c = mix(uFinishMain, uFinishLight, smoothstep(0.55, 0.95, n) * 0.7);
+        c = mix(c, uFinishLight * mix(0.75, 1.15, length(f) * 4.0), on);
+        return mix(c, vec3(0.98, 0.86, 0.45), (1.0 - smoothstep(0.03, 0.06, length(f))) * on);
+    }
+    float split = 1.0 - smoothstep(0.0, 0.030, abs(soft(q * 0.12) - 0.5));
+    float fine = 1.0 - smoothstep(0.0, 0.020, abs(soft(q * 0.31 + 0.2) - 0.5));
+    vec3 c = mix(uFinishDark, uFinishMain, 0.3 + 0.9 * n);
+    glow = split * 0.35;
+    return mix(c, uFinishLight, clamp(split + fine * 0.5, 0.0, 1.0));
+}
+
+)";
+
 // Covers the screen with one large triangle, with no vertex data.
 constexpr char kSkyVertex[] = R"(#version 300 es
 uniform vec3 uForward;
@@ -129,8 +236,8 @@ void main() {
         vec3 shade = mix(uCloud * vec3(0.66, 0.71, 0.78), uCloud * 0.99, lit);
         shade = mix(uCloud, shade, 0.35 + 0.65 * thick);
         // Thin high streaks.
-        float streak = textureLod(uNoise, vec2(p.x * 1.5 + p.y, p.y * 7.0), 0.0).r;
-        color = mix(color, uCloud * 0.97, smoothstep(0.55, 0.95, streak) * smoothstep(0.12, 0.5, up) * 0.30);
+        float streak = textureLod(uNoise, vec2(p.x * 2.0 + p.y * 0.7, p.y * 2.6 + p.x * 0.5), 0.0).r;
+        color = mix(color, uCloud * 0.97, smoothstep(0.55, 0.95, streak) * smoothstep(0.12, 0.5, up) * 0.22);
         color = mix(color, shade, cover * 0.94);
         color += vec3(1.0, 0.94, 0.80) *
                  (smoothstep(0.9990, 0.9996, sun) + pow(sun, 600.0) * 0.45 + pow(sun, 24.0) * 0.13) *
@@ -236,7 +343,7 @@ void main() {
     vLocalNormal = normal;
     vNormal = mat3(uModel) * normal;
     vColor = aColor;
-    vLeaf = aOutline.xy * 0.5 + 0.5;
+    vLeaf = vec2((aOutline.x * 0.49 + 0.5 + step(0.5, aOutline.z)) * 0.5, aOutline.y * 0.5 + 0.5);
     gl_Position = uViewProjection * world;
 }
 )";
@@ -257,112 +364,14 @@ uniform float uTime;
 uniform float uRelief;
 uniform sampler2D uNoise;
 uniform sampler2D uLeaves;
-// The finish, see game/finishes.h.
-uniform int uFinish;
+uniform mediump sampler2DArray uGround;
 uniform int uFinishOn;
-uniform vec3 uFinishDark;
-uniform vec3 uFinishMain;
-uniform vec3 uFinishLight;
-uniform vec2 uFinishForm;
 out vec4 fragColor;
 
-float soft(vec2 p) { return texture(uNoise, p).r; }
+)";
 
-// Color of the finish at a place on the model. glow says how much shines by itself.
-vec3 finishAt(vec2 p, out float glow) {
-    glow = 0.0;
-    vec2 q = p * uFinishForm.x;
-    float n = soft(q * 0.11);
-    if (uFinish == 1) return uFinishMain;
-    if (uFinish == 2) {
-        float a = soft(q * 0.075 + 0.13);
-        float b = soft(q * 0.095 + vec2(0.57, 0.31));
-        vec3 c = mix(uFinishMain, uFinishDark, smoothstep(0.53, 0.55, a));
-        return mix(c, uFinishLight, smoothstep(0.58, 0.60, b));
-    }
-    if (uFinish == 3) {
-        float wave = q.x + q.y * 0.35 + (n - 0.5) * 3.2;
-        float stripe = abs(fract(wave) - 0.5) * 2.0 + (soft(q * 0.31) - 0.5) * 0.7;
-        vec3 c = mix(uFinishMain, uFinishLight, smoothstep(0.4, 0.9, n));
-        return mix(uFinishDark, c, smoothstep(0.36, 0.44, stripe));
-    }
-    if (uFinish == 4) {
-        // Rows of overlapping round scales with a bright rim.
-        q.y *= 1.6;
-        float line = floor(q.y);
-        vec2 cell = vec2(fract(q.x + mod(line, 2.0) * 0.5) - 0.5, fract(q.y));
-        float d = length(vec2(cell.x * 1.25, cell.y - 0.18));
-        vec3 c = mix(uFinishMain * 1.25, uFinishDark, smoothstep(0.05, 0.72, d));
-        c = mix(c, uFinishLight, smoothstep(0.54, 0.60, d) * (1.0 - smoothstep(0.62, 0.70, d)) * 0.85);
-        return mix(c, uFinishMain, (n - 0.5) * 0.7);
-    }
-    if (uFinish == 5) {
-        vec2 cell = floor(q);
-        vec2 f = fract(q);
-        float weave = mod(cell.x + cell.y, 2.0) < 1.0 ? f.x : f.y;
-        vec3 c = mix(uFinishDark, uFinishMain, 0.25 + 0.75 * weave);
-        float band = smoothstep(0.47, 0.48, fract(q.x * 0.045 + q.y * 0.020)) * (1.0 - smoothstep(0.53, 0.54, fract(q.x * 0.045 + q.y * 0.020)));
-        return mix(c, uFinishLight, band);
-    }
-    if (uFinish == 6) {
-        float cut = smoothstep(0.0, 0.16, abs(soft(q * 0.13) - 0.5));
-        return mix(uFinishDark, mix(uFinishMain, uFinishLight, texture(uNoise, q * vec2(0.4, 0.05)).b * 0.5), 0.35 + 0.65 * cut);
-    }
-    if (uFinish == 7) {
-        float vein = abs(soft(q * 0.10) - soft(q * 0.17 + 0.4) * 0.6 - 0.2);
-        float thin = abs(soft(q * 0.23 + 0.7) - 0.5);
-        vec3 c = mix(uFinishDark, uFinishMain, 0.25 + 1.0 * n);
-        c = mix(uFinishLight, c, smoothstep(0.008, 0.030, vein));
-        return mix(mix(c, uFinishLight, 0.8), c, smoothstep(0.004, 0.016, thin));
-    }
-    if (uFinish == 8) {
-        float cloud = soft(q * 0.09 + vec2(uTime * 0.004, 0.0));
-        float dust = soft(q * 0.21 + 0.4);
-        vec3 c = mix(uFinishDark, uFinishMain, smoothstep(0.35, 0.75, cloud));
-        c = mix(c, uFinishLight, smoothstep(0.58, 0.92, cloud * 0.6 + dust * 0.5) * 0.75);
-        vec2 cell = floor(q * 3.4);
-        vec2 f = fract(q * 3.4) - 0.5;
-        float chance = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
-        float star = (1.0 - smoothstep(0.03, 0.17, length(f))) * step(0.80, chance) * (0.55 + 0.45 * sin(uTime * 2.5 + chance * 90.0));
-        glow = clamp(star + smoothstep(0.62, 0.90, cloud) * 0.22, 0.0, 1.0);
-        return mix(c, vec3(1.0), star);
-    }
-    if (uFinish == 9) {
-        float crack = 1.0 - smoothstep(0.0, 0.055, abs(soft(q * 0.12) * 0.7 + soft(q * 0.27) * 0.3 - 0.5));
-        float pulse = 0.72 + 0.28 * sin(uTime * 1.6 + q.x * 0.8);
-        glow = crack * pulse;
-        vec3 c = mix(uFinishDark, uFinishMain, texture(uNoise, q * 0.5).g);
-        return mix(c, mix(uFinishLight, vec3(1.0, 0.86, 0.42), crack * crack * 0.7), crack);
-    }
-    if (uFinish == 10) {
-        vec2 cell = floor(q);
-        vec2 f = abs(fract(q) - 0.5);
-        float chance = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5453);
-        float line = chance < 0.5 ? f.x : f.y;
-        float on = (1.0 - smoothstep(0.035, 0.075, line)) * step(0.22, fract(chance * 7.0));
-        on = max(on, (1.0 - smoothstep(0.12, 0.17, length(f))) * step(0.7, fract(chance * 13.0)));
-        glow = on * (0.65 + 0.35 * sin(uTime * 3.0 - q.x * 0.7));
-        return mix(mix(uFinishDark, uFinishMain, n), uFinishLight, on);
-    }
-    if (uFinish == 11) {
-        vec2 cell = floor(q);
-        vec2 f = fract(q) - 0.5;
-        float chance = fract(sin(dot(cell, vec2(17.1, 61.7))) * 43758.5453);
-        f += (vec2(chance, fract(chance * 9.0)) - 0.5) * 0.35;
-        float a = atan(f.y, f.x) + chance * 6.28;
-        float flower = 0.20 + 0.11 * abs(cos(a * 2.5));
-        float on = (1.0 - smoothstep(flower - 0.03, flower, length(f))) * step(0.42, chance);
-        vec3 c = mix(uFinishMain, uFinishLight, smoothstep(0.55, 0.95, n) * 0.7);
-        c = mix(c, uFinishLight * mix(0.75, 1.15, length(f) * 4.0), on);
-        return mix(c, vec3(0.98, 0.86, 0.45), (1.0 - smoothstep(0.03, 0.06, length(f))) * on);
-    }
-    float split = 1.0 - smoothstep(0.0, 0.030, abs(soft(q * 0.12) - 0.5));
-    float fine = 1.0 - smoothstep(0.0, 0.020, abs(soft(q * 0.31 + 0.2) - 0.5));
-    vec3 c = mix(uFinishDark, uFinishMain, 0.3 + 0.9 * n);
-    glow = split * 0.35;
-    return mix(c, uFinishLight, clamp(split + fine * 0.5, 0.0, 1.0));
-}
-
+// Goes between the two parts of the fragment shader.
+constexpr char kSurfaceMain[] = R"(
 void main() {
 #ifndef SOLID
     // A reflection ends at the mirror.
@@ -374,6 +383,7 @@ void main() {
     vec3 v = toEye / far;
     vec3 base = vColor.rgb;
     float ownGlow = vColor.a;
+    float sweep = 0.0;
 
     // Flat place on the surface for the detail pictures.
     vec3 side = abs(vLocalNormal);
@@ -384,23 +394,45 @@ void main() {
     float back = 0.0;      // light that comes through, for leaves
     float relief = 0.0;    // height of the surface in meters
     float rich = 0.80;     // how strong colors are. Real things are less colorful than paint
-    if (vMaterial == 1) {
-        vec4 wide = texture(uNoise, p * 0.019);
-        vec4 near = texture(uNoise, p * 0.17);
-        vec4 fine = texture(uNoise, p * 0.71);
-        base *= 0.74 + 0.46 * wide.r;
-        // Dry patches and bare earth between the plants.
-        base = mix(base, base * vec3(1.18, 0.98, 0.70), smoothstep(0.45, 0.85, texture(uNoise, p * 0.007 + 0.3).r) * 0.8);
-        base *= mix(1.0, 0.56 + 0.48 * near.r + 0.42 * fine.g, detail);
-        relief = (near.r * 0.10 + fine.g * 0.030);
-        rough = 0.95;
-    } else if (vMaterial == 2) {
-        vec4 near = texture(uNoise, p * 0.23);
-        vec4 fine = texture(uNoise, p * 0.9);
-        base *= 0.62 + 0.42 * near.r + 0.30 * fine.g;
-        base *= 0.72 + 0.28 * near.a;
-        relief = near.r * 0.10 + fine.g * 0.022 + near.a * 0.018;
-        rough = 0.80;
+    if (vMaterial == 1 || vMaterial == 2) {
+        // Painted ground: what grows or lies here follows from the color of the map.
+        float green = smoothstep(0.005, 0.085, base.g - max(base.r, base.b * 1.10));
+        float bright = dot(base, vec3(0.30, 0.59, 0.11));
+        float sand = smoothstep(0.52, 0.68, bright) * (1.0 - green) * smoothstep(0.04, 0.12, base.r - base.b);
+        float steep = 1.0 - smoothstep(0.66, 0.84, n.y);
+        float stone = vMaterial == 2 ? 1.0 : steep;
+        green *= 1.0 - stone;
+        sand *= 1.0 - stone;
+        float earth = max(0.0, 1.0 - green - sand - stone);
+        vec2 q = vMaterial == 2 ? p : vWorld.xz;
+        float wide = texture(uNoise, q * 0.019).r;
+#ifdef LOW
+        float layer = green > 0.5 ? 0.0 : earth > 0.5 ? 1.0 : sand > 0.5 ? 2.0 : 3.0;
+        vec3 art = texture(uGround, vec3(q * 0.36, layer)).rgb;
+        base *= (art * 1.75 + 0.12) * (0.84 + 0.30 * wide);
+#else
+        vec4 art = vec4(0.0);
+        float turn = texture(uNoise, q * 0.021 + 0.4).g;
+        if (green > 0.01) {
+            vec4 g = mix(texture(uGround, vec3(q * 0.42, 0.0)), texture(uGround, vec3(q.yx * 0.23 + 0.37, 0.0)), smoothstep(0.35, 0.65, turn));
+            art += g * green;
+        }
+        if (earth > 0.01) art += texture(uGround, vec3(q * 0.30, 1.0)) * earth;
+        if (sand > 0.01) art += texture(uGround, vec3(q * 0.27, 2.0)) * sand;
+        if (stone > 0.01) {
+            vec2 r = vMaterial == 1 ? (abs(n.x) > abs(n.z) ? vWorld.zy : vWorld.xy) : p;
+            art += mix(texture(uGround, vec3(r * 0.24, 3.0)), texture(uGround, vec3(r.yx * 0.085 + 0.2, 3.0)), 0.45) * stone;
+        }
+        // Large patches that differ in tone and color hide that the picture repeats.
+        float patches = texture(uNoise, q * 0.0063 + 0.3).r;
+        vec3 tone = mix(vec3(0.88, 0.94, 0.80), vec3(1.16, 1.06, 0.88), smoothstep(0.32, 0.72, patches));
+        base *= mix(vec3(1.0), tone, 0.9 - 0.6 * stone) * (0.80 + 0.40 * wide);
+        base *= mix(vec3(1.0), art.rgb * 2.0, mix(0.55, 0.95, detail));
+        relief = art.a * (0.030 * green + 0.022 * earth + 0.012 * sand + 0.075 * stone);
+        if (vMaterial == 1) base = mix(base, vec3(0.42, 0.40, 0.37) * (0.35 + 1.25 * art.r), steep * 0.75);
+#endif
+        rough = vMaterial == 2 ? 0.80 : 0.94;
+        rich = 0.82;
     } else if (vMaterial == 3) {
         vec4 grain = texture(uNoise, vec2(p.x * 0.22, p.y * 0.95));
         vec4 fine = texture(uNoise, vec2(p.x * 1.1, p.y * 5.5));
@@ -412,12 +444,16 @@ void main() {
     } else if (vMaterial == 4) {
         vec4 leaf = texture(uLeaves, vLeaf);
 #ifndef SOLID
-        if (leaf.g < 0.42) discard;
+        // Small pictures lose their fine leaves, so far trees keep more of them.
+        if (leaf.a < mix(0.45, 0.16, smoothstep(6.0, 70.0, far))) discard;
 #endif
-        base *= 0.42 + 0.72 * leaf.r;
+        vec3 picture = leaf.rgb * 2.25;
+        base = mix(picture * dot(base, vec3(0.30, 0.59, 0.11)) * 1.05, base * dot(picture, vec3(0.30, 0.59, 0.11)) * 0.82, 0.55);
+        // Each tree has its own tone.
+        base *= 0.86 + 0.28 * fract(sin(dot(floor(vWorld.xz * 0.11), vec2(12.9, 78.2))) * 437.5);
         back = 0.55;
         rough = 0.60;
-        rich = 0.72;
+        rich = 0.95;
     } else if (vMaterial == 5) {
         vec4 folds = texture(uNoise, p * vec2(1.9, 1.1));
         float weave = texture(uNoise, p * 13.0).g;
@@ -466,12 +502,17 @@ void main() {
         float amount = uFinishOn == 0 ? smoothstep(0.015, 0.09, shade) : 0.92;
         base = mix(base, cover, amount);
         ownGlow = max(ownGlow, glow * amount);
+        // A stripe of light runs over the surface now and then, and energy flows along the edges.
+        float run = fract(dot(vLocal, vec3(0.9, 0.7, 1.3)) * 0.55 - uTime * 0.34);
+        sweep = amount * (smoothstep(0.90, 0.955, run) * (1.0 - smoothstep(0.955, 1.0, run)) * 0.75 +
+                          pow(1.0 - abs(dot(n, v)), 2.5) * (0.35 + 0.30 * sin(uTime * 2.6 + vLocal.z * 9.0)));
         metal = mix(metal, uFinishForm.y, amount);
         rough = mix(rough, 0.62 - 0.40 * uFinishForm.y, amount);
         rich = 1.0;
     }
 
     // Small relief: the light sees bumps that the model does not have.
+#ifndef LOW
     if (uRelief > 0.0 && relief > 0.0 && far < 60.0) {
         vec3 dx = dFdx(vWorld);
         vec3 dy = dFdy(vWorld);
@@ -481,6 +522,7 @@ void main() {
         vec3 push = sign(size) * (dFdx(relief) * a + dFdy(relief) * b);
         n = normalize(abs(size) * n - push * uRelief * detail * (1.0 - smoothstep(25.0, 60.0, far)));
     }
+#endif
 
     base = mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, rich);
     vec3 albedo = toLight(base);
@@ -500,17 +542,20 @@ void main() {
         sun *= sun * 0.35 + 0.72;
     } else if (vMaterial == 4) {
         sun = vec3(clamp(facing * 0.65 + 0.35, 0.0, 1.0));
-        sun += vec3(0.75, 0.90, 0.25) * back * pow(max(dot(-v, uSun), 0.0), 3.0);
+        sun += vec3(0.55, 0.72, 0.18) * back * pow(max(dot(-v, uSun), 0.0), 3.0);
     } else if (vMaterial == 5) {
         sun = vec3(max((facing + 0.12) / 1.12, 0.0));
     }
     sun *= open;
 
     vec3 color = albedo * (1.0 - metal * 0.72) * (sunColor * sun + around);
+    float nv = max(dot(n, v), 0.0);
+#ifdef LOW
+    if (metal > 0.2 || rough < 0.5) color += sunColor * open * mix(vec3(0.04), albedo, metal) * pow(max(dot(n, normalize(uSun + v)), 0.0), 40.0);
+#else
     // Shine: sharp on polished things, wide on dull ones.
     vec3 h = normalize(uSun + v);
     float nh = max(dot(n, h), 0.0);
-    float nv = max(dot(n, v), 0.0);
     float power = exp2(9.5 * (1.0 - rough) + 1.0);
     vec3 mirror = mix(vec3(0.04), albedo, metal);
     vec3 fresnel = mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(1.0 - nv, 5.0);
@@ -536,8 +581,9 @@ void main() {
     if (vMaterial == 5 || vMaterial == 7 || vMaterial == 9) {
         color += skyColor * albedo * pow(1.0 - nv, 3.0) * 0.55 * (0.5 + 0.5 * n.y);
     }
+#endif
 
-    vec3 shown = mix(film(color), base, ownGlow);
+    vec3 shown = mix(film(color), base, ownGlow) + uFinishLight * sweep;
     float opacity = uOpacity;
     if (uOpacity < 1.0) opacity = clamp(uOpacity + pow(1.0 - nv, 3.5) * -0.5, 0.35, 1.0);
     fragColor = vec4(fogged(shown, far), opacity);
@@ -602,7 +648,7 @@ out vec2 vLeaf;
 flat out int vMaterial;
 void main() {
     vMaterial = int(aNormal.w + 0.5);
-    vLeaf = aOutline.xy * 0.5 + 0.5;
+    vLeaf = vec2((aOutline.x * 0.49 + 0.5 + step(0.5, aOutline.z)) * 0.5, aOutline.y * 0.5 + 0.5);
     gl_Position = uShadowView * uModel * vec4(aPosition, 1.0);
 }
 )";
@@ -614,7 +660,7 @@ flat in int vMaterial;
 uniform sampler2D uLeaves;
 void main() {
 #ifndef SOLID
-    if (vMaterial == 4 && texture(uLeaves, vLeaf).g < 0.42) discard;
+    if (vMaterial == 4 && texture(uLeaves, vLeaf).a < 0.40) discard;
 #endif
 }
 )";
@@ -659,7 +705,7 @@ void main() {
     vec3 fresh = cover.rgb * vec3(1.12, 1.12, 0.78);
     // Some blades are dry.
     fresh = mix(fresh, vec3(0.58, 0.52, 0.32), step(0.80, aRandom.x) * 0.55 + 0.25 * smoothstep(0.55, 0.9, clump));
-    vColor = mix(cover.rgb * 0.45, fresh, t) * (0.80 + 0.36 * aRandom.y);
+    vColor = mix(cover.rgb * 0.62, fresh * 1.08, t) * (0.80 + 0.36 * aRandom.y);
     gl_Position = uViewProjection * vec4(vWorld, 1.0);
 }
 )";
@@ -679,15 +725,19 @@ void main() {
 }
 )";
 
+std::string surface() {
+    return std::string("#version 300 es\nprecision highp float;\n") + kLightCode + kSurfaceFragment + kFinishCode + kSurfaceMain;
+}
+
 std::string lit(const char* fragment) {
     return std::string("#version 300 es\nprecision highp float;\n") + kLightCode + fragment;
 }
 
 // The same shader for things without holes. Phones draw it faster, because it never throws
 // pixels away and so hides what is behind it before any work is done.
-std::string solid(std::string fragment) {
+std::string solid(std::string fragment, const char* define = "SOLID") {
     const std::string first = "#version 300 es\n";
-    return first + "#define SOLID\n" + fragment.substr(first.size());
+    return first + "#define " + define + "\n" + fragment.substr(first.size());
 }
 
 float chance(int seed) {
@@ -699,21 +749,23 @@ float chance(int seed) {
 
 }  // namespace
 
-bool SceneRenderer::create() {
+bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
+    ShaderProgram::forgetCurrent();
+    textures_.create(pictures, small);
     if (!skyProgram_.create(kSkyVertex, kSkyFragment) ||
         !waterProgram_.create(kWaterVertex, lit(kWaterFragment).c_str()) ||
-        !surfaceProgram_.create(kSurfaceVertex, lit(kSurfaceFragment).c_str()) ||
-        !solidProgram_.create(kSurfaceVertex, solid(lit(kSurfaceFragment)).c_str()) ||
+        !surfaceProgram_.create(kSurfaceVertex, surface().c_str()) ||
+        !solidProgram_.create(kSurfaceVertex, solid(surface()).c_str()) ||
         !solidDepthProgram_.create(kDepthVertex, solid(kDepthFragment).c_str()) ||
         !haloProgram_.create(kHaloVertex, kHaloFragment) ||
         !spotProgram_.create(kSpotVertex, kSpotFragment) ||
         !depthProgram_.create(kDepthVertex, kDepthFragment) ||
-        !grassProgram_.create(kGrassVertex, lit(kGrassFragment).c_str())) {
+        !grassProgram_.create(kGrassVertex, lit(kGrassFragment).c_str()) ||
+        !characters_.create(kLightCode, kFinishCode) || !effects_.create()) {
         return false;
     }
     glGenVertexArrays(1, &emptyArray_);
     noise_ = makeNoisePicture();
-    leaves_ = makeLeafPicture();
     buildGrassPatch();
 
     // Rings that get wider with distance, so the far edge reaches the horizon cheaply.
@@ -736,7 +788,7 @@ bool SceneRenderer::create() {
 
 void SceneRenderer::destroy() {
     for (ShaderProgram* program : {&skyProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &solidDepthProgram_, &haloProgram_,
-                                   &spotProgram_, &depthProgram_, &grassProgram_}) {
+                                   &spotProgram_, &depthProgram_, &grassProgram_, &lowSurfaceProgram_, &lowSolidProgram_}) {
         program->destroy();
     }
     glDeleteVertexArrays(1, &emptyArray_);
@@ -744,16 +796,23 @@ void SceneRenderer::destroy() {
     glDeleteBuffers(1, &grassBlades_);
     glDeleteBuffers(1, &grassPlaces_);
     glDeleteTextures(1, &noise_);
-    glDeleteTextures(1, &leaves_);
+    textures_.destroy();
+    characters_.destroy();
+    effects_.destroy();
     glDeleteTextures(1, &shadowMap_.depth);
     glDeleteFramebuffers(1, &shadowMap_.buffer);
     shadowMap_ = {};
-    emptyArray_ = grassArray_ = grassBlades_ = grassPlaces_ = noise_ = leaves_ = 0;
+    emptyArray_ = grassArray_ = grassBlades_ = grassPlaces_ = noise_ = 0;
     waterMesh_.destroy();
 }
 
 void SceneRenderer::setQuality(int quality) {
     quality_ = quality;
+    ++picture_;
+    if (quality == 0 && !haveLow_) {
+        haveLow_ = lowSurfaceProgram_.create(kSurfaceVertex, solid(surface(), "LOW").c_str()) &&
+                   lowSolidProgram_.create(kSurfaceVertex, solid(solid(surface()), "LOW").c_str());
+    }
     constexpr int kSizes[] = {0, 1536, 2048};
     const int size = kSizes[quality];
     if (size == shadowMap_.size) {
@@ -799,6 +858,7 @@ void SceneRenderer::begin(const Camera& camera, const Environment& environment, 
     seconds_ = seconds;
     haveShadows_ = false;
     mirror_ = false;
+    ++picture_;
 
     const float radians = camera.verticalDegrees * 3.14159265f / 180.0f;
     tanY_ = std::tan(radians * 0.5f);
@@ -834,6 +894,7 @@ void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void(
         view.m[12 + row] = -dot(rows[i], shadowCenter_);
     }
     view.m[15] = 1.0f;
+    shadowView_ = view;
     shadowMatrix_ = Mat4::translation({0.5f, 0.5f, 0.5f}) * Mat4::scaling({0.5f, 0.5f, 0.5f}) * view;
 
     GLint before = 0;
@@ -847,6 +908,7 @@ void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void(
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
+    culling_ = false;
     glClear(GL_DEPTH_BUFFER_BIT);
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.6f, 3.0f);
@@ -855,11 +917,12 @@ void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void(
     depthProgram_.use();
     depthProgram_.set("uShadowView", view);
     depthProgram_.set("uLeaves", kLeafUnit);
-    bind(kLeafUnit, leaves_);
+    bind(kLeafUnit, textures_.leaves());
     drawingShadows_ = true;
     drawThings();
     drawingShadows_ = false;
     haveShadows_ = true;
+    ++picture_;
     glDisable(GL_POLYGON_OFFSET_FILL);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(before));
     glViewport(port[0], port[1], port[2], port[3]);
@@ -871,11 +934,39 @@ void SceneRenderer::startPicture() {
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
+    culling_ = false;
+    ++picture_;
     glClearColor(environment_.skyLow.x, environment_.skyLow.y, environment_.skyLow.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     bind(kNoiseUnit, noise_);
-    bind(kLeafUnit, leaves_);
+    bind(kLeafUnit, textures_.leaves());
     bind(kShadowUnit, shadowMap_.depth);
+    textures_.bindGround();
+    sparks_.clear();
+    GLint port[4];
+    glGetIntegerv(GL_VIEWPORT, port);
+    effects_.camera(viewProjection_, camera_.eye, static_cast<float>(port[3]) * 0.5f / tanY_);
+    textures_.bindCharacters();
+}
+
+std::string SceneRenderer::withLight(const char* fragment) { return lit(fragment); }
+
+void SceneRenderer::lightFor(const ShaderProgram& program) const {
+    useCamera(program);
+    useLight(program);
+    program.set("uTop", environment_.skyTop);
+}
+
+void SceneRenderer::drawSparks() {
+    effects_.sparks(sparks_);
+    sparks_.clear();
+}
+
+void SceneRenderer::cull(bool on) {
+    if (culling_ != on) {
+        culling_ = on;
+        on ? glEnable(GL_CULL_FACE) : glDisable(GL_CULL_FACE);
+    }
 }
 
 bool SceneRenderer::sees(Vec3 center, float radius) const {
@@ -942,6 +1033,7 @@ void SceneRenderer::sky(GLuint skyTexture) {
     skyProgram_.set("uNoise", kNoiseUnit);
     bind(kSkyUnit, skyTexture);
     glDepthMask(GL_FALSE);
+    cull(false);
     glBindVertexArray(emptyArray_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     glDepthMask(GL_TRUE);
@@ -959,10 +1051,12 @@ void SceneRenderer::water(float height, const GroundPictures* ground) {
     waterProgram_.set("uHeightPicture", kHeightUnit);
     waterProgram_.set("uMap", ground != nullptr ? Vec3{ground->halfSize, ground->heightCells, 0.0f} : Vec3{});
     bind(kHeightUnit, ground != nullptr ? ground->height : 0);
+    cull(false);
     waterMesh_.draw();
 }
 
 void SceneRenderer::mirror(bool on, float height) {
+    ++picture_;
     mirror_ = on;
     mirrorHeight_ = height;
     glFrontFace(on ? GL_CW : GL_CCW);
@@ -974,26 +1068,76 @@ Mat4 SceneRenderer::mirrored(const Mat4& model) const {
                    : model;
 }
 
-void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) const {
-    const ShaderProgram& program = holes || mirror_ ? surfaceProgram_ : solidProgram_;
-    useCamera(program);
-    useLight(program);
-    program.set("uModel", model);
-    program.set("uTop", environment_.skyTop);
-    program.set("uTime", seconds_);
-    program.set("uOpacity", opacity);
-    program.set("uTopmost", mirror_ ? mirrorHeight_ : 1.0e6f);
-    program.set("uNoise", kNoiseUnit);
-    program.set("uLeaves", kLeafUnit);
-    program.set("uRelief", quality_ > 0 ? 1.0f : 0.0f);
-    program.set("uFinish", finish_ != nullptr ? static_cast<int>(finish_->pattern) : 0);
-    if (finish_ != nullptr) {
-        program.set("uFinishOn", finishOn_);
-        program.set("uFinishDark", finish_->dark.toVec3());
-        program.set("uFinishMain", finish_->main.toVec3());
-        program.set("uFinishLight", finish_->light.toVec3());
-        program.set("uFinishForm", finish_->size, finish_->metal);
+void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) {
+    holes = holes || mirror_;
+    const bool low = quality_ == 0 && haveLow_;
+    const ShaderProgram& program = low ? (holes ? lowSurfaceProgram_ : lowSolidProgram_) : holes ? surfaceProgram_ : solidProgram_;
+    Sent& sent = sent_[(low ? 2 : 0) + (holes ? 1 : 0)];
+    program.use();
+    if (sent.picture != picture_) {
+        // Everything that stays the same for the whole picture is sent only once.
+        sent = {};
+        sent.picture = picture_;
+        useCamera(program);
+        useLight(program);
+        program.set("uTop", environment_.skyTop);
+        program.set("uTime", seconds_);
+        program.set("uTopmost", mirror_ ? mirrorHeight_ : 1.0e6f);
+        program.set("uNoise", kNoiseUnit);
+        program.set("uLeaves", kLeafUnit);
+        program.set("uGround", Textures::kGroundUnit);
+        program.set("uRelief", quality_ > 0 ? 1.0f : 0.0f);
+        program.set("uFinish", 0);
+        program.set("uOpacity", 1.0f);
     }
+    program.set("uModel", model);
+    if (sent.opacity != opacity) {
+        sent.opacity = opacity;
+        program.set("uOpacity", opacity);
+    }
+    if (sent.finish != finish_ || sent.finishOn != finishOn_) {
+        sent.finish = finish_;
+        sent.finishOn = finishOn_;
+        program.set("uFinish", finish_ != nullptr ? static_cast<int>(finish_->pattern) : 0);
+        if (finish_ != nullptr) {
+            program.set("uFinishOn", finishOn_);
+            program.set("uFinishDark", finish_->dark.toVec3());
+            program.set("uFinishMain", finish_->main.toVec3());
+            program.set("uFinishLight", finish_->light.toVec3());
+            program.set("uFinishForm", finish_->size, finish_->metal);
+        }
+    }
+}
+
+void SceneRenderer::character(const character::SkinnedMesh& mesh, const std::array<Mat4, character::kBoneCount>& bones, const character::CharacterLook& look, bool simple) {
+    if (mesh.empty()) {
+        return;
+    }
+    cull(false);
+    if (drawingShadows_) {
+        characters_.drawShadow(mesh, bones, shadowView_);
+        return;
+    }
+    if (sentCharacters_ != picture_) {
+        sentCharacters_ = picture_;
+        characters_.newPicture();
+    }
+    const auto setup = [this](const ShaderProgram& program) {
+        useCamera(program);
+        useLight(program);
+        program.set("uTop", environment_.skyTop);
+        program.set("uNoise", kNoiseUnit);
+    };
+    simple = simple || quality_ == 0;
+    if (!mirror_) {
+        characters_.draw(mesh, bones, look, setup, seconds_, simple);
+        return;
+    }
+    std::array<Mat4, character::kBoneCount> turned;
+    for (std::size_t i = 0; i < turned.size(); ++i) {
+        turned[i] = mirrored(bones[i]);
+    }
+    characters_.draw(mesh, turned, look, setup, seconds_, simple);
 }
 
 void SceneRenderer::finish(const Finish* finish, int material) {
@@ -1009,24 +1153,19 @@ void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place) {
         mesh.draw();
         return;
     }
-    const Mat4 model = mirrored(place);
-    glEnable(GL_CULL_FACE);
-    useSurface(model, 1.0f, mesh.hasLeaves());
-    glCullFace(GL_BACK);
+    cull(true);
+    useSurface(mirrored(place), 1.0f, mesh.hasLeaves());
     mesh.draw();
-    glDisable(GL_CULL_FACE);
 }
 
 void SceneRenderer::clearMesh(const Mesh& mesh, const Mat4& model, float opacity, bool solid) {
     useSurface(model, opacity, mesh.hasLeaves());
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
+    cull(true);
     glDepthMask(solid ? GL_TRUE : GL_FALSE);
     mesh.draw();
     glDepthMask(GL_TRUE);
-    glDisable(GL_CULL_FACE);
     glDisable(GL_BLEND);
 }
 
@@ -1039,8 +1178,7 @@ void SceneRenderer::halo(const Mesh& mesh, const Mat4& place, Vec3 color, float 
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     glDepthMask(GL_FALSE);
-    glEnable(GL_CULL_FACE);
-    glCullFace(GL_BACK);
+    cull(true);
     constexpr int kLayers = 5;
     for (int i = 1; i <= kLayers; ++i) {
         const float t = static_cast<float>(i) / kLayers;
@@ -1048,7 +1186,6 @@ void SceneRenderer::halo(const Mesh& mesh, const Mat4& place, Vec3 color, float 
         haloProgram_.set("uHalo", color * (0.16f * (1.15f - t)));
         mesh.draw();
     }
-    glDisable(GL_CULL_FACE);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }
@@ -1063,6 +1200,7 @@ void SceneRenderer::groundShadow(Vec3 center, float radius, Vec3 normal) {
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     glDepthMask(GL_FALSE);
+    cull(false);
     glBindVertexArray(emptyArray_);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
     glDepthMask(GL_TRUE);
@@ -1147,7 +1285,7 @@ void SceneRenderer::grass(const GroundPictures& ground, float range) {
     grassProgram_.set("uMap", Vec3{ground.halfSize, ground.heightCells, 0.0f});
     bind(kHeightUnit, ground.height);
     bind(kCoverUnit, ground.cover);
-    glDisable(GL_CULL_FACE);
+    cull(false);
     glBindVertexArray(grassArray_);
     glBindBuffer(GL_ARRAY_BUFFER, grassPlaces_);
     for (int i = 0; i < 2; ++i) {

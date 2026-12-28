@@ -177,7 +177,7 @@ std::string SaveData::toText() const {
         << "coins=" << coins << "\n"
         << "player=" << playerNumber << "\n"
         << "team=" << teamSize << "\n"
-        << "quality=" << quality << "\n"
+        << "graphics=" << quality << "\n"
         << "frameRate=" << fps << "\n"
         << "lookSpeed=" << lookSpeed << "\n"
         << "bots=" << bots << "\n"
@@ -254,8 +254,8 @@ SaveData SaveData::fromText(const std::string& text) {
             save.playerNumber = limited(0, 99999);
         } else if (key == "team" && (number == 1 || number == 2 || number == 4)) {
             save.teamSize = limited(1, 4);
-        } else if (key == "quality") {
-            save.quality = limited(0, 2);
+        } else if (key == "graphics") {
+            save.quality = limited(0, 3);
         } else if (key == "frameRate" && (number == 0 || number == 30 || number == 60 ||
                                           number == 90 || number == 120)) {
             save.fps = limited(0, 120);

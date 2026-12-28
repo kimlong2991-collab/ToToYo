@@ -2,6 +2,8 @@
 
 #include <array>
 
+#include "character/character_parts.h"
+#include "character/gltf_character.h"
 #include "core/mat4.h"
 #include "game/catalog.h"
 #include "game/skins.h"
@@ -59,12 +61,29 @@ struct HeroPose {
     float draw = 0.0f;       // a bow or railgun that is charged, 0 to 1
     int pack = 0;            // level of the backpack, 0: none
     std::size_t packDesign = 0;
+    float seconds = 0.0f;    // for the wind in hair and clothes
+    float magic = 0.0f;      // how much energy flies around the hero, 0 to 1
+    float pace = 0.0f;       // 0 standing, 1 a fast run: how much air goes by
+    character::Sway sway;
+    character::Expression face;
+    float lower = 0.0f;      // the weapon goes down while it is changed, 0 to 1
+    character::Action action = character::Action::kIdle;  // for models from a file
+    character::Action before = character::Action::kIdle;
+    float since = 1.0f;      // seconds since the action changed
 };
+// Angles of the skirt: upper and lower half of front left, front right, back left, back right.
+// Positive is to the back.
+struct SkirtAngles {
+    std::array<float, 4> upper;
+    std::array<float, 4> lower;
+};
+SkirtAngles skirtOf(const HeroPose& pose);
 
 // The sword that is carried while no gun is in the hands. The hand holds it at the origin.
 class BladeModel {
 public:
-    void build(const Item& blade);
+    // energy is the light of the hero. The first sword takes it over.
+    void build(const Item& blade, Color energy = rgb(0xFF2E2E));
     void destroy();
     void draw(SceneRenderer& renderer, const Mat4& place, const Finish* finish) const;
 
@@ -74,13 +93,15 @@ private:
     Vec3 light_;
 };
 
-// The player's character: stiff parts moved by joints, so any pose or animation is possible.
+// A character in clothes: one skin over moving bones, so any pose or animation is possible.
 class Hero {
 public:
     // detail 2 is for the player, 1 for others.
     void build(const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
     // A simple form of the same character, for the distance.
     void buildFar(const Item& outfit);
+    // Uses a model from a .glb file instead of the built-in one. False: it cannot be used.
+    bool useFile(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error);
     void destroy();
     // gear is needed only when something is held or worn.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
@@ -88,15 +109,25 @@ public:
     // Where the end of the barrel is in the world.
     static Vec3 muzzle(const Mat4& place, const HeroPose& pose);
 
-private:
-    enum Part { kHips, kChest, kHead, kUpperArmLeft, kUpperArmRight, kForearmLeft, kForearmRight,
-                kThighLeft, kThighRight, kShinLeft, kShinRight, kFootLeft, kFootRight, kTailFrontLeft, kTailFrontRight,
-                kTailBackLeft, kTailBackRight, kHair, kRibbon, kPartCount };
+    // Light of the energy of this hero, for effects.
+    Vec3 energy() const { return energy_; }
+    int triangles() const { return mesh_.triangles(); }
 
-    std::array<Mesh, kPartCount> parts_;
+private:
+    void buildBody(const character::Style& style, float fineness);
+
+    character::SkinnedMesh mesh_;
+    character::GltfCharacter file_;
+    character::Rest rest_;
+    character::CharacterLook look_;
     BladeModel blade_;
-    bool far_ = false;
-    bool ribbon_ = false;
+    // Lights that rise around the body and along the weapon.
+    void magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose, const Skins& skins, const Mat4* weapon, float reach, const Finish* finish) const;
+
+    Vec3 energy_{1.0f, 0.2f, 0.2f};
+    Spark::Shape magic_ = Spark::Shape::kStar;
+    float shoulder_ = 0.190f;
+    int detail_ = 2;
 };
 
 }  // namespace totoyo

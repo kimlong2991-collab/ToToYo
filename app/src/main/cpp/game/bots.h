@@ -32,6 +32,7 @@ struct Bot {
     HeroPose pose;
     bool alive = true;
     bool there = false;      // can be seen and hit
+    bool wounded = false;    // true until the next picture
     float sinceDown = 0.0f;  // seconds since it lost all health
     int kills = 0;
     float yaw = 0.0f;        // where it looks and aims

@@ -4,8 +4,9 @@
 
 | Item | Source | License |
 | --- | --- | --- |
-| All 3D models: hero, hair, clothes, finishes, ornaments, pets, island, buildings, vehicles, weapons, props | Original, built in code (`scenes/`, `world/`) | Belongs to the ToToYo project |
+| All 3D models: hero, hair, clothes, finishes, ornaments, pets, island, buildings, vehicles, weapons, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
 | Painted lobby skies in the game data | Original, painted by `tools/build_data_pack.py` | Belongs to the ToToYo project |
+| Faces, eyes, hair strands, embroidery, ground and leaves (`textures.bin`) | Original, painted by `tools/build_textures.py`, no photos | Belongs to the ToToYo project |
 | All sounds and the home screen music | Original, calculated by `tools/build_sounds.py`, no recordings | Belongs to the ToToYo project |
 | Interface, ToToYo logo, icons and app icon | Original, made for ToToYo | Belongs to the ToToYo project |
 | Aileron font (Black Italic, Bold) | Sora Sagano, [dotcolon.net](https://dotcolon.net/font/aileron/) | CC0 1.0 (`tools/fonts/LICENSE-CC0.txt`) |

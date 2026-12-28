@@ -32,6 +32,9 @@ public:
         bool punch = false;       // true in the frame of a punch
         bool shot = false;        // true in the frame of a shot
         bool thrown = false;      // true in the frame of a grenade throw
+        bool hurt = false;        // true in the frame of a wound
+        bool won = false;
+        bool dead = false;
     };
     const HeroPose& update(const Player& player, const Hands& hands, float stepSeconds);
     // Counts steps, to play a sound for each one.
@@ -63,6 +66,14 @@ private:
     bool backwards_ = false;
     int steps_ = 0;
     bool leftPunch_ = false;
+    character::Sway sway_;
+    float hit_ = 0.0f;
+    float switch_ = 0.0f;
+    float joy_ = 0.0f;
+    int lastGun_ = -1;
+    character::Action action_ = character::Action::kIdle;
+    character::Action before_ = character::Action::kIdle;
+    float since_ = 1.0f;
 };
 
 }  // namespace totoyo
