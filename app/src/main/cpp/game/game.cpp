@@ -49,9 +49,9 @@ bool Game::createGpu() {
         // The context was replaced in the middle of the game: load everything again at once.
         gpu_->lobby.build();
         applySky();
-        gpu_->match.build(modelOf(true));
+        gpu_->match.build(modelOf(Body::kWoman), modelOf(Body::kAngkor));
         gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
-        while (!gpu_->match.pictures.buildSome(gpu_->scene, modelOf(true))) {
+        while (!gpu_->match.pictures.buildSome(gpu_->scene, modelOf(Body::kWoman), modelOf(Body::kAngkor))) {
         }
         refreshPictures();
         newCards_ = true;
@@ -124,13 +124,13 @@ std::size_t Game::skyInUse() const {
     return kSkies[sky].needsGameData && !pack_.isOpen() ? 0 : sky;
 }
 
-std::shared_ptr<const character::GltfCharacter> Game::modelOf(bool woman) {
-    const std::size_t who = woman ? 1 : 0;
+std::shared_ptr<const character::GltfCharacter> Game::modelOf(Body body) {
+    const auto who = static_cast<std::size_t>(body);
     if (gpu_->modelTried[who]) {
         return gpu_->models[who];
     }
     gpu_->modelTried[who] = true;
-    const std::string id = woman ? "female" : "male";
+    const std::string id = body == Body::kWoman ? "female" : body == Body::kAngkor ? kOutfits[kWarriorClothes].model : "male";
     const std::vector<uint8_t> file = host_.loadAsset(("characters/" + id + ".glb").c_str());
     if (file.empty()) {
         return nullptr;
@@ -139,10 +139,16 @@ std::shared_ptr<const character::GltfCharacter> Game::modelOf(bool woman) {
     std::string error;
     if (!model->load(file, gpu_->scene, save_.quality == 0, &error)) {
         LOG_ERROR("characters/%s.glb: %s", id.c_str(), error.c_str());
+        // Seen on the screen, so that a player can report it.
+        toast(id + ".glb: " + error);
         return nullptr;
     }
     gpu_->models[who] = std::move(model);
     return gpu_->models[who];
+}
+
+Game::Body Game::bodyOf(const SaveData& look) {
+    return look.woman ? Body::kWoman : kOutfits[look.wornOn(Shelf::kOutfit)].model != nullptr ? Body::kAngkor : Body::kMan;
 }
 
 void Game::applyLook() {
@@ -152,7 +158,7 @@ void Game::applyLook() {
     const SaveData look = trying();
     view_.flash = 1.0f;
     gpu_->hero.build(look.woman, kOutfits[look.woman ? kFemaleClothes : look.wornOn(Shelf::kOutfit)], kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
-    gpu_->hero.useModel(modelOf(look.woman));
+    gpu_->hero.useModel(modelOf(bodyOf(look)));
     gpu_->pet.build(look.wornOn(Shelf::kPet));
 }
 
@@ -203,11 +209,11 @@ void Game::stepLoading(float stepSeconds) {
             }
             break;
         case 4:
-            gpu_->match.build(modelOf(true));
+            gpu_->match.build(modelOf(Body::kWoman), modelOf(Body::kAngkor));
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
             refreshPictures();
             break;
-        case 5: done = gpu_->match.pictures.buildSome(gpu_->scene, modelOf(true)); break;
+        case 5: done = gpu_->match.pictures.buildSome(gpu_->scene, modelOf(Body::kWoman), modelOf(Body::kAngkor)); break;
         case 6:
             // Loading ends when both islands are there.
             if (gpu_->match.waiting.progress() < 1.0f) {

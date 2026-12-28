@@ -27,10 +27,18 @@ void Hero::buildBody(const character::Style& style, float fineness) {
     look_.tips = style.tips.toVec3();
     look_.thread = mix(style.trim, rgb(0xFFFFFF), 0.10f).toVec3();
     look_.iris = style.iris.toVec3();
-    look_.lips = (style.woman ? rgb(0xD04A58) : rgb(0xC87870)).toVec3();
-    look_.mark = mix(style.energy, style.accent, 0.45f).toVec3();
+    look_.lips = (style.woman ? rgb(0xD04A58) : rgb(0xBE8470)).toVec3();
+    // Only women wear a mark on the forehead.
+    look_.mark = style.woman ? mix(style.energy, style.accent, 0.45f).toVec3() : character::skinOf(style).toVec3();
     energy_ = style.energy.toVec3();
     magic_ = style.magic;
+}
+
+void Hero::useModel(std::shared_ptr<const character::GltfCharacter> model) {
+    file_ = std::move(model);
+    if (file_ != nullptr) {
+        shoulder_ = std::fmax(shoulder_, file_->shoulder());
+    }
 }
 
 void Hero::buildFar(bool woman, const Item& outfit) {
@@ -163,7 +171,7 @@ struct Joints {
 Joints jointsOf(const Mat4& place, const HeroPose& pose) {
     Joints j;
     j.hips = place * Mat4::translation(pose.hips) * Mat4::rotationY(pose.hipTurn) *
-             Mat4::rotationX(pose.hipsLean) * Mat4::rotationZ(pose.roll);
+             Mat4::rotationX(pose.hipsLean + pose.flip) * Mat4::rotationZ(pose.roll);
     j.chest = j.hips * Mat4::translation({0.0f, 0.045f, 0.0f}) *
               Mat4::rotationY(pose.spineTurn - pose.hipTurn) * Mat4::rotationZ(pose.sideLean) *
               Mat4::rotationX(pose.spineLean) *
@@ -285,9 +293,9 @@ Mat4 weaponPlace(const Mat4& place, const Joints& joints, const HeroPose& pose) 
     // In a run the weapon swings from side to side with every step, and a little up and down.
     const float swinging = pose.stepping * (1.0f - r) * (1.0f - busy);
     const float beat = std::sin(pose.gait + 0.35f);
-    const Vec3 sway = body.transformDirection({0.030f * beat, -0.018f + 0.016f * std::cos(pose.gait * 2.0f - 0.8f), 0.012f * std::cos(pose.gait * 2.0f)}) * swinging;
+    const Vec3 sway = body.transformDirection({0.042f * beat, -0.018f + 0.024f * std::cos(pose.gait * 2.0f - 0.8f), 0.018f * std::cos(pose.gait * 2.0f)}) * swinging;
     return Mat4::translation(mix(mix(carried, aimed, r), raised, busy) + back + forward + lower + sway) * body *
-           Mat4::rotationY(across + pose.spineTurn * (1.0f - r) + 0.11f * beat * swinging) *
+           Mat4::rotationY(across + pose.spineTurn * (1.0f - r) + 0.17f * beat * swinging) *
            Mat4::rotationX(0.75f * pose.lower + down - pose.aimPitch * r - pose.kick * 0.07f - reload.tip + reload.spin) *
            Mat4::rotationZ(reload.twist + 0.09f * beat * swinging);
 }
@@ -364,7 +372,7 @@ void softBones(std::array<Mat4, character::kBoneCount>& bones, const Mat4& place
     }
     const Mat4 yaw = turnOnly(place) * Mat4::rotationY(pose.spineTurn);
     // Hair cannot go into the back when the body leans forward.
-    const float lean = pose.hipsLean + pose.spineLean;
+    const float lean = std::remainder(pose.hipsLean + pose.spineLean + pose.flip, 6.2831853f);
     const Mat4 grow = Mat4::scaling({kHeadScale, kHeadScale, kHeadScale});
     const auto hang = [&](Vec3 at, float back, float side) { return Mat4::translation(at) * yaw * Mat4::rotationZ(side) * Mat4::rotationX(back) * grow; };
     const auto chain = [&](int first, int links, Vec3 root, float step, float least, float most, float amount, float push) {
@@ -686,6 +694,11 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     // A hero from a file may have an own staff. It is in both hands, or on the back.
     const bool rigged = file_ != nullptr && file_->rigged();
     const bool ownStaff = rigged && file_->hasStaff();
+    const bool ownSword = rigged && file_->hasSword() && firstBlade_;
+    // Guns take the place of the sword. It is in the hand or on the back.
+    const bool bladeSeen = !(far || armed || (ownStaff && firstBlade_) || pose.rifleOnBack || pose.melee != kFistsId || pose.gripping || (pose.pack > 0 && !pose.bladeInHand));
+    const Mat4 blade = pose.bladeInHand ? rightHand * Mat4::rotationZ(2.72f) * Mat4::rotationX(0.30f)
+                                        : chest * Mat4::translation({-0.16f, 0.42f, -0.175f}) * Mat4::rotationZ(3.14159f - 0.62f);
     const bool mayStaff = ownStaff && firstBlade_ && !armed && pose.melee == kFistsId;
     using character::Action;
     const bool busy = pose.gripping || pose.inHand >= 0 || (pose.action == Action::kFall && !pose.jumping) || pose.action == Action::kSwim || pose.action == Action::kRide || pose.action == Action::kProne ||
@@ -711,7 +724,7 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         look.aura = energy_ * 0.10f;
     }
     if (rigged) {
-        file_->drawRigged(renderer, bones, staffSeen ? &staff : nullptr, look, renderer.drawingShadows() ? std::max(1, 2 - detail_) : 2 - detail_);
+        file_->drawRigged(renderer, bones, staffSeen ? &staff : ownSword && bladeSeen ? &blade : nullptr, look, renderer.drawingShadows() ? std::max(1, 2 - detail_) : 2 - detail_);
         if (staffSeen) {
             staffFire(renderer, staff, pose);
         }
@@ -758,17 +771,15 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     if (!far && armed) {
         magic(renderer, place, pose, skin, &weapon, gunOf(pose.gun).muzzle, skin.guns[static_cast<std::size_t>(pose.gun)]);
     }
-    if (far || armed || (ownStaff && firstBlade_) || pose.rifleOnBack || pose.melee != kFistsId || (pose.pack > 0 && !pose.bladeInHand)) {
+    if (!bladeSeen) {
         if (!far && !armed) {
             magic(renderer, place, pose, skin, nullptr, 0.0f, nullptr);
         }
-        return;  // guns take the place of the sword
+        return;
     }
-    const Mat4 blade =
-        pose.bladeInHand
-            ? rightHand * Mat4::rotationZ(2.72f) * Mat4::rotationX(0.30f)
-            : chest * Mat4::translation({-0.16f, 0.42f, -0.175f}) * Mat4::rotationZ(3.14159f - 0.62f);
-    blade_.draw(renderer, blade, skin.blade);
+    if (!ownSword) {
+        blade_.draw(renderer, blade, skin.blade);
+    }
     magic(renderer, place, pose, skin, &blade, -1.0f, skin.blade);
 }
 

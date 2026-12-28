@@ -101,8 +101,8 @@ HeroPose stride(float phase, float hurry) {
     constexpr float kWalkAnkle[8] = {0.06f, -0.03f, 0.12f, 0.17f, -0.34f, -0.16f, 0.04f, 0.12f};
     // A long powerful step: the heel lands ahead, the back leg pushes until it is almost straight, then the
     // heel swings up behind and the knee drives forward.
-    constexpr float kRunHip[8] = {0.66f, 0.38f, -0.02f, -0.42f, -0.42f, 0.26f, 0.92f, 1.02f};
-    constexpr float kRunKnee[8] = {0.34f, 0.66f, 0.62f, 0.46f, 1.02f, 1.92f, 1.70f, 0.86f};
+    constexpr float kRunHip[8] = {0.68f, 0.38f, -0.04f, -0.48f, -0.50f, 0.26f, 1.02f, 1.12f};
+    constexpr float kRunKnee[8] = {0.34f, 0.66f, 0.62f, 0.44f, 1.10f, 2.10f, 1.86f, 0.92f};
     constexpr float kRunAnkle[8] = {0.12f, 0.30f, 0.30f, -0.20f, -0.50f, -0.24f, 0.06f, 0.16f};
     const auto blend = [hurry](const float (&walk)[8], const float (&run)[8], float at) {
         const float slow = around(walk, at);
@@ -119,20 +119,24 @@ HeroPose stride(float phase, float hurry) {
         p.legOut[i] = 0.045f - 0.035f * hurry;
         // Each arm goes with the leg of the other side, a moment later.
         const float arm = blend(kWalkHip, kRunHip, other - 0.04f);
-        p.armSwing[i] = arm * (0.75f + 0.34f * hurry) - 0.10f - 0.24f * hurry;
-        p.armOut[i] = 0.13f + 0.05f * hurry;
+        p.armSwing[i] = arm * (0.80f + 0.46f * hurry) - 0.10f - 0.26f * hurry;
+        // In front the fist goes to the middle, behind the elbow opens to the side.
+        p.armOut[i] = 0.14f + 0.10f * hurry - arm * (0.05f + 0.22f * hurry);
         // The hand comes up to the chin in front and passes the hip behind.
-        p.elbow[i] = 0.32f + 1.16f * hurry + arm * (0.22f + 0.34f * hurry);
+        p.elbow[i] = 0.32f + 1.12f * hurry + arm * (0.26f + 0.48f * hurry);
     }
     const float turn = std::sin(phase + 0.35f);
-    p.hips.x = -turn * 0.016f * (1.0f - 0.4f * hurry);
-    p.roll = turn * (0.030f - 0.012f * hurry);
-    p.sideLean = -turn * (0.036f - 0.012f * hurry);
-    p.spineLean = 0.05f + 0.21f * hurry + 0.025f * hurry * std::cos(phase * 2.0f);
-    p.spineTurn = turn * (0.10f + 0.22f * hurry);
+    p.hips.x = -turn * 0.020f * (1.0f - 0.3f * hurry);
+    p.roll = turn * 0.032f;
+    p.sideLean = -turn * (0.044f + 0.014f * hurry);
+    // The chest goes forward with every push and comes up while both feet fly.
+    const float push = std::cos(phase * 2.0f - 0.9f);
+    p.spineLean = 0.05f + 0.31f * hurry + (0.012f + 0.050f * hurry) * push;
+    p.spineTurn = turn * (0.13f + 0.33f * hurry);
     p.hipTurn = 0.0f;
-    p.headTurn = -p.spineTurn * 0.9f;
-    p.headNod = -0.16f * hurry;
+    // The eyes stay on the way.
+    p.headTurn = -p.spineTurn * 0.92f;
+    p.headNod = -0.24f * hurry - 0.040f * hurry * push;
     return p;
 }
 
@@ -164,7 +168,7 @@ float levelOf(float hurry) {
 HeroPose running(float phase, float speed) {
     const float hurry = std::clamp((speed - 1.5f) / 5.0f, 0.0f, 1.0f);
     HeroPose p = stride(phase, hurry);
-    p.hips.y = levelOf(hurry) + (0.007f + 0.008f * hurry) * std::cos(phase * 2.0f - 5.5f);
+    p.hips.y = levelOf(hurry) + (0.008f + 0.014f * hurry) * std::cos(phase * 2.0f - 5.5f);
     for (int i = 0; i < 2; ++i) {
         const float room = p.hips.y - 0.030f;
         if (reachOf(p, i) <= room) {
@@ -237,41 +241,68 @@ HeroPose jumping(float way, float leap, int lead) {
     // On the spot: both knees come up, arms swing high and then spread to the sides.
     HeroPose still;
     still.hips.y = 0.93f;
-    still.spineLean = 0.02f + 0.26f * tuck + 0.12f * reach;
-    still.headNod = -0.10f * tuck + 0.16f * reach;
+    still.spineLean = -0.16f * push + 0.34f * tuck + 0.16f * reach;
+    still.headNod = -0.22f * push - 0.16f * tuck + 0.16f * reach;
+    still.spineTurn = (lead == 0 ? -0.30f : 0.30f) * tuck;
+    still.headTurn = -still.spineTurn;
     for (int i = 0; i < 2; ++i) {
-        const float other = i == lead ? 1.0f : 0.72f;
-        still.legSwing[i] = -0.06f * push + 1.05f * tuck * other + 0.30f * reach;
-        still.knee[i] = 0.06f + 1.42f * tuck * other + 0.42f * reach;
+        const float other = i == lead ? 1.0f : 0.52f;
+        still.legSwing[i] = -0.16f * push + 1.45f * tuck * other + 0.30f * reach;
+        still.knee[i] = 0.06f + (i == lead ? 1.75f : 1.45f) * tuck + 0.42f * reach;
         still.ankle[i] = -0.62f * push - 0.30f * tuck + 0.06f * reach;
         still.legOut[i] = 0.07f + 0.08f * tuck + 0.05f * reach;
-        still.armSwing[i] = 1.35f * push + 0.75f * tuck + 0.30f * reach;
-        still.armOut[i] = 0.30f + 0.38f * tuck + 0.72f * reach;
-        still.elbow[i] = 0.55f + 0.45f * tuck + 0.25f * reach;
+        still.armSwing[i] = 2.55f * push + (i == lead ? 0.25f : 1.35f) * tuck + 0.35f * reach;
+        still.armOut[i] = 0.24f + 0.50f * tuck + 0.82f * reach;
+        still.elbow[i] = 0.40f + 0.75f * tuck + 0.25f * reach;
     }
     // Out of a run: a long leap with one leg far ahead and the other behind.
     HeroPose far;
     far.hips.y = 0.93f;
-    far.spineLean = 0.20f + 0.08f * tuck + 0.06f * reach;
+    far.spineLean = 0.30f - 0.16f * tuck + 0.20f * reach;
     far.headNod = -0.14f;
     const int back = 1 - lead;
-    far.legSwing[lead] = 0.95f + 0.20f * tuck - 0.38f * reach;
+    far.legSwing[lead] = 1.00f + 0.42f * tuck - 0.52f * reach;
     far.knee[lead] = 1.25f * (1.0f - part(0.30f, 0.85f)) + 0.22f;
     far.ankle[lead] = -0.10f + 0.28f * reach;
-    far.legSwing[back] = -0.52f - 0.12f * tuck + 0.34f * reach;
+    far.legSwing[back] = -0.58f - 0.30f * tuck + 0.44f * reach;
     far.knee[back] = 0.20f + 1.15f * part(0.05f, 0.45f) - 0.35f * reach;
     far.ankle[back] = -0.60f + 0.30f * reach;
     // Arms go against the legs and open for balance.
-    far.armSwing[lead] = -0.72f + 0.30f * reach;
-    far.armSwing[back] = 1.05f - 0.45f * reach;
+    far.armSwing[lead] = -0.80f - 0.35f * tuck + 0.40f * reach;
+    far.armSwing[back] = 1.20f + 0.65f * tuck - 0.60f * reach;
     far.elbow[lead] = 1.00f - 0.30f * reach;
-    far.elbow[back] = 1.35f - 0.50f * reach;
-    far.armOut[lead] = 0.34f + 0.42f * tuck + 0.22f * reach;
-    far.armOut[back] = 0.22f + 0.30f * tuck + 0.28f * reach;
-    far.spineTurn = (lead == 0 ? -0.24f : 0.24f) * (1.0f - 0.6f * reach);
+    far.elbow[back] = 1.35f - 0.70f * tuck - 0.40f * reach;
+    far.armOut[lead] = 0.36f + 0.62f * tuck + 0.30f * reach;
+    far.armOut[back] = 0.22f + 0.36f * tuck + 0.45f * reach;
+    far.spineTurn = (lead == 0 ? -0.38f : 0.38f) * (1.0f - 0.6f * reach);
     far.headTurn = -far.spineTurn;
     far.roll = (lead == 0 ? 0.03f : -0.03f);
     return mixPoses(still, far, leap);
+}
+
+// A flip forward: knees to the chest, hands around the shins, then the body opens for the landing.
+HeroPose flipping(float way) {
+    const auto part = [way](float from, float to) {
+        const float t = std::clamp((way - from) / (to - from), 0.0f, 1.0f);
+        return t * t * (3.0f - 2.0f * t);
+    };
+    const float ball = part(0.06f, 0.34f) * (1.0f - part(0.64f, 0.90f));
+    const float push = 1.0f - part(0.0f, 0.22f);
+    const float open = part(0.66f, 0.96f);
+    HeroPose p;
+    p.hips.y = 0.93f + 0.10f * ball;
+    p.spineLean = 0.16f * push + 0.86f * ball + 0.22f * open;
+    p.headNod = 0.42f * ball - 0.20f * open;
+    for (int i = 0; i < 2; ++i) {
+        p.legSwing[i] = -0.30f * push + 1.95f * ball + (i == 0 ? 0.62f : 0.18f) * open;
+        p.knee[i] = 0.20f * push + 2.15f * ball + 0.45f * open;
+        p.ankle[i] = -0.50f * push - 0.35f * ball + 0.08f * open;
+        p.legOut[i] = 0.06f + 0.05f * ball;
+        p.armSwing[i] = 2.45f * push + 1.15f * ball + 0.25f * open;
+        p.armOut[i] = 0.20f + 0.85f * open;
+        p.elbow[i] = 0.35f * push + 1.15f * ball + 0.45f * open;
+    }
+    return p;
 }
 
 HeroPose freeFall(float seconds) {
@@ -446,9 +477,17 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
                 leap_ = std::clamp((speed - 2.0f) / 3.5f, 0.0f, 1.0f);
                 lead_ = std::cos(legs_) >= 0.0f ? 0 : 1;
                 fall_ = 0.0f;
+                // Every second jump out of a sprint is a flip, but never with a gun or while something is done.
+                const bool free = hands.held == HeroPose::Held::kNothing && !hands.aiming && hands.healing == 0 && !hands.dead && player.velocity().y > 3.0f;
+                flip_ = leap_ > 0.75f && free && flipNext_;
+                if (leap_ > 0.75f && free) {
+                    flipNext_ = !flipNext_;
+                }
             }
             fall_ = std::max(fall_, -player.velocity().y);
-            target = jumping(0.5f - player.velocity().y / 11.6f, leap_, lead_);
+            flip_ = flip_ && hands.held == HeroPose::Held::kNothing;
+            jumpWay_ = 0.5f - player.velocity().y / 11.6f;
+            target = flip_ ? flipping(jumpWay_) : jumping(jumpWay_, leap_, lead_);
             break;
         case Travel::kDriving:
             state = 9;
@@ -498,6 +537,18 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     // The push of a jump and the first touch of the ground come fast.
     const float t = std::clamp(sinceChange_ / (state_ == 4 ? 0.09f : 0.13f), 0.0f, 1.0f);
     pose_ = mixPoses(from_, target, t * t * (3.0f - 2.0f * t));
+    if (state_ == 4 && flip_) {
+        // Once around. It ends well before the ground, so the feet land first.
+        const float over = std::clamp((jumpWay_ - 0.10f) / 0.72f, 0.0f, 1.0f);
+        turnOver_ = over * over * (3.0f - 2.0f * over) * 2.0f * kPi;
+    } else if (turnOver_ > 0.0f) {
+        // The ground came too early, for example on a hill: the rest of the turn goes fast.
+        turnOver_ += stepSeconds * 22.0f;
+        if (turnOver_ >= 2.0f * kPi) {
+            turnOver_ = 0.0f;
+        }
+    }
+    pose_.flip = std::remainder(turnOver_, 2.0f * kPi);
     pose_.breath = std::sin(seconds_ * (1.7f + std::min(speed, 7.0f) * 0.7f));
     pose_.bladeInHand = false;
 

@@ -338,6 +338,11 @@ void bothCharactersWearEverything() {
     // Saves from before there were two characters.
     CHECK(SaveData::fromText("version=1\nwear=outfit/lotus\n").woman);
     CHECK(!SaveData::fromText("version=1\nwear=outfit/captain\n").woman);
+    // New players wear the warrior. The old fire robe turns into him once, a later choice stays.
+    CHECK(SaveData().wornOn(Shelf::kOutfit) == kWarriorClothes && kOutfits[kWarriorClothes].model != nullptr);
+    CHECK(SaveData::fromText("version=1\nbody=0\nwear=outfit/mage\n").wornOn(Shelf::kOutfit) == kWarriorClothes);
+    save.wear(Shelf::kOutfit, 10);
+    CHECK(SaveData::fromText(save.toText()).wornOn(Shelf::kOutfit) == 10);
 }
 
 void dragonLightsAreOnlyInTheDraw() {
@@ -358,6 +363,7 @@ void dragonLightsAreOnlyInTheDraw() {
     }
     CHECK(dragons == 5);
     // The woman wears no finish on clothes that she does not have.
+    save.wear(Shelf::kOutfit, 0);
     save.setFinish(SkinKind::kOutfit, 0, 2);
     CHECK(save.skinsNow().outfit != nullptr);
     save.woman = true;

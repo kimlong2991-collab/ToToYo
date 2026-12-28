@@ -812,7 +812,8 @@ bool loadGlb(const std::vector<uint8_t>& file, GltfModel* out, std::string* erro
                 return fail(error, "a material is missing");
             }
             part.lod = std::max(lodOf(nodes[n]["name"].text), lodOf(mesh["name"].text));
-            part.staff = (nodes[n]["name"].text + mesh["name"].text).find("Staff") != std::string::npos;
+            const std::string both = nodes[n]["name"].text + mesh["name"].text;
+            part.staff = both.find("Staff") != std::string::npos || both.find("Weapon") != std::string::npos;
             const Json& a = p["attributes"];
             if (!bin.numbers(a["POSITION"].integer(-1), 3, &values)) {
                 return fail(error, "a shape is damaged");

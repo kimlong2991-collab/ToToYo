@@ -23,7 +23,7 @@ public:
     // One portrait or pet for each call, because these models are made only for the picture.
     // Returns true when all are there.
     // woman: her model, or nullptr for the built-in one.
-    bool buildSome(SceneRenderer& renderer, const std::shared_ptr<const character::GltfCharacter>& woman = nullptr);
+    bool buildSome(SceneRenderer& renderer, const std::shared_ptr<const character::GltfCharacter>& woman = nullptr, const std::shared_ptr<const character::GltfCharacter>& warrior = nullptr);
     void destroy();
 
     // Draws weapons, backpacks, pets and vehicles again with the finishes that are on them.

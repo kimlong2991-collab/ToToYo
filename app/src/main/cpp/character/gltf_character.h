@@ -36,6 +36,10 @@ public:
     // lod 0 is the finest form.
     void drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look, int lod = 0) const;
     bool hasStaff() const;
+    // A sword for one hand (joint "totoyo.sword"). The place given as staff is then the one of the sword.
+    bool hasSword() const { return sword_; }
+    // From the middle of the chest to the arm.
+    float shoulder() const { return shoulder_; }
     const GltfModel& model() const { return model_; }
 
     // The clip of before melts into the one of now. since is the time since the change.
@@ -63,6 +67,9 @@ private:
     GLuint white_ = 0;
     float grow_ = 1.0f;
     bool rigged_ = false;
+    bool sword_ = false;
+    float shoulder_ = 0.0f;
+    bool plain_ = false;  // bones as plain numbers instead of a picture
     std::vector<int> bone_;  // for each joint its bone in the game, kBoneCount for the staff
 };
 

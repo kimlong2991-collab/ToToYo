@@ -259,7 +259,7 @@ int main(int argc, char** argv) {
     };
     player.tap(left + 130.0f, 836.0f);
     player.wait(1.0f);
-    item(1);
+    item(2);  // the warrior is the first one
     player.picture("06-character");
     player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
@@ -276,7 +276,7 @@ int main(int argc, char** argv) {
     player.tap(left + 85.0f, 200.0f);
     CHECK(!game.save().woman && game.save().wornOn(Shelf::kOutfit) == 1);
     // A finish for the outfit, bought and put on.
-    item(1);
+    item(2);
     finish(2);
     player.picture("32-outfit-finish");
     player.tap(-706.0f, 825.0f);

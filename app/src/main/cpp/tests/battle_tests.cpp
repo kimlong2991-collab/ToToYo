@@ -435,6 +435,53 @@ void snowAngelIsComplete(const std::string& assets) {
     CHECK(triangles[0] > 20000 && triangles[0] < 40000 && triangles[1] < 10000 && triangles[2] < 3200);
 }
 
+void warriorIsComplete(const std::string& assets) {
+    std::ifstream stream(assets + "/characters/angkor.glb", std::ios::binary);
+    const std::vector<uint8_t> file{std::istreambuf_iterator<char>(stream), {}};
+    character::GltfModel model;
+    std::string error;
+    CHECK(character::loadGlb(file, &model, &error));
+    CHECK(model.joints.size() == 24 && model.lods() == 3);
+    std::array<std::size_t, 3> body{};
+    std::array<std::size_t, 3> sword{};
+    for (const character::GltfPart& part : model.parts) {
+        (part.staff ? sword : body)[static_cast<std::size_t>(part.lod)] += part.indices.size() / 3;
+    }
+    CHECK(body[0] < 45000 && body[1] < 12000 && body[2] < 3500);
+    CHECK(sword[0] > 1000 && sword[1] > 0 && sword[2] > 0);
+}
+
+// Every second jump out of a sprint turns once around and ends upright. Never with a gun.
+void flipsLandOnTheFeet() {
+    WorldMap world;
+    world.generate();
+    for (const bool armed : {false, true}) {
+        Player player;
+        player.placeOnGround(world, 24.0f, 64.0f);
+        HeroMotion motion;
+        HeroMotion::Hands hands;
+        hands.held = armed ? HeroPose::Held::kRifle : HeroPose::Held::kNothing;
+        PlayerInput input;
+        input.moveY = 1.0f;
+        input.sprint = true;
+        int flips = 0;
+        float before = 0.0f;
+        for (int k = 0; k < 420; ++k) {
+            input.jump = k == 60 || k == 180 || k == 300;
+            player.update(world, input, 1.0f / 60.0f);
+            const HeroPose& pose = motion.update(player, hands, 1.0f / 60.0f);
+            // No frame jumps.
+            CHECK(std::fabs(std::remainder(pose.flip - before, 6.2831853f)) < 0.45f);
+            flips += before > 2.0f && pose.flip < -2.0f ? 1 : 0;
+            before = pose.flip;
+            if (k == 59 || k == 179 || k == 299 || k == 419) {
+                CHECK(pose.flip == 0.0f);
+            }
+        }
+        CHECK(flips == (armed ? 0 : 1));
+    }
+}
+
 // Guns with another body point the same way and are as long as before.
 void specialGunsFit() {
     for (int body = 1; body <= kGunBodies; ++body) {
@@ -814,6 +861,8 @@ int main(int argc, char** argv) {
     starsBringTheBest(world);
     botsPlayWholeMatches(world);
     snowAngelIsComplete(argv[1]);
+    warriorIsComplete(argv[1]);
+    flipsLandOnTheFeet();
     specialGunsFit();
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");

@@ -5,6 +5,7 @@
 | Item | Source | License |
 | --- | --- | --- |
 | Snow Angel (`characters/female.glb`) | Figure supplied by the project owner; bones, lighter forms, clothes and face by `tools/rig_angel.py` | The project owner must confirm its origin and license before a public release |
+| Angkor Sun Warrior (`characters/angkor.glb`) | Figure supplied by the project owner, made with Tripo (tripo3d.ai); bones, lighter forms, own sword and metal by `tools/rig_warrior.py` | The project owner must check the terms of the Tripo plan that it was made with before a public release |
 | All other 3D models: characters, hair, clothes, finishes, ornaments, pets, island, buildings, vehicles, weapons, dragons of light, trees and flowers, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
 | Painted lobby skies in the game data | Original, painted by `tools/build_data_pack.py` | Belongs to the ToToYo project |
 | Faces, eyes, hair strands and embroidery (`textures.bin`) | Original, painted by `tools/build_textures.py`, no photos | Belongs to the ToToYo project |

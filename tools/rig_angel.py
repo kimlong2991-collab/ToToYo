@@ -124,11 +124,15 @@ def cut(P, F, part):
     wrong |= has(2, 3) & has(4, 5) & (y < 0.93)               # skirt and tail over the legs
     wrong |= has(2) & has(3) & (y < 0.80)
     wrong |= has(4) & has(5) & (y < 0.96) | has(6) & has(1)
-    F = F[~wrong]
+    return close(P, F[~wrong], part, 1500)
+
+
+def close(P, F, part, least):
+    """Takes crumbs of fewer triangles than least away and closes all holes."""
     label = connected_components(sparse.coo_matrix((np.ones(2 * len(F)), (np.r_[F[:, 0], F[:, 1]], np.r_[F[:, 1], F[:, 2]])), (len(P), len(P))), False)[1][F[:, 0]]
     count = np.bincount(label)
-    F = F[count[label] > 1500]
-    print("cut", int(wrong.sum()), "triangles, pieces:", sorted(count[count > 1500].tolist(), reverse=True))
+    F = F[count[label] > least]
+    print("pieces:", sorted(count[count > least].tolist(), reverse=True))
     ways = {}
     for f in F:
         for i, j in ((f[0], f[1]), (f[1], f[2]), (f[2], f[0])):

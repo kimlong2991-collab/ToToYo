@@ -19,6 +19,7 @@ struct Style {
     Clothes clothes = Clothes::kRobe;
     bool woman = false;
     bool armored = false;             // plates over the chest and larger shoulders
+    bool warlord = false;             // plates of black iron and an open skirt that leaves the legs free
     bool bare = false;                // a gown that leaves the shoulders free
     Art art = Art::kWaves;            // on the hem
     Color hair = rgb(0x1A171C);
@@ -31,7 +32,7 @@ struct Style {
     Color gem = rgb(0x4AA8FF);
     Color energy = rgb(0xFF2E2E);     // the light of the first sword
     Spark::Shape magic = Spark::Shape::kStar;  // what flies around these clothes
-    float shoulder() const { return woman ? 0.158f : 0.190f; }
+    float shoulder() const { return woman ? 0.158f : 0.202f; }
     int detail = 2;                   // 2 player, 1 others, 0 far away
 };
 // The look of a character in clothes from the catalog, with another hair color if it is given.

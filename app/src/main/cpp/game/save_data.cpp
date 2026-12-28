@@ -177,6 +177,7 @@ std::string SaveData::toText() const {
         << "coins=" << coins << "\n"
         << "player=" << playerNumber << "\n"
         << "body=" << (woman ? 1 : 0) << "\n"
+        << "warrior=1\n"
         << "team=" << teamSize << "\n"
         << "graphics=" << quality << "\n"
         << "frameRate=" << fps << "\n"
@@ -214,6 +215,7 @@ SaveData SaveData::fromText(const std::string& text) {
     std::set<std::string> skinned;
     std::string charmId;
     bool bodyKnown = false;
+    bool warriorKnown = false;
     while (std::getline(lines, line)) {
         const std::size_t split = line.find('=');
         if (split == std::string::npos) {
@@ -257,6 +259,8 @@ SaveData SaveData::fromText(const std::string& text) {
         } else if (key == "body") {
             save.woman = number != 0;
             bodyKnown = true;
+        } else if (key == "warrior") {
+            warriorKnown = true;
         } else if (key == "team" && (number == 1 || number == 2 || number == 4)) {
             save.teamSize = limited(1, 4);
         } else if (key == "graphics") {
@@ -304,6 +308,10 @@ SaveData SaveData::fromText(const std::string& text) {
         for (const char* id : {"outfit/jade", "outfit/sakura", "outfit/lotus", "outfit/phoenix", "outfit/mage"}) {
             save.woman = save.woman || itemKey(Shelf::kOutfit, save.wornOn(Shelf::kOutfit)) == id;
         }
+    }
+    if (!warriorKnown && itemKey(Shelf::kOutfit, save.wornOn(Shelf::kOutfit)) == "outfit/mage") {
+        // Before 0.13.0 this was a robe. The man gets the clothes of a warrior once; the player can change back.
+        save.wear(Shelf::kOutfit, kWarriorClothes);
     }
     for (std::size_t k = 0; k < kSkinKinds; ++k) {
         const auto kind = static_cast<SkinKind>(k);

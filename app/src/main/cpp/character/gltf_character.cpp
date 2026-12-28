@@ -20,7 +20,10 @@ constexpr const char* kBoneNames[kBoneCount] = {
     "skirtFrontLeft0", "skirtFrontRight0", "skirtBackLeft0", "skirtBackRight0", "skirtFrontLeft1", "skirtFrontRight1", "skirtBackLeft1", "skirtBackRight1", "sleeveLeft", "sleeveRight"};
 
 // Bones lie in a picture with three pixels for each one, so there is no small limit.
+// Models with few bones get them as plain numbers, exactly like the built-in characters. That works on every phone.
+constexpr std::size_t kMostPlain = 38;
 constexpr char kVertexHead[] = R"(#version 300 es
+#define PLAIN %
 precision highp float;
 precision highp int;
 layout(location = 0) in vec3 aPosition;
@@ -29,12 +32,20 @@ layout(location = 2) in vec4 aTangent;
 layout(location = 3) in vec2 aUv;
 layout(location = 4) in uvec4 aBone;
 layout(location = 5) in vec4 aWeight;
+#if PLAIN
+uniform vec4 uRows[114];
+#else
 uniform highp sampler2D uBones;
+#endif
 mat3x4 skin() {
     mat3x4 m = mat3x4(0.0);
     for (int i = 0; i < 4; ++i) {
         int b = int(aBone[i]) * 3;
+#if PLAIN
+        m += mat3x4(uRows[b], uRows[b + 1], uRows[b + 2]) * aWeight[i];
+#else
         m += mat3x4(texelFetch(uBones, ivec2(b, 0), 0), texelFetch(uBones, ivec2(b + 1, 0), 0), texelFetch(uBones, ivec2(b + 2, 0), 0)) * aWeight[i];
+#endif
     }
     return m;
 }
@@ -137,6 +148,26 @@ void main() {
 }
 )";
 
+// For a phone that refuses the full one: the picture, the sun and the shade.
+constexpr char kSimpleMain[] = R"(
+in vec3 vWorld;
+in vec3 vNormal;
+in vec4 vTangent;
+in vec2 vUv;
+uniform vec3 uEye;
+uniform sampler2D uColorPicture;
+uniform vec4 uColor;
+uniform vec4 uForm;
+out vec4 fragColor;
+void main() {
+    vec4 base = texture(uColorPicture, vUv) * uColor;
+    if (base.a < uForm.z) discard;
+    vec3 n = normalize(vNormal);
+    float lit = smoothstep(-0.2, 0.8, dot(n, uSun)) * sunlight(vWorld, n);
+    fragColor = vec4(fogged(base.rgb * mix(uShadow, uLight, lit), distance(uEye, vWorld)), 1.0);
+}
+)";
+
 struct GpuVertex {
     Vec3 position;
     Vec3 normal;
@@ -211,8 +242,12 @@ bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& render
     if (!loadGlb(file, &model_, error)) {
         return false;
     }
-    if (!program_.create((std::string(kVertexHead) + kVertexMain).c_str(), renderer.withLight((std::string(kFragment) + SceneRenderer::finishCode() + kFragmentMain).c_str()).c_str()) ||
-        !depth_.create((std::string(kVertexHead) + kDepthMain).c_str(), kDepthFragment)) {
+    plain_ = model_.joints.size() <= kMostPlain;
+    std::string head = kVertexHead;
+    head[head.find('%')] = plain_ ? '1' : '0';
+    if ((!program_.create((head + kVertexMain).c_str(), renderer.withLight((std::string(kFragment) + SceneRenderer::finishCode() + kFragmentMain).c_str()).c_str()) &&
+         !program_.create((head + kVertexMain).c_str(), renderer.withLight(kSimpleMain).c_str())) ||
+        !depth_.create((head + kDepthMain).c_str(), kDepthFragment)) {
         *error = "the shader does not work on this phone";
         destroy();
         return false;
@@ -222,12 +257,23 @@ bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& render
     bone_.clear();
     for (const int joint : model_.joints) {
         const std::string& name = model_.nodes[static_cast<std::size_t>(joint)].name;
-        int bone = name == "totoyo.staff" ? static_cast<int>(kBoneCount) : -1;
+        const bool sword = name == "totoyo.sword";
+        sword_ = sword_ || sword;
+        int bone = sword || name == "totoyo.staff" ? static_cast<int>(kBoneCount) : -1;
         for (int i = 0; i < kBoneCount && bone < 0; ++i) {
             bone = name.compare(0, 7, "totoyo.") == 0 && name.compare(7, std::string::npos, kBoneNames[i]) == 0 ? i : -1;
         }
         bone_.push_back(bone);
         rigged_ = rigged_ && bone >= 0;
+    }
+    if (rigged_) {
+        // Where the left arm begins, seen from the chest.
+        const auto find = [this](int bone) { return static_cast<std::size_t>(std::find(bone_.begin(), bone_.end(), bone) - bone_.begin()); };
+        const std::size_t chest = find(kChest);
+        const std::size_t arm = find(kUpperArmLeft);
+        if (chest < bone_.size() && arm < bone_.size()) {
+            shoulder_ = std::fabs((model_.inverse[chest] * inverseOf(model_.inverse[arm])).transformPoint({}).x);
+        }
     }
     grow_ = model_.height > 0.01f ? 1.78f / model_.height : 1.0f;
     for (GltfPicture& picture : model_.pictures) {
@@ -308,6 +354,8 @@ void GltfCharacter::destroy() {
     bones_ = white_ = 0;
     model_ = {};
     rigged_ = false;
+    sword_ = false;
+    shoulder_ = 0.0f;
 }
 
 void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action before, Action now, float since, float seconds, int lod) const {
@@ -366,16 +414,18 @@ void GltfCharacter::drawRigged(SceneRenderer& renderer, const std::array<Mat4, k
 }
 
 bool GltfCharacter::hasStaff() const {
-    return std::any_of(parts_.begin(), parts_.end(), [](const Part& part) { return part.staff; });
+    return !sword_ && std::any_of(parts_.begin(), parts_.end(), [](const Part& part) { return part.staff; });
 }
 
 void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look) const {
-    glActiveTexture(GL_TEXTURE0 + kBoneUnit);
-    glBindTexture(GL_TEXTURE_2D, bones_);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, static_cast<GLsizei>(rows.size() / 4), 1, 0, GL_RGBA, GL_FLOAT, rows.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    if (!plain_) {
+        glActiveTexture(GL_TEXTURE0 + kBoneUnit);
+        glBindTexture(GL_TEXTURE_2D, bones_);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, static_cast<GLsizei>(rows.size() / 4), 1, 0, GL_RGBA, GL_FLOAT, rows.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    }
 
     const bool shadow = renderer.drawingShadows();
     const ShaderProgram& program = shadow ? depth_ : program_;
@@ -400,7 +450,11 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
             program_.set("uFinishForm", finish->size, finish->metal);
         }
     }
-    program.set("uBones", kBoneUnit);
+    if (plain_) {
+        program.setVectors("uRows", rows.data(), static_cast<int>(rows.size() / 4));
+    } else {
+        program.set("uBones", kBoneUnit);
+    }
     renderer.cull(false);
     lod = std::min(lod, model_.lods() - 1);
     for (const Part& part : parts_) {

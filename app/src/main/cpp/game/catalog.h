@@ -18,21 +18,26 @@ struct Item {
     Color main;
     Color accent;
     bool needsGameData = false;
+    const char* model = nullptr;  // clothes with an own body: characters/<model>.glb
 };
 
-constexpr std::array<Item, 11> kOutfits{{
-    {"crimson", "Dragon Robe", 0, rgb(0x211C20), rgb(0xA8202A)},
-    {"azure", "Ice Armor", 600, rgb(0xBFD0E4), rgb(0x2C6CB4)},
-    {"jade", "Jade Forest Robe", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
-    {"ink", "Shadow Ink Robe", 800, rgb(0x18161C), rgb(0x6A4CB0)},
-    {"sakura", "Peach Blossom Silk", 900, rgb(0xD4C2C4), rgb(0xD8688C)},
-    {"gold", "Golden Emperor Robe", 1200, rgb(0x7E1C1E), rgb(0xD8982C)},
-    {"captain", "White Captain Coat", 0, rgb(0xCDCFD6), rgb(0x3C3678)},
-    {"snow", "Snow Peak Robe", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
-    {"lotus", "Violet Lotus Silk", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
-    {"phoenix", "Phoenix Robe", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
-    {"mage", "Living Flame Robe", 0, rgb(0x2A2024), rgb(0xD8401C)},
+constexpr std::array<Item, 12> kOutfits{{
+    {"crimson", "Black Dragon", 0, rgb(0x211C20), rgb(0xA8202A)},
+    {"azure", "Ice Guardian", 600, rgb(0xBFD0E4), rgb(0x2C6CB4)},
+    {"jade", "Jade Ranger", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
+    {"ink", "Shadow Hunter", 800, rgb(0x18161C), rgb(0x6A4CB0)},
+    {"sakura", "Blossom Swordsman", 900, rgb(0xD4C2C4), rgb(0xD8688C)},
+    {"gold", "Golden Emperor", 1200, rgb(0x7E1C1E), rgb(0xD8982C)},
+    {"captain", "Sky Captain", 0, rgb(0xCDCFD6), rgb(0x3C3678)},
+    {"snow", "Snow Peak Knight", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
+    {"lotus", "Violet Lotus Lord", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
+    {"phoenix", "Phoenix General", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
+    {"mage", "Fire Warlord", 0, rgb(0x1E1A1E), rgb(0xD8401C)},
+    {"angkor", "Angkor Sun Warrior", 0, rgb(0x2A2C8C), rgb(0xD8982C), false, "angkor"},
 }};
+
+// What a new player wears. It is also the first one in the list.
+constexpr std::size_t kWarriorClothes = 11;
 
 // The two characters. The clothes are for the man.
 constexpr std::array<const char*, 2> kBodies{"Male", "Female"};
@@ -58,7 +63,8 @@ constexpr std::array<ClothesStory, kOutfits.size()> kStories{{
     {"Breath of the snow peak", {"White silk from a temple", "above the clouds. Snow", "never melts on it."}},
     {"Dream of the violet lotus", {"Woven at the moon lake,", "one flower for every", "night of the year."}},
     {"Wings of the phoenix", {"It burned once and came", "back more beautiful than", "it was before."}},
-    {"Storm of living fire", {"Flames move in the cloth.", "They never hurt the one", "who wears it."}},
+    {"Storm of living fire", {"Black iron from a volcano.", "The fire inside never goes", "out and never hurts him."}},
+    {"Light of the sun temple", {"Gold crown, long hair and a", "naga sword. He guards the", "stone towers at sunrise."}},
 }};
 
 constexpr ClothesStory kFemaleStory{"Wings of the first snow", {"She came down with the", "first snow. Her ears hear", "every step in the grass."}};

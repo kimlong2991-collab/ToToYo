@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.12.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 6 of 6, version 0.13.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -32,8 +32,8 @@ along the streets. Petals fall below the trees and lie on the ground.
 backpacks, pets, drop styles and skies. There are 21 finishes in four qualities. A finish that you
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
-**Characters.** There are two, and CHARACTER in the lobby changes between them. The man has eleven clothes and nine hair
-colors. The woman is Snow Angel: cat ears, wings, a tail and one own look. Clothes and hair skins are for the man; guns,
+**Characters.** There are two, and CHARACTER in the lobby changes between them. The man has short hair, a jacket over
+trousers, eleven clothes and nine hair colors, or he is the Angkor Sun Warrior with a gold crown, long hair and a naga sword. The woman is Snow Angel: cat ears, wings, a tail and one own look. Clothes and hair skins are for the man; guns,
 blades, backpacks, pets and vehicles are for both. A finger turns the character freely.
 
 **AK-47 Golden Naga and QBZ Moon Lotus.** Two gun skins with an own body for all five rifles of the section AR. On other
@@ -124,6 +124,8 @@ A model without clips can use every movement of the game, if its joints have the
 `totoyo.hips`, `totoyo.chest`, `totoyo.head` and so on, as listed in `character/gltf_character.cpp`.
 Snow Angel was made this way from a dense figure without bones: `tools/simplify.cpp` makes it lighter and
 `tools/rig_angel.py` adds bones, three forms, longer clothes and the painted face.
+`tools/rig_warrior.py` does the same for clothes with an own body (`characters/angkor.glb`): it also takes the sword out of
+the hand (joint `totoyo.sword`, mesh name with `Weapon`) and turns gold into metal.
 
 ## Run the game on a Linux PC
 

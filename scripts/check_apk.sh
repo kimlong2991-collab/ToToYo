@@ -13,7 +13,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 unzip -q "$apk" 'lib/*' 'assets/*' -d "$work"
 
-for asset in ui.font sounds.bin textures.bin characters/female.glb; do
+for asset in ui.font sounds.bin textures.bin characters/female.glb characters/angkor.glb; do
     if [[ ! -s "$work/assets/$asset" ]]; then
         echo "Missing assets/$asset in $apk" >&2
         exit 1

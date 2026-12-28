@@ -42,7 +42,7 @@ struct Trunk {
 class Tailor {
 public:
     Tailor(CharacterBuilder& b, const Style& s)
-        : b_(b), s_(s), trunk_(s.woman ? Trunk{0.158f, 0.104f, true} : Trunk{0.184f, 0.121f, false}), deep_(mix(s.cloth, kInk, 0.35f)) {}
+        : b_(b), s_(s), trunk_(s.woman ? Trunk{0.158f, 0.104f, true} : Trunk{0.196f, 0.127f, false}), deep_(mix(s.cloth, kInk, 0.35f)) {}
 
     void run() {
         const bool coat = s_.clothes == Style::Clothes::kCoat;
@@ -54,11 +54,12 @@ public:
             leg(side);
             foot(side);
         }
-        skirt(s_.woman ? 0.845f : coat ? 0.700f : 0.820f, 0.0f, true);
+        // Men wear a short jacket over trousers and tall boots.
+        skirt(s_.woman ? 0.845f : coat ? 0.560f : s_.warlord ? 0.360f : 0.400f, 0.0f, true);
         if (!coat) {
             // A shorter layer over it, open in front.
-            skirt(s_.woman ? 0.580f : 0.560f, 0.012f, false);
-            panel(0.0f, s_.woman ? 0.720f : 0.730f, 0.27f);
+            skirt(s_.woman ? 0.580f : 0.265f, 0.012f, false);
+            panel(0.0f, s_.woman ? 0.720f : s_.warlord ? 0.250f : 0.430f, s_.woman ? 0.27f : 0.24f);
         }
         if (s_.armored) {
             breastPlate();
@@ -69,6 +70,8 @@ private:
     using Shape = CharacterBuilder::Shape;
     using Paint = CharacterBuilder::Paint;
 
+    // Light steel, or black iron for the warlord.
+    Color iron(Color light) const { return s_.warlord ? rgb(0x141216) : light; }
     static Point plain(Color color, const Weights& w) { return {color.withAlpha(0.0f), 0.0f, 0.0f, w}; }
     // Embroidery. x in repeats of the picture, down inside of the row.
     static Point art(Color color, Art row, float x, float down, const Weights& w, float amount = 1.0f) {
@@ -97,7 +100,9 @@ private:
         b_.in(kChest);
         b_.sheet(Kind::kSkin, [&](float u, float v) {
             const float a = (u * 2.0f - 1.0f) * kPi;
-            Vec3 p = trunk_.at(a, from + (0.474f - from) * v, 0.0005f);
+            // Under the cloth of the sides it stays well below it.
+            const float below = s_.bare ? 0.0f : 0.022f * ramp(0.70f, 1.15f, std::fabs(a)) * (1.0f - ramp(0.90f, 1.0f, v));
+            Vec3 p = trunk_.at(a, from + (0.474f - from) * v, 0.0005f - below);
             // The two bones that run from the shoulders to the neck.
             if (std::cos(a) > 0.0f) {
                 const float x = std::fabs(p.x);
@@ -220,7 +225,7 @@ private:
 
     // Shells of steel over the breast and the ribs, with a stone between them.
     void breastPlate() {
-        const Color steel = mix(s_.accent, rgb(0xDCE6F2), 0.66f);
+        const Color steel = mix(s_.accent, iron(rgb(0xDCE6F2)), 0.66f);
         for (int layer = 0; layer < 3; ++layer) {
             const float l = static_cast<float>(layer);
             b_.in(kChest);
@@ -384,7 +389,7 @@ private:
         // Silk to below the elbow, gathered into a guard with gold.
         tube(Kind::kSilk, 0.052f, -0.385f, 0.14f, [](float y) { return 0.0500f + 0.0125f * bell(y + 0.06f, 0.09f) + 0.0075f * bell(y + 0.29f, 0.07f) - 0.012f * ramp(-0.33f, -0.385f, y); }, 0.040f,
              [&](float, float, float y) { return plain(mix(s_.cloth, deep_, 0.6f * ramp(-0.12f, -0.38f, y)), armAt(side, y)); }, 26, 30);
-        const Color guard = s_.armored ? mix(s_.accent, rgb(0xDCE6F2), 0.60f) : mix(s_.accent, rgb(0x241E20), 0.62f);
+        const Color guard = s_.armored ? mix(s_.accent, iron(rgb(0xDCE6F2)), 0.60f) : mix(s_.accent, rgb(0x241E20), 0.62f);
         b_.in(kForearmLeft + side, mirror);
         b_.sheet(Kind::kMetal, [&](float u, float v) {
             const float a = u * 2.0f * kPi;
@@ -443,7 +448,7 @@ private:
     // Plates over the shoulder like the scales of a dragon, with a stone.
     void shoulder(int side, const Mat4& mirror) {
         const float big = (s_.armored ? 1.16f : 1.0f) * (s_.woman ? 0.80f : 1.0f);
-        const Color steel = s_.armored ? mix(s_.accent, rgb(0xE4ECF6), 0.70f) : mix(s_.accent, rgb(0x2A2428), 0.50f);
+        const Color steel = s_.armored ? mix(s_.accent, iron(rgb(0xE4ECF6)), 0.70f) : mix(s_.accent, rgb(0x2A2428), 0.50f);
         for (int i = 0; i < 4; ++i) {
             const float k = static_cast<float>(i);
             b_.in(kUpperArmLeft + side, mirror);
@@ -497,7 +502,7 @@ private:
         const int side = sign > 0.0f ? 0 : 1;
         const float k = s_.woman ? 0.80f : 1.0f;
         const Color cloth = s_.clothes == Style::Clothes::kCoat ? rgb(0x17171C) : s_.woman ? mix(s_.inner, s_.accent, 0.15f) : mix(s_.cloth, rgb(0x2A2630), 0.60f);
-        const Color leather = s_.woman && s_.clothes != Style::Clothes::kCoat ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, rgb(0xD0DAE6), 0.55f) : rgb(0x1E1A1C);
+        const Color leather = s_.woman && s_.clothes != Style::Clothes::kCoat ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, iron(rgb(0xD0DAE6)), s_.warlord ? 0.90f : 0.55f) : rgb(0x1E1A1C);
         const auto knee = [side](float y) { return Weights::two(kThighLeft + side, kShinLeft + side, ramp(-kThighLength + 0.06f, -kThighLength - 0.05f, y)); };
         b_.in(kThighLeft + side, Mat4::scaling({sign, 1.0f, 1.0f}));
         b_.sheet(Kind::kCloth, [&](float u, float v) {
@@ -528,7 +533,7 @@ private:
             }, [&](float, float) { return plain(s_.trim, shin); }, 26, 4);
         }
         if (!s_.woman) {
-            const Color steel = s_.armored ? mix(s_.accent, rgb(0xE4ECF6), 0.70f) : mix(s_.accent, rgb(0x2A2428), 0.50f);
+            const Color steel = s_.armored ? mix(s_.accent, iron(rgb(0xE4ECF6)), 0.70f) : mix(s_.accent, rgb(0x2A2428), 0.50f);
             b_.sheet(Kind::kMetal, [&](float u, float v) {
                 const float a = (u * 2.0f - 1.0f) * 1.10f * std::sin(0.35f + v * 2.45f);
                 return Vec3{std::sin(a) * 0.0700f, -0.200f + 0.235f * v, std::cos(a) * 0.0735f + 0.006f * std::sin(v * kPi) + 0.004f * bell(u - 0.5f, 0.08f)};
@@ -542,7 +547,7 @@ private:
     void foot(float sign) {
         const int side = sign > 0.0f ? 0 : 1;
         const float k = s_.woman ? 0.84f : 1.0f;
-        const Color leather = s_.woman && s_.clothes != Style::Clothes::kCoat ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, rgb(0xD0DAE6), 0.45f) : rgb(0x1E1A1C);
+        const Color leather = s_.woman && s_.clothes != Style::Clothes::kCoat ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, iron(rgb(0xD0DAE6)), s_.warlord ? 0.90f : 0.45f) : rgb(0x1E1A1C);
         const Weights w = Weights::one(kFootLeft + side);
         b_.in(kFootLeft + side, Mat4::scaling({sign, 1.0f, 1.0f}));
         b_.ball(Kind::kLeather, {0.0f, -0.014f, -0.004f}, {0.0430f * k, 0.0500f, 0.0470f * k}, leather.withAlpha(0.0f), 16, 10);
@@ -601,7 +606,7 @@ private:
 
     void skirt(float length, float lift, bool lower) {
         const bool coat = s_.clothes == Style::Clothes::kCoat;
-        const float open = lower ? (coat ? 0.40f : 0.0f) : s_.woman ? 0.62f : 0.50f;
+        const float open = lower ? (coat ? 0.40f : s_.warlord ? 0.62f : 0.0f) : s_.woman ? 0.62f : s_.warlord ? 0.85f : 0.50f;
         const Color top = lower && !coat ? mix(s_.cloth, s_.accent, s_.woman ? 0.10f : 0.30f) : s_.cloth;
         const Color hem = coat ? mix(s_.cloth, s_.accent, 0.60f) : lower ? mix(s_.cloth, s_.accent, s_.woman ? 0.62f : 0.55f) : mix(s_.cloth, s_.accent, s_.woman ? 0.28f : 0.10f);
         const auto angle = [open](float u) { return open + (2.0f * kPi - 2.0f * open) * u; };
@@ -612,7 +617,7 @@ private:
         };
         b_.in(kHips);
         const auto at = [&](float u, float v, float more) { return skirtPoint(angle(u), longAt(angle(u)) * v, lift + more); };
-        const float high = lower ? 0.210f : 0.165f;  // of the embroidery
+        const float high = (lower ? 0.210f : 0.165f) * (s_.woman || coat ? 1.0f : 0.62f);  // of the embroidery
         b_.sheet(Kind::kSilk, [&](float u, float v) { return at(u, v, 0.0f); }, [&](float u, float v) {
             const float a = angle(u);
             const float down = longAt(a) * v;
@@ -713,7 +718,7 @@ Style styleOf(const Item& outfit, const Item* hair, bool woman) {
     // Face, eyes and hair belong to the character, everything else to the clothes.
     s.woman = woman;
     s.hair = woman ? rgb(0x2A1B1E) : rgb(0x17141A);
-    s.tips = woman ? rgb(0x4A2A34) : rgb(0x221C26);
+    s.tips = woman ? rgb(0x4A2A34) : rgb(0x3A3038);
     s.iris = woman ? rgb(0x8A5CD8) : rgb(0x4A7AC0);
     const std::string_view id = outfit.id;
     if (id == "crimson") {
@@ -779,11 +784,21 @@ Style styleOf(const Item& outfit, const Item* hair, bool woman) {
         s.energy = rgb(0xFF7A28);
         s.magic = Spark::Shape::kEmber;
     } else if (id == "mage") {
+        s.armored = true;
+        s.warlord = !woman;
         s.art = Art::kDragon;
         s.trim = rgb(0xE8A23A);
         s.gem = rgb(0xFF4A1E);
         s.energy = rgb(0xFF6A1E);
         s.magic = Spark::Shape::kEmber;
+    } else if (id == "angkor") {
+        // These colors also stand in when the file of the model is missing.
+        s.art = Art::kLotus;
+        s.armored = true;
+        s.trim = rgb(0xF0BE50);
+        s.gem = rgb(0xFF3A2E);
+        s.energy = rgb(0xFFC23A);
+        s.magic = Spark::Shape::kStar;
     }
     if (hair != nullptr && std::string_view(hair->id) != "own") {
         s.hair = hair->main;

@@ -71,6 +71,10 @@ private:
     float leap_ = 0.0f;   // the jump: 0 on the spot, 1 out of a run
     float fall_ = 0.0f;   // the fastest speed down in this jump
     int lead_ = 0;
+    bool flip_ = false;       // this jump is a flip
+    bool flipNext_ = false;
+    float jumpWay_ = 0.0f;    // 0 leaves the ground, 0.5 highest, 1 comes down
+    float turnOver_ = 0.0f;   // how far the flip is, in radians
     float switch_ = 0.0f;
     float joy_ = 0.0f;
     int lastGun_ = -1;

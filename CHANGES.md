@@ -1,5 +1,37 @@
 # Changes
 
+## 0.13.0
+
+A warrior for the man, livelier running and jumping, and names for all clothes.
+
+### New files
+
+| File | What it does |
+| --- | --- |
+| `assets/characters/angkor.glb` | Angkor Sun Warrior in three forms: 43,000, 11,000 and 3,300 triangles with his sword |
+| `tools/rig_warrior.py` | Makes him from a figure of 1,457,000 triangles in one piece and without bones |
+
+### Changed files
+
+- `game/catalog.h`, `game/save_data.*`: clothes may have an own body. The warrior is free and the first choice; an old save with the fire robe changes to him once. The other clothes have names of heroes.
+- `game/game.*`, `game/match.*`, `game/skins_screen.cpp`, `scenes/thumbnails.*`: draw him in the lobby, the skins, the small pictures and as one of the bots.
+- `character/gltf*`, `scenes/hero.*`: models with an own sword for one hand and with broader shoulders.
+- `character/character_clothing.cpp`, `character/character_parts.h`: the Living Flame Robe is now the Fire Warlord: plates of black iron, trousers, an open skirt and dark boots.
+- `scenes/hero_motion.*`: running uses the whole body: more lean, turn of the chest, arms and knees. Higher arms and knees in jumps, longer leaps, and a flip in every second jump out of a sprint with free hands.
+- `scenes/lobby_scene.cpp`: the ribbon of light ends below the face. `character/character_face.cpp`: a warmer skin for men.
+- `game/screens.cpp`, `CREDITS.md`, `README.md`, `scripts/check_apk.sh`, `tools/rig_angel.py`: name the figures, check the file, share code.
+
+## 0.12.1
+
+The man looks like a man, and Snow Angel is drawn in the same way as the man, which works on more phones.
+
+- `character/gltf_character.*`: up to 38 bones go to the GPU as plain numbers, like those of the built-in man, no longer as a picture of floating point numbers. If a phone refuses the full shader, a simple one draws her.
+- `game/game.cpp`: a message on the screen says why a character file cannot be used.
+- `character/character_hair.cpp`: short hair for men in place of the ponytail, long locks and crown.
+- `character/character_face.cpp`: broader jaw and brow, thicker neck, tanned skin; no line in front of the ear.
+- `character/character_clothing.cpp`, `character/character_parts.h`: broader shoulders; a short jacket over trousers and tall boots in place of a long robe; no skin through the cloth at the shoulders.
+- `character/character_renderer.cpp`, `scenes/hero.cpp`: the mark on the forehead is only for women.
+
 ## 0.12.0
 
 A new woman, two gun skins with own bodies, and a signed release build.

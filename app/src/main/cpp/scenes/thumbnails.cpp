@@ -238,7 +238,7 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
     }
 }
 
-bool Thumbnails::buildSome(SceneRenderer& renderer, const std::shared_ptr<const character::GltfCharacter>& woman) {
+bool Thumbnails::buildSome(SceneRenderer& renderer, const std::shared_ptr<const character::GltfCharacter>& woman, const std::shared_ptr<const character::GltfCharacter>& warrior) {
     const auto outfits = static_cast<int>(kOutfits.size()) + 1;
     const auto blades = static_cast<int>(kBlades.size());
     const auto pets = static_cast<int>(kPets.size());
@@ -249,6 +249,8 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const std::shared_ptr<const 
         hero.build(female, kOutfits[female ? kFemaleClothes : id], kBlades[0]);
         if (female) {
             hero.useModel(woman);
+        } else if (kOutfits[id].model != nullptr) {
+            hero.useModel(warrior);
         }
         HeroPose pose;
         pose.bladeInHand = true;

@@ -393,7 +393,7 @@ void Game::drawPopup(Ui& ui) {
             break;
         case Popup::kCredits:
             drawMessage(ui, box,
-                        {"Game, 3D models, skies, icons and sounds", "Original work, made for ToToYo", "",
+                        {"Game, world, guns, skies, icons and sounds", "Original work, made for ToToYo", "Snow Angel, Angkor Sun Warrior: own figures",
                          "Font: Aileron by Sora Sagano (CC0)", "Android libraries: AndroidX (Apache 2.0)",
                          "", "Full list: CREDITS.md in the project"});
             if (ui.button("credits done", "CLOSE", single, blue)) {

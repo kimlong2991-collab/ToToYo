@@ -281,7 +281,8 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     const bool dressed = view.skins != nullptr && view.skins->outfit != nullptr && view.skins->outfit->pattern != Pattern::kNone;
     const Vec3 light = dressed ? view.skins->outfit->light.toVec3() : hero.energy();
     renderer.magicCircle({0.0f, 0.022f, 0.0f}, 1.62f, light, 0.55f + 0.35f * view.stage + 0.6f * view.flash);
-    renderer.swirl({0.0f, 0.05f, 0.0f}, 1.95f, 0.62f, light, 0.22f + 0.33f * view.stage + 1.2f * view.flash);
+    // Up to the chest: the face stays clear.
+    renderer.swirl({0.0f, 0.05f, 0.0f}, 1.32f, 0.62f, light, 0.22f + 0.33f * view.stage + 1.2f * view.flash);
     renderer.drawSparks();
 }
 

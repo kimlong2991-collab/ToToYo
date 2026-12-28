@@ -68,13 +68,15 @@ private:
         LobbyScene lobby;
         MatchModels match;
         GLuint sky = 0;
-        // Models that came from files: of the man and of the woman.
-        std::array<bool, 2> modelTried{};
-        std::array<std::shared_ptr<const character::GltfCharacter>, 2> models;
+        // Models that came from files: of the man, of the woman, and of clothes with an own body.
+        std::array<bool, 3> modelTried{};
+        std::array<std::shared_ptr<const character::GltfCharacter>, 3> models;
     };
-    // An own model for one of the two characters: characters/male.glb or characters/female.glb.
+    // characters/male.glb, characters/female.glb or characters/angkor.glb.
     // nullptr: the built-in one is used.
-    std::shared_ptr<const character::GltfCharacter> modelOf(bool woman);
+    enum class Body { kMan, kWoman, kAngkor };
+    std::shared_ptr<const character::GltfCharacter> modelOf(Body body);
+    static Body bodyOf(const SaveData& look);
     // The page of the skins screen.
     enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kPets, kDrops, kSkies };
 

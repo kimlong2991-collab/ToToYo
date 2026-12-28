@@ -171,7 +171,7 @@ void main() {
     vec2 p = way.x > way.z ? vLocal.zy : vLocal.xy;
     if (vKind == 4) {
         paintFace(base, gloss, shine, n, v, wet);
-        if (vUv.x > 0.95) gloss = 0.6;
+        if (abs(vUv.x) > 0.95) gloss = 0.6;
         gloss = min(gloss, 0.52);
     } else if (vKind == 3) {
         gloss = 0.55;
@@ -330,7 +330,7 @@ void main() {
         vec2 card = texture(uStrands, vec2(vUv.x, 1.0 - abs(vUv.y))).rg;
         if (vUv.y >= 0.0 && card.g < 0.38) discard;
         base = mix(uHair, uTips, smoothstep(0.15, 0.95, vColor.a)) * mix(0.55, 1.25, card.r);
-    } else if (vKind == 4 && vUv.x < 0.95) {
+    } else if (vKind == 4 && abs(vUv.x) < 0.95) {
         vec2 f = vec2(abs(vUv.x), vUv.y) * 100.0;
         vec2 at = vec2(min(f.x / 80.0, 0.996) * 0.5 + (uEyes.w > 0.5 ? 0.0 : 0.5), (f.y + 100.0) / 160.0);
         vec4 one = texture(uFace1, at);

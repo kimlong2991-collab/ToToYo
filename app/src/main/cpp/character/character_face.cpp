@@ -41,11 +41,11 @@ Slice sliceAt(float v, bool woman) {
     };
     Slice s{pick(&Slice::y), pick(&Slice::wide), pick(&Slice::front), pick(&Slice::back), pick(&Slice::rise)};
     if (!woman) {
-        // A stronger jaw and a longer chin.
+        // A broad jaw with corners and a longer, wider chin.
         const float low = 1.0f - ramp(-0.070f, 0.0f, s.y);
-        s.wide *= 1.015f - 0.050f * low;
-        s.y -= 0.0075f * low;
-        s.front += 0.0016f * low;
+        s.wide *= 1.030f + 0.115f * bell(s.y + 0.066f, 0.022f) + 0.10f * bell(s.y + 0.094f, 0.010f);
+        s.y -= 0.0095f * low;
+        s.front += 0.0030f * low;
     }
     return s;
 }
@@ -80,7 +80,7 @@ struct Face {
         const float ey = (y + 0.0030f) / 0.0130f;
         out -= mm(4.6f) * std::exp(-(ex * ex * 0.62f + ey * ey * 0.55f));
         out += mm(3.0f) * std::sqrt(std::max(0.0f, 1.0f - ex * ex * 0.80f - ey * ey * 0.72f));
-        out += mm(1.9f) * bell(y - 0.0215f, 0.0080f) * bell(x - 0.030f, 0.019f);   // brow bone
+        out += mm(woman ? 1.9f : 3.8f) * bell(y - 0.0215f, 0.0080f) * bell(x - 0.030f, 0.019f);   // brow bone
         out -= mm(1.5f) * bell(y - 0.0060f, 0.0080f) * bell(x - 0.0135f, 0.0045f);  // corner beside the nose
         out += mm(1.6f) * bell(y + 0.0270f, 0.0130f) * bell(x - 0.0430f, 0.0150f);  // cheek
         // Nose: a fine straight bridge, a small tip that points up a little, soft wings.
@@ -126,7 +126,7 @@ Vec3 skullAt(float around, float down, float lift) {
                          (c >= 0.0f ? pick(&Slice::front) * std::pow(c, 0.70f) : pick(&Slice::back) * std::pow(-c, 0.84f)) * 1.01f} + out * (lift + 0.0010f);
 }
 
-Color skinOf(const Style& style) { return style.woman ? rgb(0xFFE6DC) : rgb(0xF8DACA); }
+Color skinOf(const Style& style) { return style.woman ? rgb(0xFFE6DC) : rgb(0xDDAF8C); }
 
 void addHead(CharacterBuilder& b, const Style& s) {
     const Face face{s.woman};
@@ -136,16 +136,19 @@ void addHead(CharacterBuilder& b, const Style& s) {
     b.sheet(Kind::kFace, [&](float u, float v) { return kSkull + face.at(u, v); }, [&](float u, float v) {
         const Vec3 p = face.at(u, v);
         const bool painted = p.z > 0.006f;
-        return Point{skin.withAlpha(0.0f), painted ? p.x * 10.0f : 1.0f, painted ? p.y * 10.0f : 1.0f, head};
+        return Point{skin.withAlpha(0.0f), painted ? p.x * 10.0f : u < 0.5f ? -1.0f : 1.0f, p.y * 10.0f, head};
     }, s.detail > 1 ? 66 : 38, s.detail > 1 ? 80 : 42);
 
     // Neck. Its lower end belongs to the chest.
-    const float thick = s.woman ? 0.0290f : 0.0380f;
+    const float thick = s.woman ? 0.0290f : 0.0445f;
+    // Short hair shows the neck up to the skull, so it goes further up and back.
+    const float tall = s.woman ? 0.215f : 0.268f;
+    const float back = s.woman ? 0.0f : 0.016f;
     b.sheet(Kind::kSkin, [&](float u, float v) {
         const float a = (u * 2.0f - 1.0f) * kPi;
         const float r = thick * (1.0f + 0.42f * std::pow(1.0f - v, 3.2f) - 0.03f * std::sin(v * kPi));
         const float cord = 0.0016f * bell(std::fabs(a) - 0.55f - 0.55f * v, 0.20f) * (1.0f - v);
-        return Vec3{std::sin(a) * (r + cord), -0.062f + 0.215f * v, std::cos(a) * (r + cord) - 0.014f + 0.018f * v};
+        return Vec3{std::sin(a) * (r + cord), -0.062f + tall * v, std::cos(a) * (r + cord) - 0.014f + 0.018f * v - back * ramp(0.35f, 0.9f, v)};
     }, [&](float, float v) {
         // The head throws a soft shade on it.
         return Point{mix(skin, rgb(0xD69C8C), ramp(0.35f, 0.85f, v) * 0.50f).withAlpha(0.0f), 0.0f, 0.0f, Weights::two(kChest, kHead, ramp(0.05f, 0.55f, v))};

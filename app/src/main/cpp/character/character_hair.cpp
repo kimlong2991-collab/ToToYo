@@ -14,8 +14,12 @@ constexpr Vec3 kSkull{0.0f, 0.212f, 0.004f};
 Vec3 over(float around, float down, float lift) { return skullAt(around, down, lift); }
 
 // The hair line: how far down the hair begins, all around.
-float lineAt(float around) {
+float lineAt(float around, bool woman) {
     const float a = std::fabs(around);
+    if (!woman) {
+        // Straighter in front, short in the neck.
+        return a < 0.95f ? 0.80f + 0.36f * a * a : 1.125f + 0.74f * ramp(0.95f, 2.2f, a);
+    }
     // Like a heart over the forehead, down to the ears, low in the neck.
     const float point = 0.115f * bell(a, 0.15f);
     if (a < 0.95f) {
@@ -70,16 +74,57 @@ public:
 
     void run() {
         cap();
+        if (!s_.woman) {
+            cropped();
+            return;
+        }
         combed();
         front();
         knot();
         back();
-        if (!s_.woman) {
-            tail();
-        }
     }
 
 private:
+    // Short hair of men: layers that grow from the crown, stand up a little and are swept to one side.
+    void cropped() {
+        b_.in(kHead);
+        const int rings = s_.detail > 1 ? 8 : s_.detail > 0 ? 7 : 6;
+        for (int ring = 0; ring < rings; ++ring) {
+            const float from = 0.06f + 1.62f * static_cast<float>(ring) / static_cast<float>(rings);
+            const int count = static_cast<int>((s_.detail > 1 ? 9.0f : 6.0f) + (s_.detail > 1 ? 21.0f : 11.0f) * std::sin(std::min(1.57f, from)));
+            for (int i = 0; i < count; ++i) {
+                const float w = wildOf(i * 17 + ring * 53);
+                const float w2 = wildOf(i * 29 + ring * 31 + 7);
+                const float a = ((static_cast<float>(i) + 0.5f * static_cast<float>(ring % 2) + 0.4f * w) / static_cast<float>(count) * 2.0f - 1.0f) * kPi;
+                const float side = std::fabs(std::remainder(a, 2.0f * kPi));
+                // How far down hair may reach: over the forehead, to the ears, to the neck.
+                const float line = side < 0.85f ? 1.10f + 0.16f * std::sin(side * 7.0f + 0.6f) * side + 0.10f * side : side < 1.32f ? 1.13f + 0.62f * bell(side - 1.16f, 0.13f) : 1.22f + 0.80f * ramp(1.40f, 2.1f, side);
+                if (from > line - 0.22f) {
+                    continue;
+                }
+                const bool front = side < 1.0f;
+                const float end = std::min(line + 0.05f * w2, from + (front ? 0.92f : 0.66f) + 0.16f * w);
+                // The fringe goes to the left, everything else a little around the crown.
+                const float sweep = front ? 0.46f * (1.0f - 0.4f * side) + 0.12f * w2 : 0.14f + 0.10f * w2;
+                const float high = (front ? 0.040f : 0.027f) * (1.0f - 0.30f * from) * (s_.detail > 1 ? 1.0f : 0.80f) + 0.009f * w;
+                const auto at = [&](float t, float lift) { return over(a + sweep * t * t, from + (end - from) * t, lift); };
+                std::vector<Vec3> path{at(0.0f, 0.003f), at(0.22f, high * 0.85f + 0.004f), at(0.50f, high + 0.006f), at(0.78f, high * 0.72f + 0.006f), at(1.0f, (front ? 0.011f : 0.004f) + 0.005f * std::fabs(w2))};
+                Card c;
+                c.width = (s_.detail > 1 ? 0.037f : 0.056f) + 0.010f * w2;
+                c.look = i + ring;
+                c.start = 0.75f;
+                c.point = 0.82f;
+                c.round = 0.42f;
+                c.from = 0.12f;
+                c.to = 0.95f;
+                c.tip1 = 0.55f;
+                c.stacks = s_.detail > 1 ? 9 : 6;
+                c.slices = s_.detail > 1 ? 3 : 2;
+                card(path, c, away, stuck);
+            }
+        }
+    }
+
     // Long hair is never straight.
     static Vec3 wave(const Card& c, float v) {
         const float a = v * 9.0f + static_cast<float>(c.look) * 0.9f;
@@ -91,9 +136,9 @@ private:
     void cap() {
         // Closed below everything else. The rows of strands run from the hair line to the knot.
         b_.in(kHead);
-        b_.sheet(Kind::kHair, [](float u, float v) {
+        b_.sheet(Kind::kHair, [this](float u, float v) {
             const float a = (u * 2.0f - 1.0f) * kPi;
-            return over(a, lineAt(a) * 0.955f * (1.0f - v) + 0.02f, 0.0045f * ramp(0.0f, 0.16f, v) - 0.0010f);
+            return over(a, lineAt(a, s_.woman) * 0.955f * (1.0f - v) + 0.02f, (s_.woman ? 0.0045f : s_.detail > 1 ? 0.0090f : 0.0150f) * ramp(0.0f, 0.16f, v) - (s_.woman || s_.detail > 1 ? 0.0010f : -0.0010f));
         }, [](float u, float v) {
             Point p;
             p.color = Color{}.withAlpha(0.0f);
@@ -104,7 +149,7 @@ private:
             p.v = -(0.05f + 0.40f * v);
             p.weights = Weights::one(kHead);
             return p;
-        }, s_.detail > 0 ? 48 : 18, s_.detail > 0 ? 9 : 5);
+        }, s_.detail > 0 ? 48 : s_.woman ? 18 : 26, s_.detail > 0 ? 9 : s_.woman ? 5 : 7);
     }
 
     void combed() {
@@ -115,7 +160,7 @@ private:
                 const float t = (static_cast<float>(i) + 0.5f * static_cast<float>(layer)) / static_cast<float>(count);
                 const float a = (t * 2.0f - 1.0f) * kPi;
                 const float side = std::fabs(a);
-                const float from = lineAt(a) + (layer == 0 ? 0.030f : -0.10f) + 0.035f * wildOf(i + layer * 50);
+                const float from = lineAt(a, s_.woman) + (layer == 0 ? 0.030f : -0.10f) + 0.035f * wildOf(i + layer * 50);
                 const Vec3 start = over(a, from, 0.0012f);
                 std::vector<Vec3> path{start};
                 const float puff = (s_.woman ? 0.0085f : 0.0065f) + 0.0040f * static_cast<float>(layer) + 0.0025f * wildOf(i + 9);
@@ -219,22 +264,17 @@ private:
     void knot() {
         b_.in(kHead);
         const Color none{};
-        if (s_.woman) {
-            for (const float side : {-1.0f, 1.0f}) {
-                // Two high loops.
-                std::vector<Vec3> loop;
-                for (int k = 0; k <= 16; ++k) {
-                    const float a = static_cast<float>(k) / 16.0f * 2.0f * kPi;
-                    loop.push_back(kKnot + Vec3{side * (0.029f - 0.029f * std::cos(a) + 0.004f), 0.006f + 0.036f * std::sin(a * 0.5f) + 0.013f * std::sin(a), -0.004f + 0.010f * std::sin(a)});
-                }
-                b_.tube(Kind::kHair, loop, [](float v) { return 0.0078f + 0.0052f * std::sin(v * kPi); }, none, s_.detail > 1 ? 14 : 8);
+        for (const float side : {-1.0f, 1.0f}) {
+            // Two high loops.
+            std::vector<Vec3> loop;
+            for (int k = 0; k <= 16; ++k) {
+                const float a = static_cast<float>(k) / 16.0f * 2.0f * kPi;
+                loop.push_back(kKnot + Vec3{side * (0.029f - 0.029f * std::cos(a) + 0.004f), 0.006f + 0.036f * std::sin(a * 0.5f) + 0.013f * std::sin(a), -0.004f + 0.010f * std::sin(a)});
             }
-            b_.tube(Kind::kHair, {kKnot + Vec3{0.0f, -0.010f, 0.0f}, kKnot + Vec3{0.0f, 0.004f, 0.0f}, kKnot + Vec3{0.0f, 0.016f, 0.0f}, kKnot + Vec3{0.0f, 0.021f, 0.0f}},
-                    [](float v) { return 0.0215f * std::sqrt(std::max(0.02f, 1.0f - v * v * 0.98f)); }, none, 16);
-            return;
+            b_.tube(Kind::kHair, loop, [](float v) { return 0.0078f + 0.0052f * std::sin(v * kPi); }, none, s_.detail > 1 ? 14 : 8);
         }
-        b_.tube(Kind::kHair, {kKnot + Vec3{0.0f, -0.012f, 0.0f}, kKnot + Vec3{0.0f, 0.008f, 0.0f}, kKnot + Vec3{0.0f, 0.026f, -0.003f}, kKnot + Vec3{0.0f, 0.040f, -0.010f}},
-                [](float v) { return 0.0230f * std::sqrt(std::max(0.03f, 1.0f - v * v * 0.94f)); }, none, 16);
+        b_.tube(Kind::kHair, {kKnot + Vec3{0.0f, -0.010f, 0.0f}, kKnot + Vec3{0.0f, 0.004f, 0.0f}, kKnot + Vec3{0.0f, 0.016f, 0.0f}, kKnot + Vec3{0.0f, 0.021f, 0.0f}},
+                [](float v) { return 0.0215f * std::sqrt(std::max(0.02f, 1.0f - v * v * 0.98f)); }, none, 16);
     }
 
     static Weights chain(int first, float below, float step) {
@@ -272,39 +312,6 @@ private:
                 card(path, c, [](Vec3 at) { return Vec3{at.x * 17.0f, 0.05f, -1.0f}; }, [](Vec3 at, float) {
                     const float below = kHairRoot.y - at.y;
                     return below < 0.02f ? Weights::one(kHead) : below < 0.09f ? Weights::two(kHead, kHair0, ramp(0.02f, 0.09f, below)) : chain(kHair0, below, kHairStep);
-                });
-            }
-        }
-    }
-
-    // The high tail of warriors: it springs up from the knot and falls to the waist.
-    void tail() {
-        const int layers = s_.detail > 1 ? 3 : s_.detail > 0 ? 2 : 1;
-        const int count = s_.detail > 1 ? 8 : s_.detail > 0 ? 6 : 4;
-        for (int layer = 0; layer < layers; ++layer) {
-            for (int i = 0; i < count; ++i) {
-                const float a = (static_cast<float>(i) + 0.5f * static_cast<float>(layer)) / static_cast<float>(count) * 2.0f * kPi;
-                const float w = wildOf(i * 13 + layer * 41);
-                const float r = 0.020f + 0.012f * static_cast<float>(layer);
-                const float x = std::sin(a);
-                const float z = std::cos(a);
-                const float end = 0.720f + 0.10f * w;
-                std::vector<Vec3> path{kKnot + Vec3{0.010f * x, 0.020f, 0.008f * z - 0.006f}, kKnot + Vec3{0.016f * x, 0.038f + 0.004f * z, 0.008f * z - 0.034f},
-                                       kKnot + Vec3{r * x * 1.1f, 0.012f + 0.006f * z, r * z - 0.078f}, kKnot + Vec3{r * x * 1.5f, -0.110f, r * z * 1.1f - 0.098f},
-                                       kKnot + Vec3{r * x * 1.9f + 0.01f * w, -0.330f, r * z * 1.2f - 0.092f}, kKnot + Vec3{r * x * 1.8f - 0.015f * w, -0.54f, r * z - 0.094f},
-                                       kKnot + Vec3{r * x * 1.1f, -end, r * z * 0.7f - 0.104f}};
-                Card c;
-                c.width = s_.detail > 1 ? 0.042f : 0.052f;
-                c.look = i + layer;
-                c.round = 0.40f;
-                c.start = 0.30f;
-                c.wave = 0.014f;
-                c.point = 0.75f;
-                c.stacks = 22;
-                c.slices = 3;
-                card(path, c, [a](Vec3) { return Vec3{std::sin(a), 0.15f, std::cos(a) - 0.25f}; }, [](Vec3 at, float v) {
-                    const float below = kKnot.y - at.y;
-                    return v < 0.24f ? Weights::two(kHead, kTail0, ramp(0.06f, 0.24f, v)) : chain(kTail0, std::max(0.0f, below), kTailStep);
                 });
             }
         }
@@ -351,59 +358,29 @@ void jewels(CharacterBuilder& b, const Style& s) {
             const float r = 0.0011f * std::sqrt(static_cast<float>(i));
             const Vec3 at{x + 0.002f * side + std::cos(a) * r, 0.140f, 0.004f + std::sin(a) * r};
             b.tube(Kind::kSilk, {at, at + Vec3{std::cos(a) * r * 0.5f, -0.020f, std::sin(a) * r * 0.5f}, at + Vec3{std::cos(a) * r, -0.038f, std::sin(a) * r}}, [](float v) { return 0.0012f - 0.0004f * v; },
-                   (s.woman ? s.trim : mix(s.gem, rgb(0xFFFFFF), 0.3f)).withAlpha(0.0f), 4);
+                   s.trim.withAlpha(0.0f), 4);
         }
     };
-    if (s.woman) {
-        const Color light = mix(s.accent, rgb(0xFFFFFF), 0.72f);
-        const Color deep = mix(s.accent, rgb(0xFFFFFF), 0.18f);
-        flower({-0.0600f, 0.318f, 0.036f}, 0.0300f, -0.70f, -0.35f, deep, light);
-        flower({-0.0760f, 0.288f, 0.016f}, 0.0195f, -1.05f, -0.10f, deep, light);
-        flower({0.0f, 0.354f, -0.014f}, 0.0205f, 0.0f, -0.35f, deep, light);
-        b.in(kHead);
-        b.tube(Kind::kMetal, {{0.012f, 0.342f, 0.006f}, {0.046f, 0.336f, 0.012f}, {0.084f, 0.318f, 0.004f}}, [](float) { return 0.0024f; }, s.trim.withAlpha(0.0f), 8);
-        b.ball(Kind::kMetal, {0.086f, 0.317f, 0.004f}, {0.0050f, 0.0050f, 0.0050f}, s.trim.withAlpha(0.0f), 12, 8);
-        // Strings of pearls that hang from the pin.
-        for (int k = 0; k < 3; ++k) {
-            const auto t = static_cast<float>(k);
-            const Vec3 at{0.070f + 0.008f * t, 0.324f - 0.003f * t, 0.006f};
-            b.tube(Kind::kMetal, {at, at + Vec3{0.006f, -0.030f, 0.006f}, at + Vec3{0.010f, -0.062f - 0.012f * t, 0.004f}}, [](float) { return 0.0008f; }, s.trim.withAlpha(0.0f), 4);
-            for (int i = 0; i < 3 + k; ++i) {
-                const float down = -0.040f - 0.0095f * static_cast<float>(i);
-                b.ball(Kind::kMetal, at + Vec3{0.0075f + 0.0008f * static_cast<float>(i), down, 0.0055f}, {0.0040f, 0.0044f, 0.0040f}, s.trim.withAlpha(0.0f), 9, 7);
-            }
-        }
-        earring(-1.0f);
-        earring(1.0f);
-    } else {
-        // A crown around the knot with leaves of silver or gold, a long pin through it and a stone in front.
-        b.sheet(Kind::kMetal, [](float u, float v) {
-            const float a = (u * 2.0f - 1.0f) * kPi;
-            const float c = std::max(0.0f, std::cos(a));
-            const float leaf = std::pow(std::fabs(std::cos(a * 3.0f)), 1.6f);
-            const float tall = 0.017f + 0.030f * std::pow(c, 5.0f) + 0.012f * leaf * (0.4f + 0.6f * c);
-            const float r = 0.0275f + 0.0055f * v * v;
-            return kKnot + Vec3{std::sin(a) * r, -0.007f + tall * v, std::cos(a) * r - 0.002f};
-        }, [&](float u, float v) { return Point{s.trim.withAlpha(1.0f), u * 0.5f, artRow(Art::kBand, 1.0f - v), head}; }, 60, 6);
-        b.tube(Kind::kMetal, {kKnot + Vec3{-0.024f, -0.008f, 0.012f}, kKnot + Vec3{0.0f, -0.008f, 0.0265f}, kKnot + Vec3{0.024f, -0.008f, 0.012f}}, [](float) { return 0.0030f; }, s.trim.withAlpha(0.0f), 8);
-        b.tube(Kind::kMetal, {kKnot + Vec3{-0.070f, 0.010f, -0.004f}, kKnot + Vec3{0.0f, 0.012f, -0.004f}, kKnot + Vec3{0.066f, 0.010f, -0.004f}}, [](float) { return 0.0022f; }, s.trim.withAlpha(0.0f), 8);
-        b.ball(Kind::kMetal, kKnot + Vec3{-0.072f, 0.010f, -0.004f}, {0.0066f, 0.0060f, 0.0060f}, s.trim.withAlpha(0.0f), 12, 9);
-        b.ball(Kind::kMetal, kKnot + Vec3{0.068f, 0.010f, -0.004f}, {0.0046f, 0.0040f, 0.0040f}, s.trim.withAlpha(0.0f), 10, 7);
-        b.ball(Kind::kGem, kKnot + Vec3{0.0f, 0.013f, 0.0305f}, {0.0066f, 0.0094f, 0.0042f}, s.gem.withAlpha(0.0f), 14, 10);
-        if (s.armored) {
-            // Wings of ice beside the crown.
-            for (const float side : {-1.0f, 1.0f}) {
-                for (int i = 0; i < 3; ++i) {
-                    const float k = static_cast<float>(i);
-                    b.tube(Kind::kGem, {kKnot + Vec3{side * 0.024f, 0.002f, 0.006f}, kKnot + Vec3{side * (0.040f + 0.004f * k), 0.018f + 0.010f * k, 0.002f}, kKnot + Vec3{side * (0.050f + 0.004f * k), 0.044f + 0.012f * k, -0.012f}},
-                           [](float v) { return 0.0042f * (1.0f - v) + 0.0003f; }, mix(s.gem, rgb(0xFFFFFF), 0.35f).withAlpha(0.0f), 5);
-                }
-            }
-        }
-        if (s.detail > 1) {
-            earring(-1.0f);
+    const Color light = mix(s.accent, rgb(0xFFFFFF), 0.72f);
+    const Color deep = mix(s.accent, rgb(0xFFFFFF), 0.18f);
+    flower({-0.0600f, 0.318f, 0.036f}, 0.0300f, -0.70f, -0.35f, deep, light);
+    flower({-0.0760f, 0.288f, 0.016f}, 0.0195f, -1.05f, -0.10f, deep, light);
+    flower({0.0f, 0.354f, -0.014f}, 0.0205f, 0.0f, -0.35f, deep, light);
+    b.in(kHead);
+    b.tube(Kind::kMetal, {{0.012f, 0.342f, 0.006f}, {0.046f, 0.336f, 0.012f}, {0.084f, 0.318f, 0.004f}}, [](float) { return 0.0024f; }, s.trim.withAlpha(0.0f), 8);
+    b.ball(Kind::kMetal, {0.086f, 0.317f, 0.004f}, {0.0050f, 0.0050f, 0.0050f}, s.trim.withAlpha(0.0f), 12, 8);
+    // Strings of pearls that hang from the pin.
+    for (int k = 0; k < 3; ++k) {
+        const auto t = static_cast<float>(k);
+        const Vec3 at{0.070f + 0.008f * t, 0.324f - 0.003f * t, 0.006f};
+        b.tube(Kind::kMetal, {at, at + Vec3{0.006f, -0.030f, 0.006f}, at + Vec3{0.010f, -0.062f - 0.012f * t, 0.004f}}, [](float) { return 0.0008f; }, s.trim.withAlpha(0.0f), 4);
+        for (int i = 0; i < 3 + k; ++i) {
+            const float down = -0.040f - 0.0095f * static_cast<float>(i);
+            b.ball(Kind::kMetal, at + Vec3{0.0075f + 0.0008f * static_cast<float>(i), down, 0.0055f}, {0.0040f, 0.0044f, 0.0040f}, s.trim.withAlpha(0.0f), 9, 7);
         }
     }
+    earring(-1.0f);
+    earring(1.0f);
     // Two silk ribbons fly from the knot.
     for (const float side : {-1.0f, 1.0f}) {
         b.in(kHead);
@@ -436,7 +413,7 @@ Vec3 along(const std::vector<Vec3>& points, float v) {
 void addHair(CharacterBuilder& b, const Style& s) {
     b.in(kHead);
     Hairdresser(b, s).run();
-    if (s.detail > 0) {
+    if (s.detail > 0 && s.woman) {
         jewels(b, s);
     }
 }

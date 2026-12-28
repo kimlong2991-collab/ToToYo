@@ -22,6 +22,7 @@ constexpr const char* kReloadNames[kReloadStyles] = {"Classic", "Flip", "Spin"};
 struct HeroPose {
     Vec3 hips{0.0f, 0.93f, 0.0f};
     float hipsLean = 0.0f;
+    float flip = 0.0f;       // the whole body turns over forward, -pi to pi
     float spineLean = 0.0f;
     float spineTurn = 0.0f;
     float headTurn = 0.0f;
@@ -105,7 +106,7 @@ public:
     // A simple form of the same character, for the distance.
     void buildFar(bool woman, const Item& outfit);
     // Uses a model from a .glb file instead of the built-in one, until the next build.
-    void useModel(std::shared_ptr<const character::GltfCharacter> model) { file_ = std::move(model); }
+    void useModel(std::shared_ptr<const character::GltfCharacter> model);
     void destroy();
     // gear is needed only when something is held or worn.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
