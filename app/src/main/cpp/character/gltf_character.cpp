@@ -344,7 +344,7 @@ void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action befo
     drawParts(renderer, rows, lod, true, nullptr);
 }
 
-void GltfCharacter::drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look) const {
+void GltfCharacter::drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look, int lod) const {
     if (parts_.empty() || !rigged_) {
         return;
     }
@@ -362,7 +362,11 @@ void GltfCharacter::drawRigged(SceneRenderer& renderer, const std::array<Mat4, k
             }
         }
     }
-    drawParts(renderer, rows, 0, staff != nullptr, &look);
+    drawParts(renderer, rows, lod, staff != nullptr, &look);
+}
+
+bool GltfCharacter::hasStaff() const {
+    return std::any_of(parts_.begin(), parts_.end(), [](const Part& part) { return part.staff; });
 }
 
 void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look) const {

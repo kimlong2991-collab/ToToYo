@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.11.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 6 of 6, version 0.12.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -29,12 +29,15 @@ Sunny Farm and Lotus Lake. Lotus Lake lies north of the town, with lotus on the 
 along the streets. Petals fall below the trees and lie on the ground.
 
 **Skins.** The SKINS button in the lobby opens pages for clothes, hair, weapons, blades, rides,
-backpacks, pets, drop styles and skies. There are 19 finishes in four qualities. A finish that you
+backpacks, pets, drop styles and skies. There are 21 finishes in four qualities. A finish that you
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
-**Characters.** There are two: Male and Female. CHARACTER in the lobby changes between them. All eleven clothes fit
-both, and each has an own light and an own color for the first sword. Faces blink, look around and show feelings.
-Hair, ribbons, sleeves and skirts move with springs. A finger turns the character freely.
+**Characters.** There are two, and CHARACTER in the lobby changes between them. The man has eleven clothes and nine hair
+colors. The woman is Snow Angel: cat ears, wings, a tail and one own look. Clothes and hair skins are for the man; guns,
+blades, backpacks, pets and vehicles are for both. A finger turns the character freely.
+
+**AK-47 Golden Naga and QBZ Moon Lotus.** Two gun skins with an own body for all five rifles of the section AR. On other
+things they are a finish. They come only from the Lucky Draw.
 
 **Dragon Light.** Fire, Ice and Gold Dragon Light are gun skins with a dragon of light that winds around the gun. With
 every shot a second one leaps out of the barrel. They are not for sale: they come only from the Lucky Draw.
@@ -103,7 +106,7 @@ until high refresh rate is turned on in the phone's display or game settings.
 
 ## Use your own 3D characters
 
-The two characters are built in code. A model from Blender or another program can take the place of one:
+The man is built in code, the woman is `app/src/main/assets/characters/female.glb`. A model from Blender or another program can take the place of one:
 
 1. Export it as **glTF 2.0 Binary (.glb)** with skin, animations and PNG pictures. No Draco or other compression.
    The character stands on the ground, looks along +Z in glTF (Blender's own export does this) and any size is fine.
@@ -115,10 +118,12 @@ The two characters are built in code. A model from Blender or another program ca
    Meshes whose names end with `_LOD1` or `_LOD2` are for the distance.
 
 Use only models that you made or that are CC0, and add them to `CREDITS.md`. A file that cannot be used is
-written to the Android log, and the built-in character stays. Bots always use the built-in ones.
+written to the Android log, and the built-in character stays. Bots use the same woman, in simpler forms.
 
 A model without clips can use every movement of the game, if its joints have the names of the game's own bones:
 `totoyo.hips`, `totoyo.chest`, `totoyo.head` and so on, as listed in `character/gltf_character.cpp`.
+Snow Angel was made this way from a dense figure without bones: `tools/simplify.cpp` makes it lighter and
+`tools/rig_angel.py` adds bones, three forms, longer clothes and the painted face.
 
 ## Run the game on a Linux PC
 
@@ -144,23 +149,20 @@ To change the data: raise `VERSION` in `tools/build_data_pack.py`, run
 and publish the new file. Never replace a file that is already published, because older apps
 still expect it.
 
-## Signed release build (optional)
+## Signed release build
 
-Create a key once and keep a safe copy. Without the same key you cannot update a released app.
+Run this once, on a phone in Termux or on a computer:
 
-    keytool -genkeypair -v -keystore totoyo-release.jks -alias totoyo -keyalg RSA -keysize 4096 -validity 10000
-    base64 -w 0 totoyo-release.jks
+    pkg install openjdk-17 gh
+    bash scripts/make_keystore.sh
 
-In GitHub open **Settings > Secrets and variables > Actions** and add:
+It makes a signing key in `~/totoyo-keys` with a strong random password, and stores it in the repo as four encrypted
+GitHub secrets (`TOTOYO_KEYSTORE_BASE64`, `TOTOYO_KEYSTORE_PASSWORD`, `TOTOYO_KEY_ALIAS`, `TOTOYO_KEY_PASSWORD`).
+From then on every run also uploads `ToToYo-release-apk`.
 
-| Secret | Value |
-| --- | --- |
-| `TOTOYO_KEYSTORE_BASE64` | The long text printed by `base64` |
-| `TOTOYO_KEYSTORE_PASSWORD` | The keystore password |
-| `TOTOYO_KEY_ALIAS` | `totoyo` |
-| `TOTOYO_KEY_PASSWORD` | The key password (the same as the keystore password for a new key) |
-
-The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
+Keep a private copy of `~/totoyo-keys`. Without the same key a released app can never be updated. The key and its password
+must never be in the repo. The release app is another app than the debug one: both can be installed, and each has its
+own coins and skins.
 
 ## Folders
 
@@ -180,3 +182,4 @@ The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
 | `data` | Version and checksum of the game data |
 | `tools` | Scripts that make the font file, the sounds, the painted textures and the game data |
 | `scripts/check_apk.sh` | Checks the finished APK |
+| `scripts/make_keystore.sh` | Makes the signing key and gives it to GitHub |

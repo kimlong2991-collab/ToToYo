@@ -27,6 +27,13 @@ public:
     const Mesh& gun(int id) const { return whole_[static_cast<std::size_t>(id)]; }
     const Mesh& gunBody(int id) const { return bodies_[static_cast<std::size_t>(id)]; }
     const Mesh& gunMagazine(int id) const { return magazines_[static_cast<std::size_t>(id)]; }
+    // The same with a finish on it, which may bring another body.
+    static int bodyOf(int id, const Finish* finish) { return finish != nullptr && gunOf(id).section == Section::kAR ? finish->body : 0; }
+    const Mesh& gun(int id, const Finish* finish) const { return special(whole_, specials_[0], id, finish); }
+    const Mesh& gunBody(int id, const Finish* finish) const { return special(bodies_, specials_[1], id, finish); }
+    const Mesh& gunMagazine(int id, const Finish* finish) const { return special(magazines_, specials_[2], id, finish); }
+    // Another body has its own colors, so nothing is painted over it.
+    static const Finish* paintOf(int id, const Finish* finish) { return bodyOf(id, finish) > 0 ? nullptr : finish; }
     static Vec3 muzzleOf(int id);
     // The dragon of light around a gun with such a finish. shot goes from 1 to 0 after a shot.
     static void dragon(SceneRenderer& renderer, int id, const Finish* finish, const Mat4& place, float shot = 0.0f);
@@ -43,6 +50,13 @@ public:
     static constexpr Vec3 kRifleFront{0.0f, 0.005f, 0.33f};  // place of the other hand
 
 private:
+    using Specials = std::array<Mesh, kGunBodies>;
+    static const Mesh& special(const std::array<Mesh, kGunCount>& own, const Specials& others, int id, const Finish* finish) {
+        const int body = bodyOf(id, finish);
+        return body > 0 ? others[static_cast<std::size_t>(body - 1)] : own[static_cast<std::size_t>(id)];
+    }
+
+    std::array<Specials, 3> specials_;  // whole, without magazine, only the magazine
     std::array<Mesh, kCharms.size()> charms_;
     std::array<Mesh, kGunCount> whole_;
     std::array<Mesh, kGunCount> bodies_;

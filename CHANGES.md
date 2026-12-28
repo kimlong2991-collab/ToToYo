@@ -1,5 +1,37 @@
 # Changes
 
+## 0.12.0
+
+A new woman, two gun skins with own bodies, and a signed release build.
+
+### Work for each picture
+
+Counted on a computer, a fight with seven bots nearby:
+
+| | 0.11.0 | 0.12.0 |
+| --- | --- | --- |
+| Triangles, high | 799,937 | 736,449 |
+| Triangles, medium | 623,435 | 559,947 |
+| Triangles, low | 360,355 | 340,600 |
+
+### New files
+
+| File | What it does |
+| --- | --- |
+| `assets/characters/female.glb` | Snow Angel in three forms: 36,000, 9,000 and 2,600 triangles |
+| `tools/simplify.cpp`, `tools/rig_angel.py` | Make her from a figure of 500,000 triangles without bones |
+| `scripts/make_keystore.sh` | Makes the signing key once and stores it as encrypted GitHub secrets |
+
+### Changed files
+
+- `game/catalog.h`, `game/game.*`, `game/save_data.cpp`, `game/screens.cpp`, `game/skins_screen.cpp`, `game/backpack_screen.cpp`, `scenes/thumbnails.*`: the woman has one own look; clothes and hair are for the man.
+- `character/gltf_character.*`, `scenes/hero.cpp`: characters with the bones of the game have forms for the distance and carry the normal swords.
+- `game/match.*`: women among the bots look like her.
+- `game/finishes.h`, `scenes/guns.*`, `scenes/gear.*`: AK-47 Golden Naga and QBZ Moon Lotus.
+- `game/lucky.cpp`, `game/lucky_screen.cpp`: both are shown in the Lucky Draw.
+- `.github/workflows/android.yml`: tells when the signing key is missing.
+- `app/build.gradle.kts`, `scripts/check_apk.sh`, `README.md`, `CREDITS.md`, `tests/core_tests.cpp`, `tests/battle_tests.cpp`.
+
 ## 0.11.0
 
 Two characters with clothes for both, dragons of light on guns, and flowers all over the island.

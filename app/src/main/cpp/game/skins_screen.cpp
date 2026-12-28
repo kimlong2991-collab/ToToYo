@@ -86,7 +86,7 @@ void Game::openWardrobe(Wardrobe wardrobe) {
 void Game::chooseItem(std::size_t item) {
     item_ = item;
     SkinKind kind{};
-    finish_ = pageKind(&kind) ? save_.finishOn(kind, item) : 0;
+    finish_ = pageKind(&kind) && !(save_.woman && kind == SkinKind::kOutfit) ? save_.finishOn(kind, item) : 0;
     cardScroll_ = 0.0f;
     newCards_ = true;
     applyLook();
@@ -115,6 +115,9 @@ void Game::drawSkins(Ui& ui) {
     Shelf shelf{};
     const bool hasFinishes = pageKind(&kind);
     const bool onShelf = pageShelf(&shelf);
+    // The woman has one look, so there is nothing to choose on these two pages.
+    const bool herClothes = save_.woman && wardrobe_ == Wardrobe::kOutfits;
+    const bool herHair = save_.woman && wardrobe_ == Wardrobe::kHair;
 
     // Pages on the right edge.
     const Rect rail{ui.right() - 118.0f + slide, 118.0f, 118.0f, 758.0f};
@@ -149,6 +152,8 @@ void Game::drawSkins(Ui& ui) {
                     items.push_back(i);
                 }
             }
+        } else if (herClothes) {
+            items.push_back(item_);
         } else {
             for (std::size_t i = 0; i < SaveData::itemsOf(kind); ++i) {
                 items.push_back(i);
@@ -205,7 +210,9 @@ void Game::drawSkins(Ui& ui) {
             }
             for (std::size_t i = 0; i < items.size(); ++i) {
                 const Rect r = place(i);
-                if (seen(r)) {
+                if (seen(r) && herClothes) {
+                    pictures.drawWoman(draw, {r.centerX() - 60.0f, r.y - 4.0f, 120.0f, 120.0f});
+                } else if (seen(r)) {
                     pictures.drawItem(draw, {r.centerX() - 60.0f, r.y - 4.0f, 120.0f, 120.0f}, kind, items[i]);
                 }
             }
@@ -214,11 +221,11 @@ void Game::drawSkins(Ui& ui) {
                 if (!seen(r)) {
                     continue;
                 }
-                const std::string_view name = kind == SkinKind::kGun ? gunOf(static_cast<int>(items[i])).name : kind == SkinKind::kRide ? kRides[items[i]] : itemsOn(shelf).items[items[i]].name;
+                const std::string_view name = herClothes ? kFemaleName : kind == SkinKind::kGun ? gunOf(static_cast<int>(items[i])).name : kind == SkinKind::kRide ? kRides[items[i]] : itemsOn(shelf).items[items[i]].name;
                 draw.panel({r.x + 2.0f, r.bottom() - 40.0f, r.w - 4.0f, 38.0f}, {rgb(0x0A1230).withAlpha(0.0f), rgb(0x0A1230).withAlpha(0.9f)});
                 const float size = 20.0f * std::min(1.0f, (r.w - 16.0f) / font_.measure(Face::kTitle, 20.0f, name));
                 ui.label(name, r.x + 8.0f, r.bottom() - 17.0f, size, colors::kWhite, Align::kLeft, Face::kTitle);
-                if (onShelf && !save_.owns(shelf, items[i])) {
+                if (onShelf && !herClothes && !save_.owns(shelf, items[i])) {
                     draw.icon(Icon::kLock, r.right() - 24.0f, r.y + 24.0f, 30.0f, colors::kGoldLight);
                 } else if (onShelf && save_.wornOn(shelf) == items[i]) {
                     draw.polygon({{r.x, r.y}, {r.x + 44.0f, r.y}, {r.x, r.y + 44.0f}}, colors::kGold);
@@ -291,7 +298,7 @@ void Game::drawSkins(Ui& ui) {
             cards.push_back({i, kCharms[i].name, kCharms[i].quality, kCharms[i].price, save_.ownsCharm(i), save_.charm == i});
         }
     } else if (hasFinishes) {
-        for (std::size_t i = 0; i < kFinishes.size(); ++i) {
+        for (std::size_t i = 0; i < (herClothes ? 1 : kFinishes.size()); ++i) {
             const Finish& f = kFinishes[i];
             const bool owned = save_.ownsFinish(i);
             if ((filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || !onlyMine_)) {
@@ -299,7 +306,7 @@ void Game::drawSkins(Ui& ui) {
             }
         }
     } else {
-        for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
+        for (std::size_t i = 0; i < (herHair ? 0 : itemsOn(shelf).count); ++i) {
             const Item& it = itemsOn(shelf).items[i];
             cards.push_back({i, it.name, LuckyDraw::qualityOf(it.price), it.price, save_.owns(shelf, i), save_.wornOn(shelf) == i});
         }
@@ -356,7 +363,7 @@ void Game::drawSkins(Ui& ui) {
         ui.label(kQualities[static_cast<std::size_t>(card.quality)].name, r.right() - 14.0f, r.y + 22.0f, 20.0f, mix(color, colors::kWhite, 0.4f), Align::kRight, Face::kTitle);
         if (card.owned) {
             ui.label(card.worn ? "In use" : "Owned", r.right() - 14.0f, r.bottom() - 22.0f, 20.0f, card.worn ? colors::kGreen : colors::kSoft, Align::kRight);
-        } else if (hasFinishes && !ornaments_ && kFinishes[card.id].dragon) {
+        } else if (hasFinishes && !ornaments_ && kFinishes[card.id].onlyDrawn()) {
             ui.label("Lucky Draw", r.right() - 14.0f, r.bottom() - 22.0f, 21.0f, colors::kGoldLight, Align::kRight, Face::kTitle);
         } else {
             const std::string price = number(card.price);
@@ -370,7 +377,7 @@ void Game::drawSkins(Ui& ui) {
     }
     draw.unclip();
     if (cards.empty()) {
-        ui.label("Nothing here yet.", area.centerX(), area.centerY(), 26.0f, colors::kSoft, Align::kCenter);
+        ui.label(herHair ? "Snow Angel keeps her own hair." : "Nothing here yet.", area.centerX(), area.centerY(), 26.0f, colors::kSoft, Align::kCenter);
     }
     if (clicked != 999 && clicked != chosen) {
         if (ornaments_) {
@@ -382,14 +389,18 @@ void Game::drawSkins(Ui& ui) {
         }
         return;
     }
-    drawSkinAction(ui, {panel.x + 12.0f, panel.bottom() - 90.0f, panel.w - 24.0f, 78.0f});
+    if (herClothes || herHair) {
+        ui.button("skin worn", "IN USE", {panel.x + 12.0f, panel.bottom() - 90.0f, panel.w - 24.0f, 78.0f}, colors::kGreen, 34.0f);
+    } else {
+        drawSkinAction(ui, {panel.x + 12.0f, panel.bottom() - 90.0f, panel.w - 24.0f, 78.0f});
+    }
 
     if (wardrobe_ == Wardrobe::kOutfits) {
         drawHeroCard(ui);
     }
 
     // What is looked at, below the hero.
-    const std::string_view name = kind == SkinKind::kGun && hasFinishes ? gunOf(static_cast<int>(item_)).name
+    const std::string_view name = herClothes || herHair ? kFemaleName : kind == SkinKind::kGun && hasFinishes ? gunOf(static_cast<int>(item_)).name
                                   : kind == SkinKind::kRide && hasFinishes ? kRides[item_] : itemsOn(shelf).items[item_].name;
     const float x = (ui.left() + panel.x - slide) * 0.5f;
     ui.title(name, x, 806.0f, 40.0f, colors::kWhite.withAlpha(panelOpen_));
@@ -403,15 +414,15 @@ void Game::drawSkins(Ui& ui) {
 // The two characters, what the clothes are, and buttons to see all sides.
 void Game::drawHeroCard(Ui& ui) {
     UiRenderer& draw = ui.draw();
-    const Item& it = kOutfits[item_];
-    const ClothesStory& story = kStories[item_];
-    const Quality quality = LuckyDraw::qualityOf(it.price);
+    const char* const title = save_.woman ? kFemaleName : kOutfits[item_].name;
+    const ClothesStory& story = save_.woman ? kFemaleStory : kStories[item_];
+    const Quality quality = save_.woman ? Quality::kMythic : LuckyDraw::qualityOf(kOutfits[item_].price);
     const Color color = kQualities[static_cast<std::size_t>(std::max(quality, Quality::kEpic))].color;
     const float open = panelOpen_;
     const Rect box{ui.left() - (1.0f - open) * 380.0f, 150.0f, 318.0f, 414.0f};
     draw.panel(box, {rgb(0x1E1450).withAlpha(0.72f * open), rgb(0x0A0A2A).withAlpha(0.72f * open), mix(color, colors::kWhite, 0.2f).withAlpha(0.55f * open), 2.0f, 8.0f, 0.0f});
     draw.panel({box.x, box.y, 6.0f, box.h}, {color, mix(color, rgb(0x2A1A6A), 0.6f)});
-    // Male or female: the same clothes fit both.
+    // Male or female.
     const float half = (box.w - 52.0f) * 0.5f;
     for (std::size_t i = 0; i < kBodies.size(); ++i) {
         const Rect r{box.x + 22.0f + static_cast<float>(i) * (half + 8.0f), box.y + 18.0f, half, 64.0f};
@@ -424,16 +435,15 @@ void Game::drawHeroCard(Ui& ui) {
         if (ui.touch(std::string("body ") + kBodies[i], r).clicked && !on) {
             save_.woman = i == 1;
             store();
-            newCards_ = true;
-            applyLook();
+            chooseItem(save_.wornOn(Shelf::kOutfit));
         }
     }
     const char* rank = kQualities[static_cast<std::size_t>(std::max(quality, Quality::kEpic))].name;
     const Rect tag{box.x + 22.0f, box.y + 100.0f, font_.measure(Face::kTitle, 20.0f, rank) + 26.0f, 30.0f};
     draw.panel(tag, {mix(color, colors::kWhite, 0.25f), color, {}, 0.0f, 5.0f, 0.0f});
     ui.label(rank, tag.centerX(), tag.centerY(), 20.0f, colors::kInk, Align::kCenter, Face::kTitle);
-    const float size = 36.0f * std::min(1.0f, (box.w - 40.0f) / font_.measure(Face::kTitle, 36.0f, it.name));
-    ui.label(it.name, box.x + 22.0f, box.y + 160.0f, size, colors::kWhite, Align::kLeft, Face::kTitle);
+    const float size = 36.0f * std::min(1.0f, (box.w - 40.0f) / font_.measure(Face::kTitle, 36.0f, title));
+    ui.label(title, box.x + 22.0f, box.y + 160.0f, size, colors::kWhite, Align::kLeft, Face::kTitle);
     ui.label(story.power, box.x + 22.0f, box.y + 196.0f, 21.0f, mix(color, colors::kWhite, 0.55f));
     float y = box.y + 236.0f;
     for (const char* line : story.lines) {
@@ -510,7 +520,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
         }
     }
     const bool finishOwned = !hasFinishes || save_.ownsFinish(finish_);
-    if (!finishOwned && kFinishes[finish_].dragon) {
+    if (!finishOwned && kFinishes[finish_].onlyDrawn()) {
         // Not for sale: only the stars have it.
         if (ui.button("skin draw", "IN LUCKY DRAW", rect, colors::kGold, 34.0f)) {
             openPopup(Popup::kLucky);
@@ -563,9 +573,9 @@ void Game::drawSlides(Ui& ui) {
         Color dark;
         Color light;
     };
-    constexpr Slide kSlides[] = {{"LUCKY DRAW", "Dragon Light", "DRAW FREE", rgb(0x3A0A10), rgb(0xFF5A28)},
+    constexpr Slide kSlides[] = {{"LUCKY DRAW", "AK-47 and QBZ", "DRAW FREE", rgb(0x3A0A10), rgb(0xFF5A28)},
                                  {"MYTHIC FINISH", "Angkor Glory", "LOOK", rgb(0x3A0C14), rgb(0xE8A030)},
-                                 {"CHARACTER", "Male or Female", "CHOOSE", rgb(0x2A1050), rgb(0xE86AC0)},
+                                 {"NEW CHARACTER", "Snow Angel", "CHOOSE", rgb(0x2A1050), rgb(0xE86AC0)},
                                  {"NEW HAIR", "Colors of the sky", "TRY IT", rgb(0x0C2C50), rgb(0x4AC0F0)},
                                  {"LEGENDARY", "Frozen Heart", "LOOK", rgb(0x0E3458), rgb(0x9ADCFF)}};
     constexpr int kCount = 5;
@@ -620,7 +630,7 @@ void Game::drawSlides(Ui& ui) {
         switch (which) {
             case 0: pictures.drawFeature(draw, art, 0); break;
             case 1: pictures.drawFeature(draw, art, 1); break;
-            case 2: pictures.drawItem(draw, art, SkinKind::kOutfit, 8); break;
+            case 2: pictures.drawWoman(draw, art); break;
             case 3: pictures.drawHair(draw, art, 8); break;
             default: pictures.drawFeature(draw, art, 4); break;
         }

@@ -102,7 +102,7 @@ jobs:
             echo "ready=true" >> "$GITHUB_OUTPUT"
           else
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            echo "Signing secrets are not set, so the release build is skipped."
+            echo "::warning title=No release APK::Run scripts/make_keystore.sh once to make a signing key. Only the debug APK was built."
           fi
 
       - name: Build signed release APK

@@ -17,7 +17,7 @@ constexpr int kFirstScope = 10;
 constexpr int kFirstGun = kGearCount + static_cast<int>(kPacks.size()) * 3;
 
 constexpr int kFirstOutfit = kFirstGun + static_cast<int>(kGunCount) - 1;
-constexpr int kFirstBlade = kFirstOutfit + static_cast<int>(kOutfits.size()) * 2;  // men first, then women
+constexpr int kFirstBlade = kFirstOutfit + static_cast<int>(kOutfits.size()) + 1;  // for men, then the woman
 constexpr int kFirstPet = kFirstBlade + static_cast<int>(kBlades.size());
 constexpr int kFirstRide = kFirstPet + static_cast<int>(kPets.size());
 constexpr int kFirstFeature = kFirstRide + 2;
@@ -183,9 +183,9 @@ void Thumbnails::model(SceneRenderer& renderer, const GearModels& gear, const Ve
         vehicles.drawAt(renderer, vehicle, place, finish);
         return;
     }
-    renderer.finish(finish);
+    renderer.finish(kind == SkinKind::kGun ? GearModels::paintOf(static_cast<int>(item), finish) : finish);
     if (kind == SkinKind::kGun) {
-        renderer.mesh(gear.gun(static_cast<int>(item)), place);
+        renderer.mesh(gear.gun(static_cast<int>(item), finish), place);
         if (static_cast<int>(item) == kDragonId) {
             renderer.finish(nullptr);
             renderer.mesh(gear[Gear::kRedDot], place);
@@ -222,7 +222,7 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
         std::size_t item;
         std::size_t finish;
     };
-    constexpr Show kShows[] = {{SkinKind::kGun, 1, 16}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 17}, {SkinKind::kGun, 1, 18}, {SkinKind::kRide, 0, 12}};
+    constexpr Show kShows[] = {{SkinKind::kGun, 1, 20}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 19}, {SkinKind::kGun, 1, 16}, {SkinKind::kRide, 0, 12}};
     for (int i = 0; i < 5; ++i) {
         const Show& show = kShows[i];
         render(renderer, small_, kFirstFeature + i, lookOf(show.kind, show.item),
@@ -238,14 +238,18 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
     }
 }
 
-bool Thumbnails::buildSome(SceneRenderer& renderer) {
-    const auto outfits = static_cast<int>(kOutfits.size()) * 2;
+bool Thumbnails::buildSome(SceneRenderer& renderer, const std::shared_ptr<const character::GltfCharacter>& woman) {
+    const auto outfits = static_cast<int>(kOutfits.size()) + 1;
     const auto blades = static_cast<int>(kBlades.size());
     const auto pets = static_cast<int>(kPets.size());
     if (built_ < outfits) {
         Hero hero;
         const auto id = static_cast<std::size_t>(built_);
-        hero.build(id >= kOutfits.size(), kOutfits[id % kOutfits.size()], kBlades[0]);
+        const bool female = id == kOutfits.size();
+        hero.build(female, kOutfits[female ? kFemaleClothes : id], kBlades[0]);
+        if (female) {
+            hero.useModel(woman);
+        }
         HeroPose pose;
         pose.bladeInHand = true;
         render(renderer, small_, kFirstOutfit + built_, lookOf(SkinKind::kOutfit, 0), [&](const Mat4& place) { hero.draw(renderer, place, pose); });
@@ -267,7 +271,7 @@ bool Thumbnails::buildSome(SceneRenderer& renderer) {
         // From the side, so that the long hair and its color can be seen.
         const int id = built_ - outfits - blades - pets;
         Hero hero;
-        hero.build(true, kOutfits[8], kBlades[0], 2, &kHairs[static_cast<std::size_t>(id)]);
+        hero.build(false, kOutfits[8], kBlades[0], 2, &kHairs[static_cast<std::size_t>(id)]);
         HeroPose pose;
         pose.bladeInHand = true;
         pose.headTurn = 0.35f;
@@ -376,13 +380,14 @@ void Thumbnails::drawItem(UiRenderer& ui, Rect square, SkinKind kind, std::size_
     switch (kind) {
         case SkinKind::kGun: drawGun(ui, square, id, opacity); break;
         case SkinKind::kPack: drawPack(ui, square, item, 3, opacity); break;
-        case SkinKind::kOutfit: cell(ui, square, kFirstOutfit + id + (woman_ ? static_cast<int>(kOutfits.size()) : 0), opacity); break;
+        case SkinKind::kOutfit: cell(ui, square, kFirstOutfit + id, opacity); break;
         case SkinKind::kBlade: cell(ui, square, kFirstBlade + id, opacity); break;
         case SkinKind::kPet: cell(ui, square, kFirstPet + id, opacity); break;
         case SkinKind::kRide: cell(ui, square, kFirstRide + id, opacity); break;
     }
 }
 
+void Thumbnails::drawWoman(UiRenderer& ui, Rect square, float opacity) const { cell(ui, square, kFirstOutfit + static_cast<int>(kOutfits.size()), opacity); }
 void Thumbnails::drawFeature(UiRenderer& ui, Rect square, int which, float opacity) const { cell(ui, square, kFirstFeature + which, opacity); }
 
 void Thumbnails::drawFinish(UiRenderer& ui, Rect square, std::size_t finish, float opacity) const { cell(ui, square, kFirstFinish + static_cast<int>(finish), opacity); }

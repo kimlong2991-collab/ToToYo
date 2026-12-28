@@ -219,6 +219,195 @@ void rocketModel(MeshBuilder& b, const Mat4& at) {
     b.place(Mat4::identity());
 }
 
+namespace {
+
+const Color kPearl = rgb(0xEEEAF6);
+const Color kViolet = rgb(0x6A48C8);
+const Color kMoon = rgb(0xC09CFF);
+const Color kEmerald = rgb(0x0F5E48);
+const Color kEmeraldLight = rgb(0x2EA880);
+const Color kNagaLight = rgb(0x5CFFB4);
+
+// A flower on both sides of a gun, seen from the side.
+void lotusSign(MeshBuilder& b, float z, float y, float size, float half) {
+    for (const float s : {-1.0f, 1.0f}) {
+        for (int ring_ = 0; ring_ < 2; ++ring_) {
+            const int count = ring_ == 0 ? 7 : 5;
+            for (int i = 0; i < count; ++i) {
+                const float a = (static_cast<float>(i) - static_cast<float>(count - 1) * 0.5f) * (ring_ == 0 ? 0.42f : 0.36f);
+                const float r = size * (ring_ == 0 ? 1.0f : 0.68f);
+                const auto at = [&](float along, float aside) {
+                    return Vec3{s * (half + 0.0015f + 0.001f * static_cast<float>(ring_)), y + std::cos(a) * along - std::sin(a) * aside, z + std::sin(a) * along + std::cos(a) * aside};
+                };
+                b.paintGlowing(ring_ == 0 ? mix(kMoon, kViolet, 0.35f) : mix(kMoon, rgb(0xFFFFFF), 0.65f));
+                const Vec3 p[4] = {at(0.0f, 0.0f), at(r * 0.55f, r * 0.17f), at(r, 0.0f), at(r * 0.55f, -r * 0.17f)};
+                s > 0.0f ? b.quad(p[0], p[1], p[2], p[3]) : b.quad(p[3], p[2], p[1], p[0]);
+                s > 0.0f ? b.quad(p[3], p[2], p[1], p[0]) : b.quad(p[0], p[1], p[2], p[3]);
+            }
+        }
+    }
+}
+
+// A naga head with an open hood. The neck starts at the place and looks to +z.
+void nagaHead(MeshBuilder& b, Vec3 at, float size, float lift) {
+    b.paint(kGold);
+    b.tube({at, at + Vec3{0.0f, lift * 0.55f, size * 0.10f}, at + Vec3{0.0f, lift, size * 0.55f}, at + Vec3{0.0f, lift * 0.92f, size * 1.05f}},
+           [size](float v) { return size * (0.17f + 0.07f * std::sin(v * 3.0f)) * (v > 0.9f ? 0.6f : 1.0f); }, 8);
+    // The hood stands behind the head like a flame.
+    b.place(Mat4::translation(at + Vec3{0.0f, lift * 0.70f, size * 0.12f}));
+    b.paint(kEmeraldLight);
+    b.plate({{-0.10f * size, -0.45f * size}, {0.10f * size, -0.45f * size}, {0.40f * size, 0.05f * size}, {0.30f * size, 0.50f * size}, {0.0f, 1.0f * size}, {-0.30f * size, 0.50f * size}, {-0.40f * size, 0.05f * size}}, size * 0.07f);
+    b.paint(kGold);
+    b.plate({{-0.06f * size, -0.40f * size}, {0.06f * size, -0.40f * size}, {0.22f * size, 0.08f * size}, {0.0f, 0.72f * size}, {-0.22f * size, 0.08f * size}}, size * 0.12f);
+    b.place(Mat4::identity());
+    for (const float s : {-1.0f, 1.0f}) {
+        b.paintGlowing(kNagaLight);
+        b.ball(at + Vec3{s * size * 0.15f, lift + size * 0.06f, size * 0.70f}, {size * 0.06f, size * 0.06f, size * 0.08f}, 6, 4);
+    }
+}
+
+}  // namespace
+
+void buildSpecialMagazine(MeshBuilder& b, int body) {
+    b.material(Material::kMetal);
+    if (body == 1) {
+        // Behind the hand, with a clear window full of moonlight.
+        b.paint(kPearl);
+        side(b, {{-0.205f, 0.020f}, {-0.125f, 0.020f}, {-0.112f, -0.090f}, {-0.090f, -0.175f}, {-0.165f, -0.190f}, {-0.190f, -0.095f}}, 0.030f);
+        b.paintGlowing(kMoon);
+        side(b, {{-0.178f, -0.020f}, {-0.148f, -0.020f}, {-0.136f, -0.092f}, {-0.120f, -0.150f}, {-0.146f, -0.156f}, {-0.166f, -0.094f}}, 0.033f);
+        b.paint(kGold);
+        side(b, {{-0.086f, -0.172f}, {-0.082f, -0.188f}, {-0.168f, -0.204f}, {-0.170f, -0.188f}}, 0.035f);
+        return;
+    }
+    // A strong curve like the back of a snake, with golden ribs.
+    b.paint(kEmerald);
+    const auto curve = [](float t, float across) {
+        const float a = t * 0.95f;
+        return Point2{0.100f + 0.205f * (1.0f - std::cos(a)) + across * std::cos(a), 0.022f - 0.225f * std::sin(a) + across * std::sin(a)};
+    };
+    for (int i = 0; i < 5; ++i) {
+        const float t0 = static_cast<float>(i) / 5.0f;
+        const float t1 = static_cast<float>(i + 1) / 5.0f;
+        b.paint(i % 2 == 0 ? kEmerald : mix(kEmerald, kEmeraldLight, 0.45f));
+        side(b, {curve(t0, -0.034f), curve(t1, -0.034f), curve(t1, 0.036f), curve(t0, 0.036f)}, 0.030f);
+        b.paint(kGold);
+        side(b, {curve(t1 - 0.035f, -0.036f), curve(t1, -0.036f), curve(t1, 0.038f), curve(t1 - 0.035f, 0.038f)}, 0.034f);
+    }
+    b.paintGlowing(kNagaLight);
+    for (int i = 0; i < 4; ++i) {
+        const float t = 0.12f + 0.2f * static_cast<float>(i);
+        side(b, {curve(t, -0.012f), curve(t + 0.04f, 0.001f), curve(t, 0.014f), curve(t - 0.04f, 0.001f)}, 0.033f);
+    }
+}
+
+void buildSpecialBody(MeshBuilder& b, int body) {
+    b.material(Material::kMetal);
+    if (body == 1) {
+        // Bullpup: the magazine sits behind the grip, a long handle runs over the top.
+        b.paint(kPearl);
+        side(b, {{-0.360f, -0.050f}, {-0.335f, -0.062f}, {-0.235f, -0.012f}, {-0.060f, 0.008f}, {0.160f, 0.010f}, {0.205f, 0.030f}, {0.205f, 0.064f}, {-0.250f, 0.072f}, {-0.362f, 0.060f}}, 0.050f);
+        b.paint(rgb(0x3A2C6C));
+        side(b, {{-0.340f, -0.034f}, {-0.250f, 0.002f}, {-0.110f, 0.020f}, {-0.110f, 0.040f}, {-0.340f, 0.044f}}, 0.054f);
+        b.paint(kBlack);
+        b.box({0.0f, 0.004f, -0.367f}, {0.046f, 0.118f, 0.016f});
+        b.paint(kPearl);
+        side(b, {{-0.200f, 0.066f}, {-0.170f, 0.100f}, {0.205f, 0.100f}, {0.250f, 0.060f}, {0.205f, 0.060f}, {0.185f, 0.084f}, {-0.150f, 0.084f}, {-0.165f, 0.066f}}, 0.024f);
+        rail(b, -0.120f, 0.170f);
+        grip(b, kViolet);
+        trigger(b);
+        b.paint(kPearl);
+        side(b, {{0.180f, 0.006f}, {0.400f, 0.016f}, {0.420f, 0.034f}, {0.400f, 0.078f}, {0.180f, 0.070f}}, 0.048f);
+        b.paint(kViolet);
+        side(b, {{0.200f, -0.004f}, {0.385f, 0.004f}, {0.370f, 0.024f}, {0.205f, 0.022f}}, 0.040f);
+        b.paint(kGold);
+        for (const float z : {0.176f, 0.408f}) {
+            slab(b, z, z + 0.008f, 0.002f, 0.080f, 0.054f);
+        }
+        b.paintGlowing(kMoon);
+        for (int i = 0; i < 4; ++i) {
+            const float z = 0.222f + 0.044f * static_cast<float>(i);
+            side(b, {{z, 0.046f}, {z + 0.030f, 0.046f}, {z + 0.036f, 0.056f}, {z + 0.006f, 0.056f}}, 0.0515f);
+        }
+        lotusSign(b, -0.010f, 0.020f, 0.042f, 0.025f);
+        lotusSign(b, -0.290f, -0.004f, 0.040f, 0.027f);
+        // A long silencer with rings, and petals that open around it.
+        b.paint(rgb(0x4A4070));
+        pipe(b, 0.400f, 0.470f, 0.046f, 0.012f);
+        b.paint(kPearl);
+        pipe(b, 0.465f, 0.655f, 0.046f, 0.0205f, 14);
+        b.paint(kGold);
+        for (const float z : {0.468f, 0.560f, 0.648f}) {
+            pipe(b, z, z + 0.008f, 0.046f, 0.0228f, 14);
+        }
+        for (int i = 0; i < 6; ++i) {
+            b.place(Mat4::translation({0.0f, 0.046f, 0.430f}) * Mat4::rotationZ(static_cast<float>(i) * 1.0471976f + 0.5f));
+            b.paint(mix(kMoon, rgb(0xFFFFFF), 0.35f), 0.55f);
+            const Vec3 p[4] = {{0.0f, 0.016f, 0.0f}, {-0.012f, 0.030f, 0.030f}, {0.0f, 0.046f, 0.075f}, {0.012f, 0.030f, 0.030f}};
+            b.quad(p[0], p[1], p[2], p[3]);
+            b.quad(p[3], p[2], p[1], p[0]);
+        }
+        b.place(Mat4::identity());
+        return;
+    }
+    // AK: a stamped body with a round cover, a gas tube above the barrel and lacquered wood.
+    b.paint(rgb(0x2A2E30));
+    side(b, {{-0.120f, 0.022f}, {0.165f, 0.018f}, {0.165f, 0.074f}, {-0.120f, 0.074f}}, 0.044f);
+    b.paint(kGold);
+    side(b, {{-0.118f, 0.072f}, {0.110f, 0.072f}, {0.104f, 0.094f}, {-0.090f, 0.098f}, {-0.112f, 0.090f}}, 0.036f);
+    b.paint(rgb(0x2A2E30));
+    for (float z = -0.080f; z < 0.090f; z += 0.028f) {
+        b.box({0.0f, 0.094f, z}, {0.038f, 0.010f, 0.007f});
+    }
+    slab(b, 0.105f, 0.165f, 0.074f, 0.102f, 0.034f);
+    b.paint(kEmerald);
+    side(b, {{-0.052f, 0.026f}, {0.008f, 0.026f}, {-0.018f, -0.104f}, {-0.072f, -0.098f}}, 0.034f);
+    trigger(b);
+    b.paint(kEmerald);
+    side(b, {{-0.118f, 0.074f}, {-0.118f, 0.020f}, {-0.345f, -0.070f}, {-0.362f, 0.040f}, {-0.340f, 0.050f}}, 0.036f);
+    b.paint(kGold);
+    side(b, {{-0.342f, -0.072f}, {-0.358f, -0.070f}, {-0.374f, 0.040f}, {-0.358f, 0.044f}}, 0.042f);
+    // The snake on the stock: a golden wave with a stone in every bend.
+    for (const float s : {-1.0f, 1.0f}) {
+        std::vector<Vec3> wave;
+        for (int i = 0; i <= 18; ++i) {
+            const float t = static_cast<float>(i) / 18.0f;
+            wave.push_back({s * 0.0185f, 0.044f - 0.040f * t + 0.015f * std::sin(t * 11.0f) * (0.4f + 0.6f * t), -0.128f - 0.200f * t});
+        }
+        b.paint(kGold);
+        b.tube(wave, [](float v) { return 0.0052f - 0.0026f * v; }, 6);
+        b.paintGlowing(kNagaLight);
+        for (const float t : {0.16f, 0.44f, 0.72f}) {
+            b.ball({s * 0.019f, 0.048f - 0.040f * t, -0.128f - 0.200f * t}, {0.003f, 0.006f, 0.006f}, 6, 4);
+        }
+    }
+    b.paint(kEmerald);
+    side(b, {{0.165f, 0.012f}, {0.360f, 0.018f}, {0.360f, 0.052f}, {0.165f, 0.054f}}, 0.044f);
+    side(b, {{0.180f, 0.066f}, {0.345f, 0.066f}, {0.345f, 0.092f}, {0.180f, 0.092f}}, 0.036f);
+    b.paint(kGold);
+    for (const float z : {0.163f, 0.258f, 0.356f}) {
+        slab(b, z, z + 0.009f, 0.008f, 0.096f, 0.048f);
+    }
+    b.paintGlowing(kNagaLight);
+    for (int i = 0; i < 4; ++i) {
+        const float z = 0.186f + 0.046f * static_cast<float>(i);
+        side(b, {{z, 0.034f}, {z + 0.012f, 0.044f}, {z + 0.024f, 0.034f}, {z + 0.012f, 0.024f}}, 0.0475f);
+    }
+    b.paint(kSteel);
+    pipe(b, 0.360f, 0.660f, 0.040f, 0.0105f);
+    pipe(b, 0.345f, 0.455f, 0.078f, 0.0095f);
+    b.paint(kGold);
+    slab(b, 0.440f, 0.468f, 0.030f, 0.088f, 0.026f);
+    // Three naga heads guard the front sight, the way they guard a temple.
+    nagaHead(b, {0.0f, 0.050f, 0.500f}, 0.062f, 0.052f);
+    nagaHead(b, {0.018f, 0.044f, 0.492f}, 0.044f, 0.036f);
+    nagaHead(b, {-0.018f, 0.044f, 0.492f}, 0.044f, 0.036f);
+    b.paint(kGold);
+    b.tube({{0.0f, 0.040f, 0.600f}, {0.0f, 0.040f, 0.660f}}, [](float v) { return 0.0155f + 0.0055f * v; }, 10);
+    b.paint(kBlack);
+    b.box({0.0f, 0.046f, 0.634f}, {0.044f, 0.010f, 0.012f});
+}
+
 void buildGunMagazine(MeshBuilder& b, int id) {
     b.material(Material::kMetal);
     switch (id) {

@@ -9,6 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "character/gltf.h"
+#include "scenes/gear.h"
+#include "scenes/guns.h"
 #include "audio/mixer.h"
 #include "game/airdrops.h"
 #include "game/battle.h"
@@ -410,6 +413,51 @@ void jumpingFlows(const WorldMap& range) {
     }
 }
 
+// The woman in the app: three forms, only bones that the game knows, and light enough for a phone.
+void snowAngelIsComplete(const std::string& assets) {
+    std::ifstream stream(assets + "/characters/female.glb", std::ios::binary);
+    const std::vector<uint8_t> file{std::istreambuf_iterator<char>(stream), {}};
+    character::GltfModel model;
+    std::string error;
+    CHECK(character::loadGlb(file, &model, &error));
+    CHECK(model.joints.size() == 21 && model.lods() == 3);
+    CHECK(model.height > 1.6f && model.height < 1.85f);
+    std::array<std::size_t, 3> triangles{};
+    for (const character::GltfPart& part : model.parts) {
+        triangles[static_cast<std::size_t>(part.lod)] += part.indices.size() / 3;
+        CHECK(!part.staff);
+        for (const auto& vertex : part.vertices) {
+            for (const auto bone : vertex.bone) {
+                CHECK(bone < model.joints.size());
+            }
+        }
+    }
+    CHECK(triangles[0] > 20000 && triangles[0] < 40000 && triangles[1] < 10000 && triangles[2] < 3200);
+}
+
+// Guns with another body point the same way and are as long as before.
+void specialGunsFit() {
+    for (int body = 1; body <= kGunBodies; ++body) {
+        MeshBuilder whole;
+        buildSpecialBody(whole, body);
+        buildSpecialMagazine(whole, body);
+        float front = -9.0f;
+        float back = 9.0f;
+        float side = 0.0f;
+        for (const MeshVertex& v : whole.vertices()) {
+            front = std::max(front, v.position.z);
+            back = std::min(back, v.position.z);
+            side = std::max(side, std::fabs(v.position.x));
+        }
+        CHECK(std::fabs(front - gunOf(kDragonId).muzzle) < 0.02f && back < -0.30f && back > -0.42f && side < 0.05f);
+    }
+    for (const Finish& finish : kFinishes) {
+        CHECK(GearModels::bodyOf(kDragonId, &finish) == finish.body);
+        CHECK(GearModels::bodyOf(kViperId, &finish) == 0);
+        CHECK((GearModels::paintOf(kDragonId, &finish) == nullptr) == (finish.body > 0));
+    }
+}
+
 void mixerIsCleanAndCalm(const std::string& assets) {
     std::ifstream stream(assets + "/sounds.bin", std::ios::binary);
     std::vector<uint8_t> file{std::istreambuf_iterator<char>(stream), {}};
@@ -765,6 +813,8 @@ int main(int argc, char** argv) {
     gunsLeaveMarks(world);
     starsBringTheBest(world);
     botsPlayWholeMatches(world);
+    snowAngelIsComplete(argv[1]);
+    specialGunsFit();
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");
 }

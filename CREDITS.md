@@ -4,7 +4,8 @@
 
 | Item | Source | License |
 | --- | --- | --- |
-| All 3D models: characters, hair, clothes, finishes, ornaments, pets, island, buildings, vehicles, weapons, dragons of light, trees and flowers, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
+| Snow Angel (`characters/female.glb`) | Figure supplied by the project owner; bones, lighter forms, clothes and face by `tools/rig_angel.py` | The project owner must confirm its origin and license before a public release |
+| All other 3D models: characters, hair, clothes, finishes, ornaments, pets, island, buildings, vehicles, weapons, dragons of light, trees and flowers, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
 | Painted lobby skies in the game data | Original, painted by `tools/build_data_pack.py` | Belongs to the ToToYo project |
 | Faces, eyes, hair strands and embroidery (`textures.bin`) | Original, painted by `tools/build_textures.py`, no photos | Belongs to the ToToYo project |
 | All sounds and the home screen music | Original, calculated by `tools/build_sounds.py`, no recordings | Belongs to the ToToYo project |

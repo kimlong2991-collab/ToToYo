@@ -46,7 +46,8 @@ struct MatchModels {
     Mesh redSmoke;
     Mesh wall;  // edge of the safe zone, 1 wide and 1 high
 
-    void build();
+    // woman: the model of all women, or nullptr for the built-in one.
+    void build(const std::shared_ptr<const character::GltfCharacter>& woman = nullptr);
 };
 
 // One match: waiting for players on a small island, the flight, the jump and the fight until

@@ -78,7 +78,9 @@ std::vector<Game::BagTile> Game::bagTiles() const {
         }
     };
     if (bagPage_ == BagPage::kCharacter) {
-        addShelf(Shelf::kOutfit, BagTile::Kind::kOutfit);
+        if (!save_.woman) {
+            addShelf(Shelf::kOutfit, BagTile::Kind::kOutfit);
+        }
         return tiles;
     }
     if (bagTab_ == BagTab::kGift) {
@@ -405,7 +407,7 @@ void Game::drawBackpack(Ui& ui) {
     } else {
         drawBagGrid(ui, grid, tiles);
         if (tiles.empty()) {
-            ui.label("Nothing here yet. Look for items inside houses.", grid.centerX(), grid.centerY(), 27.0f, colors::kSoft,
+            ui.label(bagPage_ == BagPage::kCharacter ? "Snow Angel has her own look." : "Nothing here yet. Look for items inside houses.", grid.centerX(), grid.centerY(), 27.0f, colors::kSoft,
                      Align::kCenter);
         } else {
             drawBagDetails(ui, details, bagChosen_);

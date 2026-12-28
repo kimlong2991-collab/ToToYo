@@ -732,6 +732,15 @@ void GearModels::build() {
             shape(magazines_[i], [=](MeshBuilder& b) { first ? rifleMagazine(b) : buildGunMagazine(b, id); });
         }
     }
+    for (int body = 1; body <= kGunBodies; ++body) {
+        const auto at = static_cast<std::size_t>(body - 1);
+        shape(specials_[0][at], [=](MeshBuilder& b) {
+            buildSpecialBody(b, body);
+            buildSpecialMagazine(b, body);
+        });
+        shape(specials_[1][at], [=](MeshBuilder& b) { buildSpecialBody(b, body); });
+        shape(specials_[2][at], [=](MeshBuilder& b) { buildSpecialMagazine(b, body); });
+    }
     make(Gear::kRedDot, redDot);
     make(Gear::kScope2, [](MeshBuilder& b) { scope(b, 1); });
     make(Gear::kScope4, [](MeshBuilder& b) { scope(b, 2); });

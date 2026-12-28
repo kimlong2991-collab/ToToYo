@@ -603,18 +603,19 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         weapon = weaponPlace(place, joints, pose);
         const Gun& gun = gunOf(pose.gun);
         const Finish* finish = skin.guns[static_cast<std::size_t>(pose.gun)];
+        const Finish* coat = GearModels::paintOf(pose.gun, finish);
         const bool apart = gun.magazine > 0 && gun.ammo != Ammo::kNone;
         if (far || !apart) {
-            dressed(finish, gear->gun(pose.gun), weapon);
+            dressed(coat, gear->gun(pose.gun, finish), weapon);
         } else {
             reload = reloadAt(pose);
-            dressed(finish, gear->gunBody(pose.gun), weapon);
-            const Mesh& magazine = gear->gunMagazine(pose.gun);
+            dressed(coat, gear->gunBody(pose.gun, finish), weapon);
+            const Mesh& magazine = gear->gunMagazine(pose.gun, finish);
             if (reload.magazine) {
-                dressed(finish, magazine, weapon * reload.magazinePlace);
+                dressed(coat, magazine, weapon * reload.magazinePlace);
             }
             if (reload.dropped) {
-                dressed(finish, magazine, weapon * reload.droppedPlace);
+                dressed(coat, magazine, weapon * reload.droppedPlace);
             }
         }
         if (rifle && !far && (pose.sight > 0 || pose.gun == kDragonId)) {
@@ -684,7 +685,8 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     }
     // A hero from a file may have an own staff. It is in both hands, or on the back.
     const bool rigged = file_ != nullptr && file_->rigged();
-    const bool mayStaff = rigged && firstBlade_ && !armed && pose.melee == kFistsId;
+    const bool ownStaff = rigged && file_->hasStaff();
+    const bool mayStaff = ownStaff && firstBlade_ && !armed && pose.melee == kFistsId;
     using character::Action;
     const bool busy = pose.gripping || pose.inHand >= 0 || (pose.action == Action::kFall && !pose.jumping) || pose.action == Action::kSwim || pose.action == Action::kRide || pose.action == Action::kProne ||
                       pose.action == Action::kDeath || (pose.action == Action::kAttack && pose.held != HeroPose::Held::kNothing);
@@ -709,7 +711,7 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         look.aura = energy_ * 0.10f;
     }
     if (rigged) {
-        file_->drawRigged(renderer, bones, staffSeen ? &staff : nullptr, look);
+        file_->drawRigged(renderer, bones, staffSeen ? &staff : nullptr, look, renderer.drawingShadows() ? std::max(1, 2 - detail_) : 2 - detail_);
         if (staffSeen) {
             staffFire(renderer, staff, pose);
         }
@@ -748,14 +750,15 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     }
     const float behind = pose.pack > 0 ? -0.165f - thick : -0.170f;
     if (gear != nullptr && pose.rifleOnBack) {
-        dressed(skin.guns[static_cast<std::size_t>(pose.backGun)], gear->gun(pose.backGun),
+        const Finish* finish = skin.guns[static_cast<std::size_t>(pose.backGun)];
+        dressed(GearModels::paintOf(pose.backGun, finish), gear->gun(pose.backGun, finish),
                       chest * Mat4::translation({0.03f, 0.18f, behind}) * Mat4::rotationZ(-0.55f) *
                           Mat4::rotationX(-1.5707963f) * Mat4::rotationZ(1.5707963f));
     }
     if (!far && armed) {
         magic(renderer, place, pose, skin, &weapon, gunOf(pose.gun).muzzle, skin.guns[static_cast<std::size_t>(pose.gun)]);
     }
-    if (far || armed || (rigged && firstBlade_) || pose.rifleOnBack || pose.melee != kFistsId || (pose.pack > 0 && !pose.bladeInHand)) {
+    if (far || armed || (ownStaff && firstBlade_) || pose.rifleOnBack || pose.melee != kFistsId || (pose.pack > 0 && !pose.bladeInHand)) {
         if (!far && !armed) {
             magic(renderer, place, pose, skin, nullptr, 0.0f, nullptr);
         }

@@ -345,7 +345,7 @@ void dragonLightsAreOnlyInTheDraw() {
     save.coins = 100000;
     int dragons = 0;
     for (std::size_t i = 0; i < kFinishes.size(); ++i) {
-        if (!kFinishes[i].dragon) {
+        if (!kFinishes[i].onlyDrawn()) {
             continue;
         }
         ++dragons;
@@ -356,7 +356,12 @@ void dragonLightsAreOnlyInTheDraw() {
         save.winFinish(i);
         CHECK(save.ownsFinish(i) && save.buyFinish(i) && save.coins == 100000);
     }
-    CHECK(dragons == 3);
+    CHECK(dragons == 5);
+    // The woman wears no finish on clothes that she does not have.
+    save.setFinish(SkinKind::kOutfit, 0, 2);
+    CHECK(save.skinsNow().outfit != nullptr);
+    save.woman = true;
+    CHECK(save.skinsNow().outfit == nullptr);
 }
 
 void graphicsFindTheirLevel() {

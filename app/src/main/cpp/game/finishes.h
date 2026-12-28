@@ -24,11 +24,14 @@ struct Finish {
     Color light;
     float size;      // how often the pattern repeats in a meter
     float metal;     // 0 matte paint, 1 polished metal
-    // A dragon of light flies around the gun. Such a finish is only in the Lucky Draw.
-    bool dragon = false;
+    bool dragon = false;  // a dragon of light flies around the gun
+    // Rifles of the section AR get another body: 1 QBZ, 2 AK-47. 0 keeps their own.
+    int body = 0;
+    // These cannot be bought. They are only in the Lucky Draw.
+    constexpr bool onlyDrawn() const { return dragon || body > 0; }
 };
 
-constexpr std::array<Finish, 19> kFinishes{{
+constexpr std::array<Finish, 21> kFinishes{{
     {"plain", "Factory", Quality::kRare, 0, Pattern::kNone, {}, {}, {}, 1.0f, 0.0f},
     {"jungle", "Jungle Camo", Quality::kRare, 0, Pattern::kCamo, rgb(0x20281A), rgb(0x4C5A32), rgb(0x8A8458), 5.0f, 0.10f},
     {"desert", "Desert Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C4A34), rgb(0x9C8462), rgb(0xC9B48C), 5.0f, 0.10f},
@@ -48,7 +51,10 @@ constexpr std::array<Finish, 19> kFinishes{{
     {"redlight", "Fire Dragon Light", Quality::kMythic, 4000, Pattern::kLava, rgb(0x16060A), rgb(0x5A0E16), rgb(0xFF4A1C), 6.0f, 0.55f, true},
     {"bluelight", "Ice Dragon Light", Quality::kMythic, 4000, Pattern::kScales, rgb(0x061228), rgb(0x0E4A96), rgb(0x48C8FF), 24.0f, 0.75f, true},
     {"goldlight", "Gold Dragon Light", Quality::kMythic, 4000, Pattern::kScales, rgb(0x2A1406), rgb(0xA86A14), rgb(0xFFC83C), 24.0f, 0.85f, true},
+    {"lotusqbz", "QBZ Moon Lotus", Quality::kMythic, 4500, Pattern::kPetals, rgb(0x2A1C54), rgb(0xE6E2F4), rgb(0xA06CF0), 16.0f, 0.45f, false, 1},
+    {"nagaak", "AK-47 Golden Naga", Quality::kMythic, 4500, Pattern::kScales, rgb(0x04201A), rgb(0x0E6A50), rgb(0xF0C050), 24.0f, 0.80f, true, 2},
 }};
+constexpr int kGunBodies = 2;
 
 struct QualityLook {
     const char* name;

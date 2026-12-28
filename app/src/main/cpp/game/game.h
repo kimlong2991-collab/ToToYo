@@ -68,12 +68,12 @@ private:
         LobbyScene lobby;
         MatchModels match;
         GLuint sky = 0;
-        // The last model that came from a file.
-        std::string modelId;
-        std::shared_ptr<const character::GltfCharacter> model;
+        // Models that came from files: of the man and of the woman.
+        std::array<bool, 2> modelTried{};
+        std::array<std::shared_ptr<const character::GltfCharacter>, 2> models;
     };
-    // The .glb model of an outfit, or nullptr: then the built-in one is used.
     // An own model for one of the two characters: characters/male.glb or characters/female.glb.
+    // nullptr: the built-in one is used.
     std::shared_ptr<const character::GltfCharacter> modelOf(bool woman);
     // The page of the skins screen.
     enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kPets, kDrops, kSkies };

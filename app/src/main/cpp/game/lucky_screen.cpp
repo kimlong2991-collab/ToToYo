@@ -167,9 +167,9 @@ void Game::drawLucky(Ui& ui) {
     const int which = static_cast<int>(seconds_ / kEach) % 5;
     const float t = std::fmod(seconds_, kEach) / kEach;
     const float in = smooth(t * 6.0f) * smooth((1.0f - t) * 6.0f);
-    constexpr std::size_t kFinishShown[] = {16, 15, 17, 18, 12};
+    constexpr std::size_t kFinishShown[] = {20, 15, 19, 16, 12};
     const Finish& shown = kFinishes[kFinishShown[which]];
-    const Color glow = shown.dragon ? shown.light : colorOf(shown.quality);
+    const Color glow = shown.onlyDrawn() ? shown.light : colorOf(shown.quality);
     rays(draw, x, y, 60.0f, 420.0f, 18, seconds_ * 0.10f, glow.withAlpha(0.10f));
     draw.glow({x - 120.0f, y - 120.0f, 240.0f, 240.0f}, glow.withAlpha(0.55f), 150.0f, 120.0f);
     seal(draw, x, y, 270.0f, seconds_ * 0.22f, mix(colors::kGoldLight, glow, 0.25f).withAlpha(0.85f));

@@ -156,14 +156,19 @@ void Game::drawTopBar(Ui& ui) {
     // Player card with the colors of the outfit.
     const Rect card{ui.left(), 18.0f, 330.0f, 92.0f};
     ui.glass(card, 14.0f);
-    const Item& outfit = kOutfits[save_.wornOn(Shelf::kOutfit)];
+    const Item& outfit = kOutfits[save_.woman ? kFemaleClothes : save_.wornOn(Shelf::kOutfit)];
     const Rect face{card.x + 18.0f, card.y + 12.0f, 68.0f, 68.0f};
     ui.draw().panel(face, {outfit.accent, mix(outfit.accent, colors::kInk, 0.55f), colors::kWhite,
                            2.5f, 8.0f, 0.0f});
-    gpu_->match.pictures.drawItem(ui.draw(), {face.x + 3.0f, face.y + 3.0f, 62.0f, 62.0f}, SkinKind::kOutfit, save_.wornOn(Shelf::kOutfit));
+    const Rect portrait{face.x + 3.0f, face.y + 3.0f, 62.0f, 62.0f};
+    if (save_.woman) {
+        gpu_->match.pictures.drawWoman(ui.draw(), portrait);
+    } else {
+        gpu_->match.pictures.drawItem(ui.draw(), portrait, SkinKind::kOutfit, save_.wornOn(Shelf::kOutfit));
+    }
     ui.label(format("Player %d", save_.playerNumber), card.x + 104.0f, card.y + 32.0f, 30.0f,
              colors::kWhite, Align::kLeft, Face::kTitle);
-    ui.label(outfit.name, card.x + 104.0f, card.y + 66.0f, 23.0f, colors::kSoft);
+    ui.label(save_.woman ? kFemaleName : outfit.name, card.x + 104.0f, card.y + 66.0f, 23.0f, colors::kSoft);
 
     const Rect money{card.right() + 30.0f, 28.0f, 220.0f, 60.0f};
     ui.glass(money, 10.0f, colors::kGold.withAlpha(0.7f));

@@ -87,7 +87,7 @@ bool SaveData::buyFinish(std::size_t finish) {
     if (ownsFinish(finish)) {
         return true;
     }
-    if (kFinishes[finish].dragon || coins < kFinishes[finish].price) {
+    if (kFinishes[finish].onlyDrawn() || coins < kFinishes[finish].price) {
         return false;
     }
     coins -= kFinishes[finish].price;
@@ -155,7 +155,7 @@ Skins SaveData::skinsNow() const {
     for (std::size_t i = 1; i < kGunCount; ++i) {
         now.guns[i] = on(SkinKind::kGun, i);
     }
-    now.outfit = on(SkinKind::kOutfit, wornOn(Shelf::kOutfit));
+    now.outfit = woman ? nullptr : on(SkinKind::kOutfit, wornOn(Shelf::kOutfit));
     now.blade = on(SkinKind::kBlade, wornOn(Shelf::kBlade));
     now.pack = on(SkinKind::kPack, wornOn(Shelf::kPack));
     now.pet = on(SkinKind::kPet, wornOn(Shelf::kPet));

@@ -34,8 +34,13 @@ constexpr std::array<Item, 11> kOutfits{{
     {"mage", "Living Flame Robe", 0, rgb(0x2A2024), rgb(0xD8401C)},
 }};
 
-// The two characters. Everything can be worn by both.
+// The two characters. The clothes are for the man.
 constexpr std::array<const char*, 2> kBodies{"Male", "Female"};
+
+// The woman has one look only: her own model from characters/female.glb. Where the light of the
+// clothes counts, these are hers. They also stand in when the file is missing.
+constexpr std::size_t kFemaleClothes = 7;
+constexpr const char* kFemaleName = "Snow Angel";
 
 // What the skins screen tells about each piece of clothes, in the same order.
 struct ClothesStory {
@@ -55,6 +60,8 @@ constexpr std::array<ClothesStory, kOutfits.size()> kStories{{
     {"Wings of the phoenix", {"It burned once and came", "back more beautiful than", "it was before."}},
     {"Storm of living fire", {"Flames move in the cloth.", "They never hurt the one", "who wears it."}},
 }};
+
+constexpr ClothesStory kFemaleStory{"Wings of the first snow", {"She came down with the", "first snow. Her ears hear", "every step in the grass."}};
 
 constexpr std::array<Item, 3> kBlades{{
     {"ember", "Spirit Blade", 0, rgb(0x30161C), rgb(0xFF2E2E)},

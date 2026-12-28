@@ -33,7 +33,9 @@ public:
     // with the animation of the game instead of clips.
     bool rigged() const { return rigged_; }
     // bones: all bones of the game in the world. staff: where the own weapon is, or nullptr.
-    void drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look) const;
+    // lod 0 is the finest form.
+    void drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look, int lod = 0) const;
+    bool hasStaff() const;
     const GltfModel& model() const { return model_; }
 
     // The clip of before melts into the one of now. since is the time since the change.

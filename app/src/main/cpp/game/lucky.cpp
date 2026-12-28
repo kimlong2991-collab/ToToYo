@@ -15,7 +15,7 @@ const char* Prize::name() const {
 }
 
 const char* Prize::type() const {
-    constexpr const char* kShelves[kShelfCount] = {"Clothes", "Blade", "Pet", "Sky", "Backpack", "Drop style", "Hair"};
+    constexpr const char* kShelves[kShelfCount] = {"Clothes (Male)", "Blade", "Pet", "Sky", "Backpack", "Drop style", "Hair (Male)"};
     switch (kind) {
         case Kind::kCoins: return "Coins";
         case Kind::kFinish: return "Finish for all";

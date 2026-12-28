@@ -73,7 +73,7 @@ void circleLine(UiRenderer& draw, Point2 middle, float radius, float width, Colo
 
 }  // namespace
 
-void MatchModels::build() {
+void MatchModels::build(const std::shared_ptr<const character::GltfCharacter>& woman) {
     MeshBuilder planeShape;
     props::plane(planeShape);
     plane.upload(planeShape);
@@ -83,12 +83,16 @@ void MatchModels::build() {
     battle.build();
     vehicles.build();
     for (std::size_t i = 0; i < kLooks; ++i) {
-        // Men and women in different clothes, each with an own hair color.
-        const Item& outfit = kOutfits[(i * 4 + 1) % kOutfits.size()];
-        const bool woman = i % 2 == 1;
+        // Men in different clothes and hair colors, and women.
+        const bool female = i % 2 == 1;
+        const Item& outfit = kOutfits[female ? kFemaleClothes : (i * 3) % kOutfits.size()];
         constexpr std::size_t kHair[] = {0, 0, 2, 5, 1, 3, 0, 1};
-        fighters[i].build(woman, outfit, kBlades[i % kBlades.size()], 1, &kHairs[kHair[i % std::size(kHair)]]);
-        farFighters[i].buildFar(woman, outfit);
+        fighters[i].build(female, outfit, kBlades[i % kBlades.size()], 1, &kHairs[kHair[i % std::size(kHair)]]);
+        farFighters[i].buildFar(female, outfit);
+        if (female && woman != nullptr) {
+            fighters[i].useModel(woman);
+            farFighters[i].useModel(woman);
+        }
     }
     const auto make = [](Mesh& mesh, const auto& shape) {
         MeshBuilder builder;
