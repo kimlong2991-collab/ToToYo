@@ -1,5 +1,35 @@
 # Changes
 
+## 0.11.0
+
+Two characters with clothes for both, dragons of light on guns, and flowers all over the island.
+
+### Work for each picture
+
+Counted on a computer, a fight with seven bots nearby:
+
+| | 0.9.0 | 0.11.0 |
+| --- | --- | --- |
+| Draw calls, high | 534 | 372 |
+| Triangles, high | 881,230 | 799,937 |
+| Triangles, medium | 761,263 | 623,435 |
+
+### Changed files
+
+- `game/catalog.h`, `character/character_clothing.cpp`, `character/character_parts.h`: Male and Female instead of eleven heroes; clothes no longer decide face, eyes and hair. Coat and armor for women, robes for men.
+- `game/save_data.*`: remembers the character. Old saves keep their coins, skins and the kind of character they had.
+- `game/skins_screen.cpp`, `game/lucky_screen.cpp`, `game/lucky.cpp`, `scenes/thumbnails.*`: MALE and FEMALE buttons, clothes pictures for both, Dragon Light in the Lucky Draw and the slides.
+- `game/finishes.h`: three Dragon Light finishes that cannot be bought.
+- `render/effects.*`, `render/scene_renderer.*`, `scenes/gear.*`, `scenes/hero.*`: the dragon of light; petals let the sun through.
+- `world/world_map.*`, `world/world_view.*`, `scenes/props.*`: Lotus Lake, streets of flower trees, tulips, lotus, petals on the ground. Small flowers have their own distance for detail.
+- `game/match.*`: falling petals, bots are men and women in all clothes. `scenes/lobby_scene.cpp`: flower trees, tulips and lotus.
+- `game/game.*`: an own model is `male.glb` or `female.glb`.
+- `app/build.gradle.kts`, `scripts/check_apk.sh`, `README.md`, `CREDITS.md`, all tests.
+
+### Removed
+
+- `assets/characters/mage.glb` and `tools/rig_fire_mage.py`: the Fire Mage. The Living Flame Robe takes her place.
+
 ## 0.10.0
 
 A new hero, the bright earth of 0.6.0, and new running and jumping.

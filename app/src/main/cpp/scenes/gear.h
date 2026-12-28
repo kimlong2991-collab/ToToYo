@@ -7,6 +7,7 @@
 #include "game/finishes.h"
 #include "game/weapons.h"
 #include "render/mesh.h"
+#include "render/scene_renderer.h"
 
 namespace totoyo {
 
@@ -27,6 +28,8 @@ public:
     const Mesh& gunBody(int id) const { return bodies_[static_cast<std::size_t>(id)]; }
     const Mesh& gunMagazine(int id) const { return magazines_[static_cast<std::size_t>(id)]; }
     static Vec3 muzzleOf(int id);
+    // The dragon of light around a gun with such a finish. shot goes from 1 to 0 after a shot.
+    static void dragon(SceneRenderer& renderer, int id, const Finish* finish, const Mat4& place, float shot = 0.0f);
     // Something small that hangs down from the origin, a place in kCharms. 0 is empty.
     const Mesh& charm(std::size_t which) const { return charms_[which]; }
 

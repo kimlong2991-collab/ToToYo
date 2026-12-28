@@ -469,6 +469,230 @@ void farTree(MeshBuilder& b, const Mat4& place, float height, float crownHeight,
     }
 }
 
+void flowerTree(MeshBuilder& b, const Mat4& place, float height, Color flowers, int seed) {
+    b.place(place);
+    const Color bark = rgb(0x6A5548);
+    const Color shade = mix(flowers, rgb(0x4A349C), 0.30f);
+    const Color sunny = mix(flowers, rgb(0xFFFFFF), 0.36f);
+    constexpr float kThrough = 0.42f;  // light that comes through the petals
+    const auto own = [seed](int i) { return chance(seed * 41 + i); };
+    const float h = height;
+    // Clusters of flowers: darker inside and below, bright on top.
+    const auto cluster = [&](Vec3 at, float r, int cards, int id) {
+        b.material(Material::kPlain);
+        b.paint(shade, kThrough);
+        b.ball(at, {r * 0.62f, r * 0.26f, r * 0.62f}, 6, 4);
+        for (int i = 0; i < cards; ++i) {
+            const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(cards);
+            const float y = 1.0f - 1.65f * t;
+            const float across = std::sqrt(std::fmax(0.0f, 1.0f - y * y));
+            const float a = static_cast<float>(i) * 2.399963f + own(id) * 6.0f;
+            const Vec3 out{std::cos(a) * across, y, std::sin(a) * across};
+            const Vec3 center = at + Vec3{out.x * r * 1.12f, out.y * r * 0.62f, out.z * r * 1.12f} * (0.74f + 0.26f * own(id * 13 + i));
+            const Vec3 facing = normalize(out + Vec3{own(id + i * 3) - 0.5f, own(id + i * 5) - 0.2f, own(id + i * 7) - 0.5f} * 0.9f);
+            const Vec3 right = normalize(cross({0.0f, 1.0f, 0.0f}, facing), {1.0f, 0.0f, 0.0f});
+            const Vec3 up = cross(facing, right);
+            const float turn = own(id * 3 + i * 11) * 6.2831853f;
+            const float s = r * (0.50f + 0.20f * own(id * 5 + i));
+            const float light = std::clamp(0.42f + out.y * 0.42f + own(id * 7 + i) * 0.30f, 0.0f, 1.0f);
+            // A few young green leaves between the flowers.
+            const Color color = mix(shade, sunny, light);
+            b.paint(own(id * 17 + i * 3) < 0.05f ? mix(color, rgb(0x8CB84A), 0.75f) : color, kThrough);
+            b.leafCard(center, (right * std::cos(turn) + up * std::sin(turn)) * s, (up * std::cos(turn) - right * std::sin(turn)) * s, at - Vec3{0.0f, r * 0.5f, 0.0f});
+        }
+    };
+    const auto wood = [&](const std::vector<Vec3>& way, float from, float to, int sides) {
+        b.material(Material::kStone);
+        b.paint(bark);
+        b.tube(way, [=](float v) { return h * (from + (to - from) * v); }, sides);
+    };
+    const float lean = (own(1) - 0.5f) * 0.10f;
+    const Vec3 fork = Vec3{lean, 0.25f, (own(2) - 0.5f) * 0.06f} * h;
+    b.material(Material::kStone);
+    b.paint(bark);
+    b.tube({Vec3{0.0f, -0.03f, 0.0f} * h, Vec3{lean * 0.1f, 0.06f, 0.0f} * h, Vec3{lean * 0.9f, 0.16f, 0.01f} * h, fork},
+           [=](float v) { return h * (0.046f - 0.010f * v + 0.028f * std::pow(1.0f - v, 5.0f)); }, 9);
+    constexpr int kBoughs = 4;
+    for (int i = 0; i < kBoughs; ++i) {
+        // Thick boughs that wind up and out like snakes, and open into twigs.
+        const float a = (static_cast<float>(i) + 0.55f * own(10 + i)) / kBoughs * 2.0f * kPi;
+        const auto at = [&](float around, float out, float up) { return Vec3{std::cos(a + around) * out, up, std::sin(a + around) * out} * h; };
+        const float high = 0.68f + 0.10f * own(20 + i);
+        const Vec3 elbow = at(0.35f * (own(30 + i) - 0.5f), 0.13f, 0.40f + 0.05f * own(40 + i));
+        const Vec3 knee = at(0.5f * (own(50 + i) - 0.5f), 0.23f, 0.56f + 0.05f * own(60 + i));
+        const Vec3 end = at(0.0f, 0.31f, high);
+        wood({fork - Vec3{0.0f, 0.02f * h, 0.0f}, elbow, knee, end}, 0.031f, 0.010f, 6);
+        cluster(end + Vec3{0.0f, 0.03f * h, 0.0f}, h * 0.155f, 13, 100 + i * 10);
+        for (int k = 0; k < 2; ++k) {
+            const float side = k == 0 ? 1.0f : -1.0f;
+            const Vec3 tip = at(side * (0.45f + 0.25f * own(70 + i * 2 + k)), 0.40f + 0.07f * own(80 + i * 2 + k), 0.55f + 0.12f * own(90 + i * 2 + k));
+            wood({k == 0 ? elbow : knee, mix(k == 0 ? elbow : knee, tip, 0.55f) + Vec3{0.0f, 0.035f * h, 0.0f}, tip}, 0.017f, 0.006f, 5);
+            cluster(tip, h * (0.125f + 0.03f * own(95 + i * 2 + k)), 11, 101 + i * 10 + k);
+        }
+    }
+    cluster(Vec3{lean, 0.84f, 0.0f} * h, h * 0.17f, 15, 190);
+    cluster(Vec3{lean, 0.70f, 0.0f} * h, h * 0.17f, 8, 195);
+    b.material(Material::kPlain);
+}
+
+void flowerTreeFar(MeshBuilder& b, const Mat4& place, float height, Color flowers, int seed) {
+    b.place(place);
+    b.material(Material::kPlain);
+    b.paint(rgb(0x4E3E38));
+    b.box({0.0f, height * 0.25f, 0.0f}, {height * 0.07f, height * 0.56f, height * 0.07f});
+    for (int i = 0; i < 5; ++i) {
+        const float a = static_cast<float>(i) * 1.5708f + chance(seed) * 3.0f;
+        const float out = i == 4 ? 0.0f : 0.25f;
+        const float r = height * (0.20f + 0.05f * chance(seed + i));
+        const Vec3 at = Vec3{std::cos(a) * out, i == 4 ? 0.79f : 0.63f, std::sin(a) * out} * height;
+        b.paint(mix(flowers, rgb(0x4A349C), 0.22f), 0.30f);
+        b.ball(at, {r, r * 0.60f, r}, 6, 4);
+        const Vec3 facing = normalize(Vec3{std::cos(a), 0.7f, std::sin(a)});
+        const Vec3 right = normalize(cross({0.0f, 1.0f, 0.0f}, facing), {1.0f, 0.0f, 0.0f});
+        b.paint(mix(flowers, rgb(0xFFFFFF), 0.18f), 0.35f);
+        b.leafCard(at + facing * (r * 0.5f), right * (r * 1.25f), cross(facing, right) * (r * 1.05f), at - Vec3{0.0f, r, 0.0f});
+    }
+}
+
+namespace {
+
+// One flat triangle with a glow. Petals are so small that quads would waste half of their work.
+void petal(MeshBuilder& b, Vec3 a, Vec3 c, Vec3 d, Color color, float glow) {
+    const Vec3 normal = normalize(cross(c - a, d - a), {0.0f, 1.0f, 0.0f});
+    const Color light = color.withAlpha(glow);
+    b.corners({a, normal, light}, {c, normal, light}, {d, normal, light});
+}
+
+Color tulipColor(int seed) {
+    constexpr Color kColors[] = {rgb(0xE8283C), rgb(0xFFC81E), rgb(0xFF7AAE), rgb(0xF6F0F2), rgb(0x9A3CC8), rgb(0xFF7A1E), rgb(0xE8286E), rgb(0xFFE36A)};
+    return kColors[static_cast<std::size_t>(seed & 7)];
+}
+
+}  // namespace
+
+void tulips(MeshBuilder& b, const Mat4& place, float size, int seed) {
+    b.material(Material::kPlain);
+    const Color color = tulipColor(seed);
+    for (int i = 0; i < 9; ++i) {
+        const auto own = [&](int k) { return chance(seed * 23 + i * 5 + k); };
+        const float x = (static_cast<float>(i % 3) - 1.0f) * 0.37f + (own(0) - 0.5f) * 0.20f;
+        const float z = (static_cast<float>(i / 3) - 1.0f) * 0.37f + (own(1) - 0.5f) * 0.20f;
+        const float tall = size * (0.44f + 0.14f * own(2));
+        b.place(place * Mat4::translation({x * size, 0.0f, z * size}) * Mat4::rotationY(own(3) * 6.28f) * Mat4::rotationX((own(4) - 0.5f) * 0.22f));
+        b.paint(rgb(0x5E9A3E));
+        b.cylinder({0.0f, -0.12f, 0.0f}, tall + 0.12f, 0.009f, 0.007f, 3, false);
+        // Two long leaves that bend away from the stem, seen from both sides.
+        for (const float side : {-1.0f, 1.0f}) {
+            const Vec3 low{side * 0.008f, 0.0f, 0.0f};
+            const Vec3 tip{side * 0.120f, tall * 0.62f, 0.012f};
+            const Vec3 middle{side * 0.052f, tall * 0.40f, 0.0f};
+            const Vec3 wide{0.0f, 0.0f, 0.028f};
+            petal(b, low, middle + wide, middle - wide, rgb(0x4C8A46), 0.0f);
+            petal(b, low, middle - wide, middle + wide, rgb(0x5E9C4E), 0.0f);
+            petal(b, middle - wide, middle + wide, tip, rgb(0x4C8A46), 0.0f);
+            petal(b, middle + wide, middle - wide, tip, rgb(0x68A654), 0.0f);
+        }
+        // The cup: a round belly and five pointed petals.
+        const Color mine = mix(color, rgb(0xFFFFFF), 0.14f * own(5));
+        const float r = size * 0.046f;
+        constexpr int kPetals = 5;
+        const auto ring = [&](int k, float radius, float y) {
+            const float a = static_cast<float>(k) / kPetals * 2.0f * kPi;
+            return Vec3{std::cos(a) * radius, tall + y, -std::sin(a) * radius};
+        };
+        const Vec3 foot{0.0f, tall, 0.0f};
+        for (int k = 0; k < kPetals; ++k) {
+            const Vec3 left = ring(k, r, r * 0.95f);
+            const Vec3 right = ring(k + 1, r, r * 0.95f);
+            const float a = (static_cast<float>(k) + 0.5f) / kPetals * 2.0f * kPi;
+            const Vec3 tip{std::cos(a) * r * 0.76f, tall + r * 2.6f, -std::sin(a) * r * 0.76f};
+            petal(b, foot, right, left, mix(mine, rgb(0x5A1020), 0.24f), 0.10f);
+            petal(b, left, right, tip, k % 2 == 0 ? mine : mix(mine, rgb(0xFFFFFF), 0.16f), 0.16f);
+            petal(b, right, left, tip, mix(mine, rgb(0x401020), 0.35f), 0.10f);
+        }
+    }
+    b.place(Mat4::identity());
+}
+
+void tulipsFar(MeshBuilder& b, const Mat4& place, float size, int seed) {
+    b.place(place);
+    b.material(Material::kPlain);
+    b.paint(mix(tulipColor(seed), rgb(0x5E9A3E), 0.22f), 0.10f);
+    b.box({0.0f, size * 0.46f, 0.0f}, {size * 0.98f, size * 0.16f, size * 0.98f}, 0.8f, 0.8f);
+}
+
+void lotus(MeshBuilder& b, const Mat4& place, float size, int seed) {
+    const auto own = [seed](int k) { return chance(seed * 37 + k); };
+    b.place(place);
+    b.material(Material::kPlain);
+    // Leaves lie flat, with a cut to the middle and a rim that is bent up.
+    const int leaves = 6 + static_cast<int>(own(0) * 4.0f);
+    for (int i = 0; i < leaves; ++i) {
+        const float a = static_cast<float>(i) * 2.399963f + own(1) * 6.0f;
+        const float out = size * 0.34f * std::sqrt(static_cast<float>(i)) * 1.15f;
+        const float r = size * (0.24f + 0.16f * own(10 + i));
+        const Vec3 at{std::cos(a) * out, 0.022f + 0.010f * static_cast<float>(i % 3), std::sin(a) * out};
+        const float cut = own(20 + i) * 6.0f;
+        const Color green = mix(rgb(0x3E8A48), rgb(0x86BE58), own(30 + i));
+        constexpr int kSides = 8;
+        const auto rim = [&](int k, float part, float up) {
+            const float t = cut + 0.16f + static_cast<float>(k) / kSides * (2.0f * kPi - 0.32f);
+            return at + Vec3{std::cos(t) * r * part, up, -std::sin(t) * r * part};
+        };
+        for (int k = 0; k < kSides; ++k) {
+            petal(b, at + Vec3{0.0f, -0.006f, 0.0f}, rim(k, 0.86f, 0.0f), rim(k + 1, 0.86f, 0.0f), mix(green, rgb(0x2E6A3C), k % 2 == 0 ? 0.16f : 0.0f), 0.0f);
+            b.paint(mix(green, rgb(0xD8E08A), 0.35f));
+            b.quad(rim(k, 0.86f, 0.0f), rim(k, 1.0f, 0.022f), rim(k + 1, 1.0f, 0.022f), rim(k + 1, 0.86f, 0.0f));
+        }
+    }
+    // Flowers: three rings of petals around a golden heart.
+    const int flowers = 1 + static_cast<int>(own(2) * 2.6f);
+    const Color tone = own(3) < 0.62f ? rgb(0xF478AE) : own(3) < 0.86f ? rgb(0xFFF2F6) : rgb(0xB47CF0);
+    for (int f = 0; f < flowers; ++f) {
+        const float a = own(40 + f) * 6.2831853f;
+        const float out = size * (0.12f + 0.62f * own(50 + f));
+        const float high = 0.05f + 0.24f * own(60 + f);
+        const Vec3 at{std::cos(a) * out, high, std::sin(a) * out};
+        b.paint(rgb(0x5C8E4A));
+        b.cylinder({at.x, -0.3f, at.z}, high + 0.3f, 0.012f, 0.012f, 4, false);
+        const float r = size * (0.17f + 0.05f * own(70 + f));
+        for (int ring = 0; ring < 3; ++ring) {
+            const float t = static_cast<float>(ring);
+            const int count = 8 - ring;
+            const float open = 1.0f - 0.32f * t;   // outer petals lie lower
+            const float rise = 0.28f + 0.42f * t;
+            for (int k = 0; k < count; ++k) {
+                const float turn = (static_cast<float>(k) + 0.5f * t) / static_cast<float>(count) * 2.0f * kPi + a;
+                const Vec3 way{std::cos(turn), 0.0f, std::sin(turn)};
+                const Vec3 aside{-way.z, 0.0f, way.x};
+                const Vec3 foot = at + way * (r * 0.10f);
+                const Vec3 belly = at + way * (r * 0.62f * open) + Vec3{0.0f, r * rise * 0.45f, 0.0f};
+                const Vec3 tip = at + way * (r * 1.02f * open) + Vec3{0.0f, r * (rise * 1.15f + 0.08f), 0.0f};
+                const Vec3 wide = aside * (r * 0.25f);
+                const Color pale = mix(tone, rgb(0xFFFFFF), 0.55f);
+                // Pale at the foot and strong at the tip, on both sides.
+                const Color strong = mix(tone, rgb(0xFFFFFF), 0.10f * t);
+                petal(b, foot, belly - wide, belly + wide, pale, 0.20f);
+                petal(b, foot, belly + wide, belly - wide, pale, 0.20f);
+                petal(b, belly - wide, tip, belly + wide, strong, 0.20f);
+                petal(b, belly + wide, tip, belly - wide, strong, 0.20f);
+            }
+        }
+        b.paint(rgb(0xF6C63A), 0.25f);
+        b.ball(at + Vec3{0.0f, r * 0.20f, 0.0f}, {r * 0.17f, r * 0.14f, r * 0.17f}, 7, 4);
+    }
+    b.place(Mat4::identity());
+}
+
+void lotusFar(MeshBuilder& b, const Mat4& place, float size, int seed) {
+    b.place(place);
+    b.material(Material::kPlain);
+    b.paint(rgb(0x5C9C4C));
+    b.cylinder({0.0f, -0.05f, 0.0f}, 0.09f, size * 0.86f, size * 0.86f, 7, false);
+    b.paint(chance(seed * 37 + 3) < 0.62f ? rgb(0xF08AB8) : rgb(0xFFF2F6), 0.15f);
+    b.box({size * 0.2f, 0.20f, 0.0f}, {size * 0.30f, 0.16f, size * 0.30f}, 1.5f, 1.5f);
+}
+
 void parachute(MeshBuilder& b, Color canopy) {
     b.place(Mat4::identity());
     b.material(Material::kCloth);

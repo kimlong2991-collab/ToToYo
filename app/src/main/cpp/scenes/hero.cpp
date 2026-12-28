@@ -33,14 +33,14 @@ void Hero::buildBody(const character::Style& style, float fineness) {
     magic_ = style.magic;
 }
 
-void Hero::buildFar(const Item& outfit) {
-    character::Style style = character::styleOf(outfit);
+void Hero::buildFar(bool woman, const Item& outfit) {
+    character::Style style = character::styleOf(outfit, nullptr, woman);
     style.detail = 0;
     buildBody(style, 0.20f);
 }
 
-void Hero::build(const Item& outfit, const Item& blade, int detail, const Item* hair) {
-    character::Style style = character::styleOf(outfit, hair);
+void Hero::build(bool woman, const Item& outfit, const Item& blade, int detail, const Item* hair) {
+    character::Style style = character::styleOf(outfit, hair, woman);
     style.detail = detail;
     buildBody(style, detail > 1 ? 0.86f : 0.55f);
     blade_.build(blade, style.energy);
@@ -626,6 +626,9 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
             second = weapon * Mat4::translation({0.21f, 0.0f, 0.0f});
             dressed(finish, gear->gun(pose.gun), second);
         }
+        if (!far) {
+            GearModels::dragon(renderer, pose.gun, finish, weapon, pose.kick);
+        }
         if (skin.charm > 0 && !far) {
             // Hangs from the front of the weapon and swings.
             const Vec3 at = weapon.transformPoint({-0.030f, -0.005f, std::fmin(0.22f, gun.muzzle * 0.45f)});
@@ -727,7 +730,12 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     }
     if (gear != nullptr && pose.melee != kFistsId && !armed && pose.inHand < 0) {
         // Points forward when the arm hangs down, back when it is raised for a blow.
-        dressed(skin.guns[static_cast<std::size_t>(pose.melee)], gear->gun(pose.melee), rightHand * Mat4::rotationX(1.15f));
+        const Finish* finish = skin.guns[static_cast<std::size_t>(pose.melee)];
+        const Mat4 at = rightHand * Mat4::rotationX(1.15f);
+        dressed(finish, gear->gun(pose.melee), at);
+        if (!far) {
+            GearModels::dragon(renderer, pose.melee, finish, at);
+        }
     }
     const float thick = pose.pack > 0 ? GearModels::kPackDepth[pose.pack - 1] : 0.0f;
     if (gear != nullptr && pose.pack > 0) {

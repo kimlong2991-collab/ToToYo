@@ -22,9 +22,9 @@ public:
     void build(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles);
     // One portrait or pet for each call, because these models are made only for the picture.
     // Returns true when all are there.
-    // models gives the .glb model of an outfit, or nullptr.
-    using Models = std::function<std::shared_ptr<const character::GltfCharacter>(std::size_t)>;
-    bool buildSome(SceneRenderer& renderer, const Models& models = {});
+    bool buildSome(SceneRenderer& renderer);
+    // Whose clothes the pictures show from now on.
+    void showBody(bool woman) { woman_ = woman; }
     void destroy();
 
     // Draws weapons, backpacks, pets and vehicles again with the finishes that are on them.
@@ -51,10 +51,11 @@ public:
     void drawLarge(UiRenderer& ui, Rect rect, std::size_t which) const;
 
 private:
-    static constexpr int kCells = 12;    // per row and column
+    static constexpr int kCells = 13;    // per row and column
     static constexpr int kPixels = 176;  // of one cell
     static constexpr int kLargeWide = 440;
     static constexpr int kLargeHigh = 220;
+    static constexpr int kLargeRows = 5;
 
     struct Sheet {
         GLuint picture = 0;
@@ -83,6 +84,7 @@ private:
     Sheet small_;
     Sheet large_;
     int built_ = 0;
+    bool woman_ = false;
 };
 
 }  // namespace totoyo

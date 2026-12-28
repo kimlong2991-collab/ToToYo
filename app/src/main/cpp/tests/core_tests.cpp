@@ -4,6 +4,7 @@
 #include <fstream>
 #include <string>
 
+#include "character/character_parts.h"
 #include "character/gltf.h"
 #include "character/gltf_character.h"
 #include "character/skeleton.h"
@@ -316,6 +317,48 @@ void skinsAreKept() {
 }
 
 // A pretend phone that needs a certain time for each level.
+void bothCharactersWearEverything() {
+    // Every piece of clothes fits the man and the woman, and the faces stay their own.
+    for (const Item& clothes : kOutfits) {
+        const character::Style man = character::styleOf(clothes, nullptr, false);
+        const character::Style woman = character::styleOf(clothes, nullptr, true);
+        CHECK(!man.woman && woman.woman && !man.bare);
+        CHECK(man.hair.r == character::styleOf(kOutfits[0], nullptr, false).hair.r);
+        CHECK(woman.iris.g == character::styleOf(kOutfits[0], nullptr, true).iris.g);
+        CHECK(man.accent.r == woman.accent.r && man.art == woman.art);
+        CHECK(character::styleOf(clothes, &kHairs[2], true).hair.r == kHairs[2].main.r);
+    }
+    SaveData save;
+    CHECK(!save.woman);
+    save.woman = true;
+    CHECK(SaveData::fromText(save.toText()).woman);
+    save.woman = false;
+    save.wear(Shelf::kOutfit, 8);
+    CHECK(!SaveData::fromText(save.toText()).woman);
+    // Saves from before there were two characters.
+    CHECK(SaveData::fromText("version=1\nwear=outfit/lotus\n").woman);
+    CHECK(!SaveData::fromText("version=1\nwear=outfit/captain\n").woman);
+}
+
+void dragonLightsAreOnlyInTheDraw() {
+    SaveData save;
+    save.coins = 100000;
+    int dragons = 0;
+    for (std::size_t i = 0; i < kFinishes.size(); ++i) {
+        if (!kFinishes[i].dragon) {
+            continue;
+        }
+        ++dragons;
+        CHECK(kFinishes[i].quality == Quality::kMythic);
+        CHECK(!save.ownsFinish(i) && !save.buyFinish(i) && save.coins == 100000);
+        const auto& prizes = LuckyDraw::prizes();
+        CHECK(std::any_of(prizes.begin(), prizes.end(), [i](const Prize& p) { return p.kind == Prize::Kind::kFinish && p.item == i; }));
+        save.winFinish(i);
+        CHECK(save.ownsFinish(i) && save.buyFinish(i) && save.coins == 100000);
+    }
+    CHECK(dragons == 3);
+}
+
 void graphicsFindTheirLevel() {
     const auto play = [](float costHigh, float target, float minutes) {
         QualityGovernor governor;
@@ -463,6 +506,8 @@ int main(int, char** argv) {
     giftComesOncePerDay();
     luckyDrawIsFair();
     skinsAreKept();
+    bothCharactersWearEverything();
+    dragonLightsAreOnlyInTheDraw();
     graphicsFindTheirLevel();
     bonesAndSpringsStayCalm();
     charactersLoadFromFiles();

@@ -73,7 +73,8 @@ private:
         std::shared_ptr<const character::GltfCharacter> model;
     };
     // The .glb model of an outfit, or nullptr: then the built-in one is used.
-    std::shared_ptr<const character::GltfCharacter> modelOf(std::size_t outfit);
+    // An own model for one of the two characters: characters/male.glb or characters/female.glb.
+    std::shared_ptr<const character::GltfCharacter> modelOf(bool woman);
     // The page of the skins screen.
     enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kPets, kDrops, kSkies };
 

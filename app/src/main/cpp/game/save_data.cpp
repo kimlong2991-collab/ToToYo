@@ -87,7 +87,7 @@ bool SaveData::buyFinish(std::size_t finish) {
     if (ownsFinish(finish)) {
         return true;
     }
-    if (coins < kFinishes[finish].price) {
+    if (kFinishes[finish].dragon || coins < kFinishes[finish].price) {
         return false;
     }
     coins -= kFinishes[finish].price;
@@ -176,6 +176,7 @@ std::string SaveData::toText() const {
     out << "version=1\n"
         << "coins=" << coins << "\n"
         << "player=" << playerNumber << "\n"
+        << "body=" << (woman ? 1 : 0) << "\n"
         << "team=" << teamSize << "\n"
         << "graphics=" << quality << "\n"
         << "frameRate=" << fps << "\n"
@@ -212,6 +213,7 @@ SaveData SaveData::fromText(const std::string& text) {
     std::set<std::string> wear;
     std::set<std::string> skinned;
     std::string charmId;
+    bool bodyKnown = false;
     while (std::getline(lines, line)) {
         const std::size_t split = line.find('=');
         if (split == std::string::npos) {
@@ -252,6 +254,9 @@ SaveData SaveData::fromText(const std::string& text) {
             save.coins = limited(0, kMostCoins);
         } else if (key == "player") {
             save.playerNumber = limited(0, 99999);
+        } else if (key == "body") {
+            save.woman = number != 0;
+            bodyKnown = true;
         } else if (key == "team" && (number == 1 || number == 2 || number == 4)) {
             save.teamSize = limited(1, 4);
         } else if (key == "graphics") {
@@ -292,6 +297,12 @@ SaveData SaveData::fromText(const std::string& text) {
             if (wear.count(itemKey(name, i)) > 0 && save.owns(name, i)) {
                 save.worn[shelf] = i;
             }
+        }
+    }
+    if (!bodyKnown) {
+        // Before 0.11.0 every outfit was its own hero. Whoever wore one of these keeps playing a woman.
+        for (const char* id : {"outfit/jade", "outfit/sakura", "outfit/lotus", "outfit/phoenix", "outfit/mage"}) {
+            save.woman = save.woman || itemKey(Shelf::kOutfit, save.wornOn(Shelf::kOutfit)) == id;
         }
     }
     for (std::size_t k = 0; k < kSkinKinds; ++k) {

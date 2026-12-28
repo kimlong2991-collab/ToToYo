@@ -194,6 +194,7 @@ private:
     void finish(bool won);
     void updateCamera(float stepSeconds);
     void drawShotLights(SceneRenderer& renderer) const;
+    void drawPetals(SceneRenderer& renderer) const;
     void drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
     void drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
     void drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,

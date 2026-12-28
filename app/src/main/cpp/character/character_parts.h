@@ -29,13 +29,13 @@ struct Style {
     Color trim = rgb(0xE0B45A);       // gold or silver
     Color iris = rgb(0x7A4FC0);
     Color gem = rgb(0x4AA8FF);
-    Color energy = rgb(0xFF2E2E);     // the light of the sword of this hero
-    Spark::Shape magic = Spark::Shape::kStar;  // what flies around this hero
+    Color energy = rgb(0xFF2E2E);     // the light of the first sword
+    Spark::Shape magic = Spark::Shape::kStar;  // what flies around these clothes
     float shoulder() const { return woman ? 0.158f : 0.190f; }
     int detail = 2;                   // 2 player, 1 others, 0 far away
 };
-// The look of an outfit from the catalog, with another hair if it is given.
-Style styleOf(const Item& outfit, const Item* hair = nullptr);
+// The look of a character in clothes from the catalog, with another hair color if it is given.
+Style styleOf(const Item& outfit, const Item* hair, bool woman);
 
 Color skinOf(const Style& style);
 // A place above the skull. around 0 is the front, down 0 the crown, lift in meters.

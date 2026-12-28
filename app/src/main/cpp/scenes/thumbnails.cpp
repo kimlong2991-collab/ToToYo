@@ -17,14 +17,15 @@ constexpr int kFirstScope = 10;
 constexpr int kFirstGun = kGearCount + static_cast<int>(kPacks.size()) * 3;
 
 constexpr int kFirstOutfit = kFirstGun + static_cast<int>(kGunCount) - 1;
-constexpr int kFirstBlade = kFirstOutfit + static_cast<int>(kOutfits.size());
+constexpr int kFirstBlade = kFirstOutfit + static_cast<int>(kOutfits.size()) * 2;  // men first, then women
 constexpr int kFirstPet = kFirstBlade + static_cast<int>(kBlades.size());
 constexpr int kFirstRide = kFirstPet + static_cast<int>(kPets.size());
 constexpr int kFirstFeature = kFirstRide + 2;
 constexpr int kFirstFinish = kFirstFeature + 5;
 constexpr int kFirstCharm = kFirstFinish + static_cast<int>(kFinishes.size());
 constexpr int kFirstHair = kFirstCharm + static_cast<int>(kCharms.size());
-static_assert(kFirstHair + kHairs.size() <= 144, "the sheet of small pictures is full");
+constexpr int kPictures = kFirstHair + static_cast<int>(kHairs.size());
+static_assert(kPictures <= 169, "the sheet of small pictures is full");
 
 struct GearLook {
     Vec3 middle;
@@ -148,6 +149,7 @@ void Thumbnails::render(SceneRenderer& renderer, const Sheet& sheet, int id, con
     glClearColor(0.05f, 0.07f, 0.12f, 0.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     model(Mat4::scaling({larger, larger, larger}) * Mat4::rotationY(look.turn) * Mat4::translation(look.middle * -1.0f));
+    renderer.drawSparks(true);
     glBindFramebuffer(GL_READ_FRAMEBUFFER, buffers[0]);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, buffers[1]);
     // Different sizes cannot be copied from a smooth target on every phone, so a second one of the
@@ -188,6 +190,7 @@ void Thumbnails::model(SceneRenderer& renderer, const GearModels& gear, const Ve
             renderer.finish(nullptr);
             renderer.mesh(gear[Gear::kRedDot], place);
         }
+        GearModels::dragon(renderer, static_cast<int>(item), finish, place);
     } else {
         renderer.mesh(gear.backpack(item, 3), place);
     }
@@ -197,7 +200,7 @@ void Thumbnails::model(SceneRenderer& renderer, const GearModels& gear, const Ve
 void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles) {
     destroy();
     makeSheet(&small_, kPixels, kPixels, kCells, kCells);
-    makeSheet(&large_, kLargeWide, kLargeHigh, 4, 4);
+    makeSheet(&large_, kLargeWide, kLargeHigh, 4, kLargeRows);
     for (int i = 0; i < kGearCount; ++i) {
         const GearLook& look = kLooks[i];
         render(renderer, small_, i, {look.middle, look.size, look.turn, look.nod}, [&](const Mat4& place) { renderer.mesh(gear[kGear[i]], place); });
@@ -219,7 +222,7 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
         std::size_t item;
         std::size_t finish;
     };
-    constexpr Show kShows[] = {{SkinKind::kGun, 1, 14}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 2, 10}, {SkinKind::kPack, 2, 11}, {SkinKind::kRide, 0, 12}};
+    constexpr Show kShows[] = {{SkinKind::kGun, 1, 16}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 17}, {SkinKind::kGun, 1, 18}, {SkinKind::kRide, 0, 12}};
     for (int i = 0; i < 5; ++i) {
         const Show& show = kShows[i];
         render(renderer, small_, kFirstFeature + i, lookOf(show.kind, show.item),
@@ -235,16 +238,14 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
     }
 }
 
-bool Thumbnails::buildSome(SceneRenderer& renderer, const Models& models) {
-    const auto outfits = static_cast<int>(kOutfits.size());
+bool Thumbnails::buildSome(SceneRenderer& renderer) {
+    const auto outfits = static_cast<int>(kOutfits.size()) * 2;
     const auto blades = static_cast<int>(kBlades.size());
     const auto pets = static_cast<int>(kPets.size());
     if (built_ < outfits) {
         Hero hero;
-        hero.build(kOutfits[static_cast<std::size_t>(built_)], kBlades[0]);
-        if (models) {
-            hero.useModel(models(static_cast<std::size_t>(built_)));
-        }
+        const auto id = static_cast<std::size_t>(built_);
+        hero.build(id >= kOutfits.size(), kOutfits[id % kOutfits.size()], kBlades[0]);
         HeroPose pose;
         pose.bladeInHand = true;
         render(renderer, small_, kFirstOutfit + built_, lookOf(SkinKind::kOutfit, 0), [&](const Mat4& place) { hero.draw(renderer, place, pose); });
@@ -266,7 +267,7 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const Models& models) {
         // From the side, so that the long hair and its color can be seen.
         const int id = built_ - outfits - blades - pets;
         Hero hero;
-        hero.build(kOutfits[8], kBlades[0], 2, &kHairs[static_cast<std::size_t>(id)]);
+        hero.build(true, kOutfits[8], kBlades[0], 2, &kHairs[static_cast<std::size_t>(id)]);
         HeroPose pose;
         pose.bladeInHand = true;
         pose.headTurn = 0.35f;
@@ -364,9 +365,10 @@ void Thumbnails::cell(UiRenderer& ui, Rect square, int id, float opacity) const 
 
 void Thumbnails::drawLarge(UiRenderer& ui, Rect rect, std::size_t which) const {
     const float u = static_cast<float>(which % 4) * 0.25f;
-    const float v = static_cast<float>(which / 4) * 0.25f;
+    constexpr float kHigh = 1.0f / kLargeRows;
+    const float v = static_cast<float>(which / 4) * kHigh;
     ui.setPicture(large_.picture);
-    ui.picture(rect, u, v + 0.25f, u + 0.25f, v, Color{});
+    ui.picture(rect, u, v + kHigh, u + 0.25f, v, Color{});
 }
 
 void Thumbnails::drawItem(UiRenderer& ui, Rect square, SkinKind kind, std::size_t item, float opacity) const {
@@ -374,7 +376,7 @@ void Thumbnails::drawItem(UiRenderer& ui, Rect square, SkinKind kind, std::size_
     switch (kind) {
         case SkinKind::kGun: drawGun(ui, square, id, opacity); break;
         case SkinKind::kPack: drawPack(ui, square, item, 3, opacity); break;
-        case SkinKind::kOutfit: cell(ui, square, kFirstOutfit + id, opacity); break;
+        case SkinKind::kOutfit: cell(ui, square, kFirstOutfit + id + (woman_ ? static_cast<int>(kOutfits.size()) : 0), opacity); break;
         case SkinKind::kBlade: cell(ui, square, kFirstBlade + id, opacity); break;
         case SkinKind::kPet: cell(ui, square, kFirstPet + id, opacity); break;
         case SkinKind::kRide: cell(ui, square, kFirstRide + id, opacity); break;

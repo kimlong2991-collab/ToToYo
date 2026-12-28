@@ -85,6 +85,8 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
 
     MeshBuilder things;
     MeshBuilder simple;
+    MeshBuilder flowers;  // small, so they lose their detail much earlier
+    MeshBuilder flowersFar;
     for (const Block& block : world.blocks()) {
         const Vec3 middle = (block.low + block.high) * 0.5f;
         if (!inside(middle.x, middle.z)) {
@@ -198,6 +200,21 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 props::roundTree(things, at, d.size, pink, d.seed);
                 far(0.68f, 0.38f, pink);
                 break;
+            case Decoration::Kind::kJacaranda:
+            case Decoration::Kind::kSakura: {
+                const Color flowers = d.kind == Decoration::Kind::kSakura ? mix(rgb(0xFA8CBC), rgb(0xFFBCD8), tone) : mix(rgb(0x9474EC), rgb(0xB49CFA), tone);
+                props::flowerTree(things, at, d.size, flowers, d.seed);
+                props::flowerTreeFar(simple, at, d.size, flowers, d.seed);
+                break;
+            }
+            case Decoration::Kind::kTulips:
+                props::tulips(flowers, at, d.size, d.seed);
+                props::tulipsFar(flowersFar, at, d.size, d.seed);
+                break;
+            case Decoration::Kind::kLotus:
+                props::lotus(flowers, at, d.size, d.seed);
+                props::lotusFar(flowersFar, at, d.size, d.seed);
+                break;
             case Decoration::Kind::kRock:
                 props::rock(things, at, {d.size, d.size, d.size}, rgb(0x8E8C96), d.seed);
                 if (d.size > 1.3f) {
@@ -256,6 +273,10 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     }
     piece.things.upload(things);
     piece.thingsFar.upload(simple);
+    if (!flowers.indices().empty()) {
+        piece.flowers.upload(flowers);
+        piece.flowersFar.upload(flowersFar);
+    }
     if (!glass.indices().empty()) {
         piece.glass.upload(glass);
     }
@@ -372,6 +393,12 @@ void WorldView::buildGroundPictures(const WorldMap& world) {
             clear(block.low, block.high);
         }
     }
+    // No long grass between the tulips of a field.
+    for (const Decoration& d : world.decorations()) {
+        if (d.kind == Decoration::Kind::kTulips && d.size > 1.1f) {
+            clear(d.place - Vec3{0.3f, 0.0f, 0.3f}, d.place + Vec3{0.3f, 0.0f, 0.3f});
+        }
+    }
     glGenTextures(1, &ground_.cover);
     glBindTexture(GL_TEXTURE_2D, ground_.cover);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, cover.data());
@@ -458,6 +485,12 @@ void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
             renderer.mesh(near ? piece.ground : piece.groundFar, Mat4::identity());
         }
         renderer.mesh(near ? piece.things : piece.thingsFar, Mat4::identity());
+        // Flowers throw no shadow, are fine only nearby, and are too small to be seen from far away.
+        constexpr float kFine[] = {10.0f, 22.0f, 34.0f};
+        constexpr float kSeen[] = {90.0f, 160.0f, 240.0f};
+        if (piece.flowers.triangleCount() > 0 && !renderer.drawingShadows() && distance < kSeen[renderer.quality()] * zoom) {
+            renderer.mesh(distance < kFine[renderer.quality()] * zoom ? piece.flowers : piece.flowersFar, Mat4::identity());
+        }
     }
     if (!renderer.drawingShadows()) {
         renderer.mesh(mountains_, Mat4::identity());

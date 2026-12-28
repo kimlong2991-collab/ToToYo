@@ -21,6 +21,18 @@ struct Spark {
     float shape = 0.0f;   // a Shape as a number, as the shader wants it
 };
 
+// A dragon of light that winds around something long, like a gun.
+struct DragonLight {
+    Mat4 place;            // of the gun. The dragon flies along its z axis
+    float back = 0.0f;     // where the tail and the head are
+    float front = 1.0f;
+    float radius = 0.08f;  // how far from the axis
+    float size = 1.0f;
+    float turns = 2.2f;
+    Vec3 color{1.0f, 0.3f, 0.1f};
+    float light = 1.0f;    // 0 invisible, 1 full
+};
+
 // Light of magic and energy. Everything is added over the picture without any mesh.
 class Effects {
 public:
@@ -39,7 +51,16 @@ public:
     // Two ribbons of light that rise around a body.
     void swirl(Vec3 foot, float height, float radius, Vec3 color, float seconds, float light);
 
+    // alpha: also covers the alpha of the picture, for pictures with a clear ground.
+    void dragon(const DragonLight& dragon, float seconds, bool alpha);
+
 private:
+    void buildDragon();
+
+    ShaderProgram dragonProgram_;
+    GLuint dragonArray_ = 0;
+    GLuint dragonBuffers_[2] = {0, 0};
+    GLsizei dragonIndices_ = 0;
     ShaderProgram sparkProgram_;
     ShaderProgram circleProgram_;
     ShaderProgram swirlProgram_;

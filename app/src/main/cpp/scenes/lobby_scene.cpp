@@ -82,7 +82,10 @@ void LobbyScene::build() {
         planter(7.9f, -3.4f);
         props::palm(b, Mat4::translation({-3.9f, 0.4f, -4.4f}), 2.7f, 0.35f);
         props::palm(b, Mat4::translation({-7.1f, 0.4f, -3.3f}), 3.1f, -0.4f);
-        props::blossomTree(b, Mat4::translation({4.6f, 0.4f, -4.0f}), 2.4f);
+        props::flowerTree(b, Mat4::translation({4.6f, 0.4f, -4.0f}), 3.4f, rgb(0xFF9EC8), 5);
+        for (int i = 0; i < 4; ++i) {
+            props::tulips(b, Mat4::translation({-6.9f + 14.8f * static_cast<float>(i / 2) + (i % 2 == 0 ? -0.3f : 0.3f), 0.42f, -2.95f}), 0.75f, i * 3 + 1);
+        }
         props::palm(b, Mat4::translation({7.9f, 0.4f, -3.4f}), 3.0f, 0.5f);
         props::supplyCrate(b, Mat4::translation({-2.95f, 0.0f, -2.5f}) * Mat4::rotationY(0.4f) *
                                   Mat4::scaling({1.0f, 1.0f, 1.0f}));
@@ -116,10 +119,18 @@ void LobbyScene::build() {
             const Mat4 at = Mat4::translation({x, kLake + 0.6f, z});
             if (i % 4 == 0) {
                 props::palm(b, at, 6.5f + 3.0f * props::chance(i), 1.2f * props::chance(i * 9) - 0.6f);
+            } else if (i % 4 == 2) {
+                props::flowerTree(b, at, 7.5f + 2.5f * props::chance(i * 11), i % 8 == 2 ? rgb(0xA890F6) : rgb(0xFF9EC8), i);
             } else {
                 props::roundTree(b, at, 5.0f + 2.5f * props::chance(i * 11),
                                  mix(rgb(0x46602E), rgb(0x7E8A46), props::chance(i * 13)), i);
             }
+        }
+        // Lotus on the water behind the rail.
+        for (int i = 0; i < 46; ++i) {
+            const float z = -11.0f - 34.0f * std::pow(props::chance(i * 23 + 3), 1.3f);
+            const float x = (props::chance(i * 29 + 7) - 0.5f) * (18.0f - z * 1.1f);
+            props::lotus(b, Mat4::translation({x, kLake, z}), 1.0f + 0.7f * props::chance(i * 31), i + 11);
         }
         mound({-46.0f, kLake - 3.0f, -80.0f}, {34.0f, 9.0f, 22.0f}, rgb(0x5C6E40), 7);
         // Hazy hills on the horizon need no surface detail.

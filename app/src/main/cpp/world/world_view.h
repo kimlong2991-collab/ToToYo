@@ -38,6 +38,8 @@ private:
         Mesh things;
         Mesh thingsFar;
         Mesh glass;
+        Mesh flowers;
+        Mesh flowersFar;
         Vec3 center;
         float radius = 0.0f;
     };

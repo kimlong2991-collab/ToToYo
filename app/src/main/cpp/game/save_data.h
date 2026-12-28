@@ -22,6 +22,7 @@ struct SaveData {
     int coins = 1000;
     int playerNumber = 0;                         // 0: not chosen yet
     std::array<std::size_t, kShelfCount> worn{};  // place of the item in use on each shelf
+    bool woman = false;                           // which of the two characters
     std::set<std::string> bought;                 // like "outfit/azure"
     int teamSize = 1;                             // 1, 2 or 4
     int quality = 3;                              // 0 low, 1 medium, 2 high, 3 finds the best by itself

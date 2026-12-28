@@ -333,7 +333,7 @@ private:
         };
         const Color skin = skinOf(s_);
         const auto skinPaint = [&](float, float, float y) { return plain(skin, armAt(side, y)); };
-        if (s_.woman) {
+        if (s_.woman && !coat) {
             // A slim arm, bare or under a tight sleeve.
             const auto slim = [&](float y) { return 0.0375f - 0.0150f * ramp(-0.02f, -0.50f, y) + 0.0050f * bell(y + 0.010f, 0.045f); };
             tube(Kind::kSkin, 0.036f, -0.500f, 0.20f, slim, 0.0f, skinPaint, 18, 22);
@@ -357,15 +357,19 @@ private:
                 ring(-0.092f, 0.032f, 0.0050f);
                 ring(-0.088f, 0.0060f, 0.0072f);
             }
+            if (s_.armored) {
+                shoulder(side, mirror);
+            }
             return;
         }
         if (coat) {
-            tube(Kind::kCloth, 0.052f, -0.480f, 0.12f, [](float y) { return 0.0475f + 0.012f * bell(y + 0.03f, 0.08f) - 0.002f * ramp(-0.3f, -0.45f, y); }, 0.026f,
+            const float slim = s_.woman ? 0.84f : 1.0f;
+            tube(Kind::kCloth, 0.052f, -0.480f, 0.12f, [slim](float y) { return slim * (0.0475f + 0.012f * bell(y + 0.03f, 0.08f) - 0.002f * ramp(-0.3f, -0.45f, y)); }, 0.026f,
                  [&](float, float, float y) { return plain(mix(s_.cloth, kInk, 0.12f * ramp(-0.05f, -0.45f, y)), armAt(side, y)); }, 26, 30);
-            tube(Kind::kSilk, -0.440f, -0.505f, 0.0f, [](float y) { return 0.0535f + 0.004f * ramp(-0.44f, -0.505f, y); }, 0.0f,
+            tube(Kind::kSilk, -0.440f, -0.505f, 0.0f, [slim](float y) { return slim * (0.0535f + 0.004f * ramp(-0.44f, -0.505f, y)); }, 0.0f,
                  [&](float u, float v, float y) { return art(mix(s_.accent, kInk, 0.45f), Art::kBand, u * 0.6f, v, armAt(side, y)); }, 26, 6);
             // A golden shoulder piece with a fringe.
-            b_.in(kUpperArmLeft + side, mirror * Mat4::translation({0.012f, 0.046f, 0.0f}) * Mat4::rotationZ(-0.42f));
+            b_.in(kUpperArmLeft + side, mirror * Mat4::translation({s_.woman ? -0.004f : 0.012f, 0.046f, 0.0f}) * Mat4::rotationZ(-0.42f) * Mat4::scaling({slim, slim, slim}));
             b_.sheet(Kind::kMetal, [](float u, float v) {
                 const float a = u * 2.0f * kPi;
                 return Vec3{std::sin(a) * v * 0.060f, 0.016f * std::sqrt(std::max(0.0f, 1.0f - v * v)) + 0.002f * std::sin(v * 18.0f), std::cos(a) * v * 0.056f};
@@ -399,7 +403,11 @@ private:
     void wideSleeve(int side, float top) {
         const float sign = side == 0 ? 1.0f : -1.0f;
         b_.in(kUpperArmLeft + side, Mat4::scaling({sign, 1.0f, 1.0f}));
-        const Color light = mix(s_.accent, kWhite, 0.50f);
+        // Dark cloth goes over into its strong color, light cloth into a soft one.
+        const bool dark = s_.cloth.r + s_.cloth.g + s_.cloth.b < 330;
+        const Color light = mix(s_.accent, kWhite, dark ? 0.08f : 0.50f);
+        const Color start = dark ? mix(s_.cloth, deep_, 0.25f) : mix(s_.cloth, kWhite, 0.25f);
+        const Color lining = dark ? mix(s_.accent, kInk, 0.35f) : s_.inner;
         for (int layer = 0; layer < 2; ++layer) {
             const float l = static_cast<float>(layer);
             const float bottom = -0.560f - 0.130f * (1.0f - l);
@@ -420,7 +428,7 @@ private:
                 w.part[0] *= 1.0f - hang;
                 w.part[1] *= 1.0f - hang;
                 w.part[2] = hang;
-                const Color c = mix(mix(s_.cloth, kWhite, 0.25f), layer == 0 ? light : s_.inner, ramp(0.25f, 1.0f, v));
+                const Color c = mix(start, layer == 0 ? light : lining, ramp(0.25f, 1.0f, v));
                 if (v > 0.965f) {
                     return plain(s_.trim, w);
                 }
@@ -434,7 +442,7 @@ private:
 
     // Plates over the shoulder like the scales of a dragon, with a stone.
     void shoulder(int side, const Mat4& mirror) {
-        const float big = s_.armored ? 1.16f : 1.0f;
+        const float big = (s_.armored ? 1.16f : 1.0f) * (s_.woman ? 0.80f : 1.0f);
         const Color steel = s_.armored ? mix(s_.accent, rgb(0xE4ECF6), 0.70f) : mix(s_.accent, rgb(0x2A2428), 0.50f);
         for (int i = 0; i < 4; ++i) {
             const float k = static_cast<float>(i);
@@ -489,7 +497,7 @@ private:
         const int side = sign > 0.0f ? 0 : 1;
         const float k = s_.woman ? 0.80f : 1.0f;
         const Color cloth = s_.clothes == Style::Clothes::kCoat ? rgb(0x17171C) : s_.woman ? mix(s_.inner, s_.accent, 0.15f) : mix(s_.cloth, rgb(0x2A2630), 0.60f);
-        const Color leather = s_.woman ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, rgb(0xD0DAE6), 0.55f) : rgb(0x1E1A1C);
+        const Color leather = s_.woman && s_.clothes != Style::Clothes::kCoat ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, rgb(0xD0DAE6), 0.55f) : rgb(0x1E1A1C);
         const auto knee = [side](float y) { return Weights::two(kThighLeft + side, kShinLeft + side, ramp(-kThighLength + 0.06f, -kThighLength - 0.05f, y)); };
         b_.in(kThighLeft + side, Mat4::scaling({sign, 1.0f, 1.0f}));
         b_.sheet(Kind::kCloth, [&](float u, float v) {
@@ -534,7 +542,7 @@ private:
     void foot(float sign) {
         const int side = sign > 0.0f ? 0 : 1;
         const float k = s_.woman ? 0.84f : 1.0f;
-        const Color leather = s_.woman ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, rgb(0xD0DAE6), 0.45f) : rgb(0x1E1A1C);
+        const Color leather = s_.woman && s_.clothes != Style::Clothes::kCoat ? mix(s_.accent, rgb(0xF0EAE8), 0.55f) : s_.armored ? mix(s_.accent, rgb(0xD0DAE6), 0.45f) : rgb(0x1E1A1C);
         const Weights w = Weights::one(kFootLeft + side);
         b_.in(kFootLeft + side, Mat4::scaling({sign, 1.0f, 1.0f}));
         b_.ball(Kind::kLeather, {0.0f, -0.014f, -0.004f}, {0.0430f * k, 0.0500f, 0.0470f * k}, leather.withAlpha(0.0f), 16, 10);
@@ -698,52 +706,45 @@ float artRow(Art art, float down) {
 
 void addClothes(CharacterBuilder& b, const Style& s) { Tailor(b, s).run(); }
 
-Style styleOf(const Item& outfit, const Item* hair) {
+Style styleOf(const Item& outfit, const Item* hair, bool woman) {
     Style s;
     s.cloth = outfit.main;
     s.accent = outfit.accent;
+    // Face, eyes and hair belong to the character, everything else to the clothes.
+    s.woman = woman;
+    s.hair = woman ? rgb(0x2A1B1E) : rgb(0x17141A);
+    s.tips = woman ? rgb(0x4A2A34) : rgb(0x221C26);
+    s.iris = woman ? rgb(0x8A5CD8) : rgb(0x4A7AC0);
     const std::string_view id = outfit.id;
-    const Color silver = rgb(0xDADFE8);
     if (id == "crimson") {
         s.art = Art::kDragon;
         s.trim = rgb(0xE8B24C);
         s.inner = rgb(0xE8DCCB);
-        s.iris = rgb(0x8E3A22);
         s.gem = rgb(0xFF3A2E);
         s.energy = rgb(0xFF2A22);
         s.magic = Spark::Shape::kEmber;
     } else if (id == "azure") {
         s.armored = true;
-        s.hair = silver;
-        s.tips = rgb(0xA9C8EA);
         s.trim = rgb(0x9DB6D2);
         s.inner = rgb(0xF6F8FC);
-        s.iris = rgb(0x3E8CE0);
         s.gem = rgb(0x3EB8FF);
         s.energy = rgb(0x48D0FF);
         s.magic = Spark::Shape::kShard;
     } else if (id == "jade") {
-        s.woman = true;
         s.art = Art::kLotus;
-        s.iris = rgb(0x3E9A70);
         s.gem = rgb(0x4ADCA0);
         s.energy = rgb(0x4AF0B0);
         s.magic = Spark::Shape::kPetal;
     } else if (id == "ink") {
         s.art = Art::kDragon;
-        s.hair = rgb(0x1C1626);
         s.inner = rgb(0x3A3450);
         s.trim = rgb(0xB4A8D8);
-        s.iris = rgb(0x8A5CE8);
         s.gem = rgb(0xA060FF);
         s.energy = rgb(0x9A4CFF);
         s.magic = Spark::Shape::kEmber;
     } else if (id == "sakura") {
-        s.woman = true;
-        s.bare = true;
+        s.bare = woman;
         s.art = Art::kLotus;
-        s.hair = rgb(0x2E1E1C);
-        s.iris = rgb(0xB85A78);
         s.gem = rgb(0xFF7AB0);
         s.energy = rgb(0xFF78B4);
         s.magic = Spark::Shape::kPetal;
@@ -751,56 +752,38 @@ Style styleOf(const Item& outfit, const Item* hair) {
         s.art = Art::kDragon;
         s.trim = rgb(0xF0BE50);
         s.inner = rgb(0xF4EAD6);
-        s.iris = rgb(0xC08A2A);
         s.gem = rgb(0xFF5A3A);
         s.energy = rgb(0xFFC640);
         s.magic = Spark::Shape::kEmber;
     } else if (id == "captain") {
         s.clothes = Style::Clothes::kCoat;
         s.art = Art::kBand;
-        s.hair = silver;
-        s.iris = rgb(0x5A6CD0);
         s.gem = rgb(0x6A6CFF);
         s.energy = rgb(0x7C80FF);
     } else if (id == "snow") {
-        s.hair = rgb(0xE8EBF0);
-        s.tips = rgb(0xC4D8EE);
         s.trim = rgb(0x8FB0D4);
         s.inner = rgb(0xFFFFFF);
-        s.iris = rgb(0x4A9AE4);
         s.gem = rgb(0x58B8FF);
         s.energy = rgb(0x5AC8FF);
         s.magic = Spark::Shape::kSnow;
     } else if (id == "lotus") {
-        s.woman = true;
-        s.bare = true;
+        s.bare = woman;
         s.art = Art::kLotus;
-        s.hair = rgb(0x17131A);
-        s.tips = rgb(0x2A1C38);
-        s.iris = rgb(0x8A4CE0);
         s.gem = rgb(0xB468FF);
         s.energy = rgb(0xB050FF);
         s.magic = Spark::Shape::kPetal;
     } else if (id == "phoenix") {
-        s.woman = true;
         s.art = Art::kDragon;
         s.trim = rgb(0xF0BE50);
-        s.iris = rgb(0xC06A28);
         s.gem = rgb(0xFF7A28);
         s.energy = rgb(0xFF7A28);
         s.magic = Spark::Shape::kEmber;
     } else if (id == "mage") {
-        s.woman = true;
         s.art = Art::kDragon;
         s.trim = rgb(0xE8A23A);
-        s.hair = rgb(0x7A1C14);
-        s.iris = rgb(0xB8481C);
         s.gem = rgb(0xFF4A1E);
         s.energy = rgb(0xFF6A1E);
         s.magic = Spark::Shape::kEmber;
-    }
-    if (s.tips.r == rgb(0x1A171C).r && s.tips.g == rgb(0x1A171C).g) {
-        s.tips = s.hair;
     }
     if (hair != nullptr && std::string_view(hair->id) != "own") {
         s.hair = hair->main;

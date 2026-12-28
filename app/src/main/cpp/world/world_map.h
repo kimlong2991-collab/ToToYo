@@ -31,7 +31,8 @@ struct Pillar {
 // Something drawn with a model. Its solid part, if any, is a Pillar or a Block.
 struct Decoration {
     enum class Kind { kPine, kPalm, kRoundTree, kBlossom, kRock, kBush, kLighthouse, kMast,
-                      kKhmerRoof, kSugarPalm, kBanana, kJar, kHay };
+                      kKhmerRoof, kSugarPalm, kBanana, kJar, kHay,
+                      kJacaranda, kSakura, kTulips, kLotus };
     Kind kind = Kind::kPine;
     Vec3 place;
     float size = 1.0f;
@@ -88,6 +89,8 @@ public:
     Color groundColor(float x, float z) const;
     bool grassGrowsAt(float x, float z) const;
     float cornerHeight(int column, int row) const;
+    // How many petals lie here, from 0 to 1: violet ones in x, pink ones in y.
+    Vec3 petalsAt(float x, float z) const;
 
     // Highest thing to stand on at this place that is not above limit.
     float floorAt(float x, float z, float radius, float limit) const;
@@ -161,6 +164,15 @@ private:
     // A wooden house on stilts, with stairs to a porch. The stairs look to +z before turning.
     void khmerHouse(float x, float z, int quarterTurns);
     void fence(float x0, float z0, float x1, float z1);
+    // Large flowering trees on both sides of a road, from one point to another.
+    void avenue(float x0, float z0, float x1, float z1, Decoration::Kind kind);
+    bool flowerTree(Decoration::Kind kind, float x, float z, float size);
+    // Rows of tulips, each in one color.
+    void tulipField(float x, float z, int columns, int rows);
+    // Lotus on the water of a lake.
+    void plantLotus(float x, float z, float radius, int most);
+    void plantGardens();
+    void spreadPetals();
     void buildWaitingIsland(const Place& place);
     void scatterHouses();
     void choosePlacesToPark();
@@ -185,6 +197,8 @@ private:
     std::vector<Stand> parking_;
     std::vector<Footprint> footprints_;
     std::vector<Bucket> buckets_;
+    static constexpr int kPetalCells = kCells * 2;  // 2 meters each
+    std::vector<uint8_t> petals_;                   // two values for each cell
     uint32_t state_ = 1;
 };
 

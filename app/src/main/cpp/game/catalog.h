@@ -21,36 +21,39 @@ struct Item {
 };
 
 constexpr std::array<Item, 11> kOutfits{{
-    {"crimson", "Dragon Warrior", 0, rgb(0x211C20), rgb(0xA8202A)},
-    {"azure", "Ice Guardian", 600, rgb(0xBFD0E4), rgb(0x2C6CB4)},
-    {"jade", "Jade Fairy", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
-    {"ink", "Shadow Ink", 800, rgb(0x18161C), rgb(0x6A4CB0)},
-    {"sakura", "Peach Blossom", 900, rgb(0xD4C2C4), rgb(0xD8688C)},
-    {"gold", "Golden Emperor", 1200, rgb(0x7E1C1E), rgb(0xD8982C)},
-    {"captain", "White Captain", 0, rgb(0xCDCFD6), rgb(0x3C3678)},
-    {"snow", "Ice Sword Master", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
-    {"lotus", "Lotus Princess", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
-    {"phoenix", "Phoenix Queen", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
-    {"mage", "Fire Mage", 0, rgb(0x2A2024), rgb(0xD8401C)},
+    {"crimson", "Dragon Robe", 0, rgb(0x211C20), rgb(0xA8202A)},
+    {"azure", "Ice Armor", 600, rgb(0xBFD0E4), rgb(0x2C6CB4)},
+    {"jade", "Jade Forest Robe", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
+    {"ink", "Shadow Ink Robe", 800, rgb(0x18161C), rgb(0x6A4CB0)},
+    {"sakura", "Peach Blossom Silk", 900, rgb(0xD4C2C4), rgb(0xD8688C)},
+    {"gold", "Golden Emperor Robe", 1200, rgb(0x7E1C1E), rgb(0xD8982C)},
+    {"captain", "White Captain Coat", 0, rgb(0xCDCFD6), rgb(0x3C3678)},
+    {"snow", "Snow Peak Robe", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
+    {"lotus", "Violet Lotus Silk", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
+    {"phoenix", "Phoenix Robe", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
+    {"mage", "Living Flame Robe", 0, rgb(0x2A2024), rgb(0xD8401C)},
 }};
 
-// What the skins screen tells about each outfit, in the same order.
-struct HeroStory {
+// The two characters. Everything can be worn by both.
+constexpr std::array<const char*, 2> kBodies{"Male", "Female"};
+
+// What the skins screen tells about each piece of clothes, in the same order.
+struct ClothesStory {
     const char* power;
     std::array<const char*, 3> lines;
 };
-constexpr std::array<HeroStory, kOutfits.size()> kStories{{
-    {"Fire of the red dragon", {"He guards the gate of the", "red mountain. His sword", "burns when he is angry."}},
+constexpr std::array<ClothesStory, kOutfits.size()> kStories{{
+    {"Fire of the red dragon", {"Black silk with a dragon in", "gold thread. It feels warm,", "even in the coldest wind."}},
     {"Shield of eternal ice", {"Ice armor from the deepest", "lake. No arrow has ever", "gone through it."}},
-    {"Song of the jade forest", {"Trees wake up where she", "walks, and her sword is", "as light as a leaf."}},
-    {"Shadow of the last night", {"Nobody hears his steps.", "Dark ink becomes a blade", "in his hand."}},
-    {"Wind of spring blossoms", {"Petals dance around her.", "They look soft, but they", "are sharper than steel."}},
-    {"Light of the golden sun", {"The emperor left his", "throne to fight beside", "his people."}},
-    {"Star of the high sea", {"Captain of the airships.", "He is the first to jump", "and the last to leave."}},
-    {"Breath of the snow peak", {"A silent master with silver", "hair. The air freezes", "along his blue sword."}},
-    {"Dream of the violet lotus", {"Princess of the moon lake.", "Her magic sword opens", "like a flower."}},
-    {"Wings of the phoenix", {"She fell once and came", "back in flames. Now fire", "obeys her."}},
-    {"Storm of living fire", {"A sorceress in a robe of", "flames. Her black staff", "burns with every blow."}},
+    {"Song of the jade forest", {"Green silk from a forest", "where the trees sing. As", "light as a leaf."}},
+    {"Shadow of the last night", {"Dyed with ink that never", "dries. In the dark nobody", "sees who wears it."}},
+    {"Wind of spring blossoms", {"Petals dance around it.", "They look soft, but they", "are sharper than steel."}},
+    {"Light of the golden sun", {"Red and gold from the old", "palace. It shines at the", "first light of the day."}},
+    {"Star of the high sea", {"The coat of an airship", "captain: first to jump,", "last to leave."}},
+    {"Breath of the snow peak", {"White silk from a temple", "above the clouds. Snow", "never melts on it."}},
+    {"Dream of the violet lotus", {"Woven at the moon lake,", "one flower for every", "night of the year."}},
+    {"Wings of the phoenix", {"It burned once and came", "back more beautiful than", "it was before."}},
+    {"Storm of living fire", {"Flames move in the cloth.", "They never hurt the one", "who wears it."}},
 }};
 
 constexpr std::array<Item, 3> kBlades{{
@@ -93,9 +96,9 @@ constexpr std::array<Item, 5> kDrops{{
     {"nova", "Violet Nova", 900, rgb(0x2A1648), rgb(0xC05CFF)},
 }};
 
-// Colors of the hair: from the roots to the tips. The first one belongs to the clothes.
+// Colors of the hair: from the roots to the tips. The first one belongs to the character.
 constexpr std::array<Item, 9> kHairs{{
-    {"own", "Like the clothes", 0, rgb(0x1A171C), rgb(0x1A171C)},
+    {"own", "Natural", 0, rgb(0x1A171C), rgb(0x1A171C)},
     {"black", "Black Silk", 0, rgb(0x17141A), rgb(0x1E1A22)},
     {"silver", "Silver Moon", 300, rgb(0xE2E4EA), rgb(0xA9BCD8)},
     {"flame", "Crimson Flame", 500, rgb(0x5A1016), rgb(0xF0502A)},

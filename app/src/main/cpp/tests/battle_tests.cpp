@@ -9,7 +9,6 @@
 #include <string>
 #include <vector>
 
-#include "character/gltf.h"
 #include "audio/mixer.h"
 #include "game/airdrops.h"
 #include "game/battle.h"
@@ -411,30 +410,6 @@ void jumpingFlows(const WorldMap& range) {
     }
 }
 
-// The hero file in the app has the bones that the game moves, a staff and a glowing picture.
-void fireMageIsComplete(const std::string& assets) {
-    std::ifstream stream(assets + "/characters/mage.glb", std::ios::binary);
-    const std::vector<uint8_t> file{std::istreambuf_iterator<char>(stream), {}};
-    character::GltfModel model;
-    std::string error;
-    CHECK(character::loadGlb(file, &model, &error));
-    CHECK(model.joints.size() == 24);
-    int staffs = 0;
-    std::size_t corners = 0;
-    for (const character::GltfPart& part : model.parts) {
-        staffs += part.staff ? 1 : 0;
-        corners += part.indices.size();
-        for (const auto& vertex : part.vertices) {
-            for (const auto bone : vertex.bone) {
-                CHECK(bone < model.joints.size());
-            }
-        }
-    }
-    CHECK(staffs == 1 && corners / 3 < 40000);
-    CHECK(std::any_of(model.materials.begin(), model.materials.end(), [](const auto& m) { return m.glowPicture >= 0; }));
-    CHECK(kOutfits.back().id == std::string("mage"));
-}
-
 void mixerIsCleanAndCalm(const std::string& assets) {
     std::ifstream stream(assets + "/sounds.bin", std::ios::binary);
     std::vector<uint8_t> file{std::istreambuf_iterator<char>(stream), {}};
@@ -790,7 +765,6 @@ int main(int argc, char** argv) {
     gunsLeaveMarks(world);
     starsBringTheBest(world);
     botsPlayWholeMatches(world);
-    fireMageIsComplete(argv[1]);
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");
 }

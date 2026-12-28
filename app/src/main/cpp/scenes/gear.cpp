@@ -471,6 +471,47 @@ void packShape(MeshBuilder& b, const Item& item, int level) {
 
 }  // namespace
 
+void GearModels::dragon(SceneRenderer& renderer, int id, const Finish* finish, const Mat4& place, float shot) {
+    if (finish == nullptr || !finish->dragon) {
+        return;
+    }
+    const Gun& gun = gunOf(id);
+    DragonLight d;
+    d.place = place;
+    d.color = finish->light.toVec3();
+    const bool small = gun.slot == Slot::kSide;
+    if (gun.slot == Slot::kMelee) {
+        // These stand upright in the hand.
+        d.place = place * Mat4::rotationX(-1.5707963f);
+        d.back = 0.02f;
+        d.front = 0.66f;
+        d.radius = 0.055f;
+        d.size = 0.80f;
+        d.turns = 1.6f;
+    } else {
+        d.back = small ? -0.10f : -0.26f;
+        d.front = std::fmax(small ? 0.20f : 0.42f, gun.muzzle * 0.92f);
+        d.radius = small ? 0.062f : 0.092f;
+        d.size = small ? 0.72f : 1.10f;
+        d.turns = small ? 1.4f : 2.0f;
+    }
+    // Every shot makes it swell for a moment.
+    d.radius *= 1.0f + 0.22f * shot;
+    d.light = 1.0f;
+    renderer.dragon(d);
+    if (shot > 0.02f && gun.slot != Slot::kMelee) {
+        // And a second one leaps out of the barrel.
+        DragonLight leap = d;
+        leap.back = gun.muzzle + 0.15f + 2.6f * (1.0f - shot);
+        leap.front = leap.back + 1.7f;
+        leap.radius = 0.11f;
+        leap.size = d.size * 2.1f;
+        leap.turns = 1.3f;
+        leap.light = 0.9f * shot;
+        renderer.dragon(leap);
+    }
+}
+
 Vec3 GearModels::muzzleOf(int id) {
     const Gun& gun = gunOf(id);
     return {0.0f, gun.shot == Shot::kRocket ? 0.085f : gun.slot == Slot::kSide ? 0.050f : 0.055f, gun.muzzle};

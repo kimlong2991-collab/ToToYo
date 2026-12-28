@@ -24,6 +24,7 @@ constexpr Road kRoads[] = {
     {50, 115, 78, 176},    {20, 40, 120, 40},     {120, 40, 215, 70},    {215, 70, 262, 70},
     {120, 40, 160, -70},   {160, -70, 150, -150}, {-70, -20, -120, -90}, {-120, -90, -165, -165},
     {-70, -20, -45, -75}, {-150, 40, -152, 112}, {-152, 112, -118, 172},
+    {112, 40, 96, -16},
 };
 
 float smoothStep(float from, float to, float x) {
@@ -241,7 +242,8 @@ float WorldMap::shapeAt(float x, float z) const {
     // Flat ground under every place, with a gentle slope around it.
     for (const Place& place : places_) {
         const float d = std::hypot(x - place.x, z - place.z);
-        const float outer = place.radius + std::max(place.radius * 0.9f, place.height * 1.9f);
+        // The shore of a lake is a wide, gentle slope.
+        const float outer = place.height < 0.0f ? place.radius + 44.0f : place.radius + std::max(place.radius * 0.9f, place.height * 1.9f);
         height += (place.height - height) * (1.0f - smoothStep(place.radius, outer, d)) *
                   smoothStep(4.0f, 45.0f, inland);  // the beach stays a beach
     }
@@ -293,8 +295,36 @@ bool WorldMap::grassGrowsAt(float x, float z) const {
     });
 }
 
+Vec3 WorldMap::petalsAt(float x, float z) const {
+    if (petals_.empty()) {
+        return {};
+    }
+    const float gx = std::clamp((x + kHalfSize) * 0.5f - 0.5f, 0.0f, kPetalCells - 1.001f);
+    const float gz = std::clamp((z + kHalfSize) * 0.5f - 0.5f, 0.0f, kPetalCells - 1.001f);
+    const int column = static_cast<int>(gx);
+    const int row = static_cast<int>(gz);
+    const float u = gx - static_cast<float>(column);
+    const float v = gz - static_cast<float>(row);
+    const auto at = [&](int c, int r, int kind) {
+        return static_cast<float>(petals_[static_cast<std::size_t>(((row + r) * kPetalCells + column + c) * 2 + kind)]) / 255.0f;
+    };
+    const auto mixed = [&](int kind) {
+        const float a = at(0, 0, kind) + (at(1, 0, kind) - at(0, 0, kind)) * u;
+        const float b = at(0, 1, kind) + (at(1, 1, kind) - at(0, 1, kind)) * u;
+        return a + (b - a) * v;
+    };
+    return {mixed(0), mixed(1), 0.0f};
+}
+
 Color WorldMap::groundColor(float x, float z) const {
     const float height = groundAt(x, z);
+    const Vec3 petals = petalsAt(x, z);
+    // Petals lie in patches, not everywhere the same.
+    const auto strewn = [&](Color color) {
+        const float patch = 0.35f + 0.65f * noise(x / 1.7f, z / 1.7f, 51);
+        color = mix(color, rgb(0xA48CEC), petals.x * patch * 0.92f);
+        return mix(color, rgb(0xFFB4D2), petals.y * patch * 0.92f);
+    };
     const float speck = hash(static_cast<int>(std::floor(x * 0.5f)),
                              static_cast<int>(std::floor(z * 0.5f)), 9);
     if (height < -0.1f) {
@@ -304,18 +334,18 @@ Color WorldMap::groundColor(float x, float z) const {
         return mix(kSand, rgb(0xE8D3A0), speck * 0.4f);
     }
     if (roadDistance(x, z) < 3.4f) {
-        return mix(kRoad, rgb(0xB09068), speck * 0.5f);
+        return strewn(mix(kRoad, rgb(0xB09068), speck * 0.5f));
     }
     if (groundNormalAt(x, z).y < 0.80f) {
         return mix(kRock, rgb(0xA6A3AC), speck * 0.5f);
     }
     for (const Place& place : places_) {
         const float d = std::hypot(x - place.x, z - place.z);
-        if (d < place.radius * 0.45f) {
+        if (d < place.radius * 0.45f && place.height > 0.0f) {
             return mix(rgb(0x9A9282), rgb(0xACA494), speck);
         }
     }
-    return mix(kGrass, kGrassLight, noise(x / 30.0f, z / 30.0f, 14) * 0.6f + speck * 0.35f);
+    return strewn(mix(kGrass, kGrassLight, noise(x / 30.0f, z / 30.0f, 14) * 0.6f + speck * 0.35f));
 }
 
 void WorldMap::forBuckets(float x, float z, float radius,
@@ -1189,6 +1219,131 @@ void WorldMap::choosePlacesToPark() {
     }
 }
 
+bool WorldMap::flowerTree(Decoration::Kind kind, float x, float z, float size) {
+    const float ground = groundAt(x, z);
+    // The crown needs more room than the trunk.
+    if (!isFree(x, z, size * 0.26f, size * 0.26f, 0.0f) || ground < 1.6f || groundNormalAt(x, z).y < 0.80f || roadDistance(x, z) < 4.6f) {
+        return false;
+    }
+    decorations_.push_back({kind, {x, ground - 0.15f, z}, size, random() * 2.0f * kPi, static_cast<int>(decorations_.size())});
+    addPillar({x, z, size * 0.052f, ground - 0.5f, ground + size * 0.40f});
+    reserve(x, z, 1.0f, 1.0f);
+    return true;
+}
+
+void WorldMap::avenue(float x0, float z0, float x1, float z1, Decoration::Kind kind) {
+    const float dx = x1 - x0;
+    const float dz = z1 - z0;
+    const float size = std::hypot(dx, dz);
+    constexpr float kStep = 9.0f;
+    for (float at = kStep * 0.5f; at < size; at += kStep) {
+        for (const float side : {-1.0f, 1.0f}) {
+            const float x = x0 + dx * at / size;
+            const float z = z0 + dz * at / size;
+            // As near to the road as its waves allow.
+            for (float out = 5.6f; out < 9.0f; out += 0.5f) {
+                if (flowerTree(kind, x - dz / size * side * out, z + dx / size * side * out, 9.6f + 2.2f * random())) {
+                    break;
+                }
+            }
+            // Tulips between the trunks.
+            const float on = at + kStep * 0.5f;
+            const auto color = static_cast<int>(at / kStep);
+            for (int k = -2; k <= 2; ++k) {
+                const float px = x0 + dx * (on + static_cast<float>(k) * 1.1f) / size - dz / size * side * 6.2f;
+                const float pz = z0 + dz * (on + static_cast<float>(k) * 1.1f) / size + dx / size * side * 6.2f;
+                if (grassGrowsAt(px, pz) && isFree(px, pz, 0.5f, 0.5f, 0.0f) && roadDistance(px, pz) > 4.3f) {
+                    decorations_.push_back({Decoration::Kind::kTulips, {px, groundAt(px, pz), pz}, 1.2f, 0.0f, color % 8 + (k + 2) * 8});
+                }
+            }
+        }
+    }
+}
+
+void WorldMap::tulipField(float x, float z, int columns, int rows) {
+    constexpr float kPatch = 1.15f;
+    for (int row = 0; row < rows; ++row) {
+        for (int column = 0; column < columns; ++column) {
+            const float px = x + (static_cast<float>(column) - static_cast<float>(columns - 1) * 0.5f) * kPatch;
+            const float pz = z + (static_cast<float>(row) - static_cast<float>(rows - 1) * 0.5f) * (kPatch + 0.25f);
+            if (!grassGrowsAt(px, pz) || !isFree(px, pz, 0.5f, 0.5f, 0.1f) || roadDistance(px, pz) < 4.4f) {
+                continue;
+            }
+            // The seed tells the color: every second pair of rows changes it.
+            decorations_.push_back({Decoration::Kind::kTulips, {px, groundAt(px, pz), pz}, 1.2f, 0.0f, row / 2 + (column * 7 + row * 13) * 8});
+        }
+    }
+    reserve(x, z, static_cast<float>(columns) * kPatch * 0.5f, static_cast<float>(rows) * (kPatch + 0.25f) * 0.5f);
+}
+
+void WorldMap::plantLotus(float x, float z, float radius, int most) {
+    int planted = 0;
+    for (int tries = 0; tries < most * 30 && planted < most; ++tries) {
+        const float a = random() * 2.0f * kPi;
+        const float r = radius * std::sqrt(random());
+        const float px = x + std::cos(a) * r;
+        const float pz = z + std::sin(a) * r;
+        const float depth = waterDepthAt(px, pz);
+        // They grow in groups near the shore and leave open water in the middle.
+        if (depth < 0.30f || noise(px / 9.0f, pz / 9.0f, 61) < 0.42f + 0.10f * std::max(0.0f, depth - 1.2f)) {
+            continue;
+        }
+        decorations_.push_back({Decoration::Kind::kLotus, {px, 0.0f, pz}, 1.15f + 0.6f * random(), random() * 2.0f * kPi, planted++});
+    }
+}
+
+void WorldMap::plantGardens() {
+    using Kind = Decoration::Kind;
+    // The violet street from the market town to the lighthouse, and pink ones to the farm, the lake and the phum.
+    avenue(84.0f, 40.0f, 120.0f, 40.0f, Kind::kJacaranda);
+    avenue(120.0f, 40.0f, 215.0f, 70.0f, Kind::kJacaranda);
+    avenue(48.0f, 108.0f, 70.0f, 156.0f, Kind::kSakura);
+    avenue(111.0f, 34.0f, 98.0f, -12.0f, Kind::kSakura);
+    avenue(-150.0f, 100.0f, -122.0f, 164.0f, Kind::kJacaranda);
+    const Place& lake = places_[8];
+    tulipField(lake.x - 6.0f, lake.z + 52.0f, 16, 8);
+    tulipField(lake.x + 50.0f, lake.z + 14.0f, 9, 12);
+    tulipField(places_[4].x + 34.0f, places_[4].z - 34.0f, 16, 10);
+    tulipField(places_[7].x + 44.0f, places_[7].z - 34.0f, 12, 8);
+    tulipField(34.0f, 118.0f, 9, 10);
+    // Trees around both lakes.
+    for (int i = 0; i < 26; ++i) {
+        const float a = (static_cast<float>(i) + 0.5f * random()) / 26.0f * 2.0f * kPi;
+        const Vec3 middle = i % 2 == 0 ? Vec3{lake.x, 0.0f, lake.z} : Vec3{-95.0f, 0.0f, 62.0f};
+        for (float r = 26.0f; r < 70.0f; r += 1.5f) {
+            const float x = middle.x + std::cos(a) * r;
+            const float z = middle.z + std::sin(a) * r;
+            if (groundAt(x, z) > 2.0f) {
+                flowerTree(i % 4 < 2 ? Kind::kSakura : Kind::kJacaranda, x, z, 8.0f + 2.5f * random());
+                break;
+            }
+        }
+    }
+    plantLotus(lake.x, lake.z, 62.0f, 110);
+    plantLotus(-95.0f, 62.0f, 50.0f, 70);
+}
+
+void WorldMap::spreadPetals() {
+    petals_.assign(static_cast<std::size_t>(kPetalCells * kPetalCells * 2), 0);
+    for (const Decoration& d : decorations_) {
+        const bool violet = d.kind == Decoration::Kind::kJacaranda;
+        if (!violet && d.kind != Decoration::Kind::kSakura) {
+            continue;
+        }
+        const float reach = d.size * 0.72f;
+        const auto cell = [](float at) { return std::clamp(static_cast<int>((at + kHalfSize) * 0.5f), 0, kPetalCells - 1); };
+        for (int row = cell(d.place.z - reach); row <= cell(d.place.z + reach); ++row) {
+            for (int column = cell(d.place.x - reach); column <= cell(d.place.x + reach); ++column) {
+                const float x = (static_cast<float>(column) + 0.5f) * 2.0f - kHalfSize;
+                const float z = (static_cast<float>(row) + 0.5f) * 2.0f - kHalfSize;
+                const float amount = 1.0f - smoothStep(0.45f, 1.0f, std::hypot(x - d.place.x, z - d.place.z) / reach);
+                uint8_t& value = petals_[static_cast<std::size_t>((row * kPetalCells + column) * 2 + (violet ? 0 : 1))];
+                value = static_cast<uint8_t>(std::min(255.0f, static_cast<float>(value) + amount * 210.0f));
+            }
+        }
+    }
+}
+
 void WorldMap::scatterNature() {
     using Kind = Decoration::Kind;
     const auto spot = [&](float margin, float& x, float& z) {
@@ -1224,6 +1379,11 @@ void WorldMap::scatterNature() {
             const float type = noise(x / 70.0f, z / 70.0f, 37);
             kind = type > 0.52f ? Kind::kPine : (random() < 0.16f ? Kind::kBlossom : Kind::kRoundTree);
             size = kind == Kind::kPine ? 5.5f + 4.0f * random() : 4.2f + 2.2f * random();
+            // Here and there a large flowering tree.
+            if (kind != Kind::kPine && random() < (small ? 0.40f : 0.13f)) {
+                trees += flowerTree(random() < 0.5f ? Kind::kSakura : Kind::kJacaranda, x, z, 7.5f + 3.0f * random()) ? 1 : 0;
+                continue;
+            }
         }
         const int seed = trees++;
         decorations_.push_back({kind, {x, ground - 0.12f, z}, size, random() * 2.0f * kPi, seed});
@@ -1250,6 +1410,22 @@ void WorldMap::scatterNature() {
         decorations_.push_back({Kind::kBush, {x, groundAt(x, z), z}, 0.6f + 0.5f * random(),
                                 random() * 2.0f * kPi, i});
     }
+    // Wild tulips in small groups between the trees.
+    for (int i = 0; i < (small ? 12 : 130); ++i) {
+        if (!spot(0.5f, x, z) || !grassGrowsAt(x, z)) {
+            continue;
+        }
+        const int color = static_cast<int>(random() * 6.0f);
+        const int count = 2 + static_cast<int>(random() * 4.0f);
+        for (int k = 0; k < count; ++k) {
+            const float px = x + (random() - 0.5f) * 3.4f;
+            const float pz = z + (random() - 0.5f) * 3.4f;
+            if (grassGrowsAt(px, pz)) {
+                decorations_.push_back({Kind::kTulips, {px, groundAt(px, pz), pz}, 1.05f, random() * 2.0f * kPi, color + (i * 5 + k) * 8});
+            }
+        }
+    }
+    spreadPetals();
 }
 
 void WorldMap::fence(float x0, float z0, float x1, float z1) {
@@ -1559,6 +1735,7 @@ void WorldMap::generate(Kind kind) {
     footprints_.clear();
     lootSpots_.clear();
     stands_.clear();
+    petals_.clear();
     weaponStands_.clear();
     buckets_.assign(static_cast<std::size_t>(kBuckets * kBuckets), {});
     places_ = {
@@ -1566,6 +1743,7 @@ void WorldMap::generate(Kind kind) {
         {"Old Temple", 150.0f, -185.0f, 34.0f, 17.0f},  {"Pine Camp", -175.0f, -180.0f, 28.0f, 12.0f},
         {"Sunny Farm", 82.0f, 196.0f, 36.0f, 6.0f},    {"Lighthouse Point", 268.0f, 70.0f, 24.0f, 13.0f},
         {"Signal Hill", -42.0f, -98.0f, 18.0f, 44.0f},   {"Khmer Phum", -106.0f, 208.0f, 47.0f, 5.0f},
+        {"Lotus Lake", 84.0f, -62.0f, 25.0f, -2.3f},
     };
 
     if (kind == Kind::kWaiting) {
@@ -1593,6 +1771,7 @@ void WorldMap::generate(Kind kind) {
     buildLighthouse(places_[5]);
     buildSignalHill(places_[6]);
     buildKhmerPhum(places_[7]);
+    plantGardens();
     scatterHouses();
     choosePlacesToPark();
     scatterNature();

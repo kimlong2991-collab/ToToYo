@@ -51,7 +51,7 @@ bool Game::createGpu() {
         applySky();
         gpu_->match.build();
         gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
-        while (!gpu_->match.pictures.buildSome(gpu_->scene, [this](std::size_t outfit) { return modelOf(outfit); })) {
+        while (!gpu_->match.pictures.buildSome(gpu_->scene)) {
         }
         refreshPictures();
         newCards_ = true;
@@ -124,8 +124,8 @@ std::size_t Game::skyInUse() const {
     return kSkies[sky].needsGameData && !pack_.isOpen() ? 0 : sky;
 }
 
-std::shared_ptr<const character::GltfCharacter> Game::modelOf(std::size_t outfit) {
-    const std::string id = kOutfits[outfit].id;
+std::shared_ptr<const character::GltfCharacter> Game::modelOf(bool woman) {
+    const std::string id = woman ? "female" : "male";
     if (gpu_->modelId == id) {
         return gpu_->model;
     }
@@ -150,8 +150,9 @@ void Game::applyLook() {
     }
     const SaveData look = trying();
     view_.flash = 1.0f;
-    gpu_->hero.build(kOutfits[look.wornOn(Shelf::kOutfit)], kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
-    gpu_->hero.useModel(modelOf(look.wornOn(Shelf::kOutfit)));
+    gpu_->hero.build(look.woman, kOutfits[look.wornOn(Shelf::kOutfit)], kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
+    gpu_->hero.useModel(modelOf(look.woman));
+    gpu_->match.pictures.showBody(look.woman);
     gpu_->pet.build(look.wornOn(Shelf::kPet));
 }
 
@@ -206,7 +207,7 @@ void Game::stepLoading(float stepSeconds) {
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
             refreshPictures();
             break;
-        case 5: done = gpu_->match.pictures.buildSome(gpu_->scene, [this](std::size_t outfit) { return modelOf(outfit); }); break;
+        case 5: done = gpu_->match.pictures.buildSome(gpu_->scene); break;
         case 6:
             // Loading ends when both islands are there.
             if (gpu_->match.waiting.progress() < 1.0f) {

@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.10.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 6 of 6, version 0.11.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -24,14 +24,20 @@ About every 70 seconds a star falls from the sky and leaves a crate with red smo
 open it. Marks under the compass show enemies: orange feet for running, a red gun for shots.
 Khmer Phum, a village with stilt houses and sugar palms, is in the south west of the island.
 
-**Skins.** The SKINS button in the lobby opens pages for outfits, hair, weapons, blades, rides,
-backpacks, pets, drop styles and skies. There are 16 finishes in four qualities. A finish that you
+A street of large violet flower trees runs from Market Town to Lighthouse Point. Pink ones stand on the way to
+Sunny Farm and Lotus Lake. Lotus Lake lies north of the town, with lotus on the water. Tulips grow in fields and
+along the streets. Petals fall below the trees and lie on the ground.
+
+**Skins.** The SKINS button in the lobby opens pages for clothes, hair, weapons, blades, rides,
+backpacks, pets, drop styles and skies. There are 19 finishes in four qualities. A finish that you
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
-**Heroes.** Every outfit is a hero with a story, an own light and an own sword: Dragon Warrior, Ice Sword Master,
-Ice Guardian, Lotus Princess and seven more. Faces blink, look around and show feelings. Hair, ribbons,
-sleeves and skirts move with springs. The skins screen shows front, side and back, and a finger turns
-the hero freely.
+**Characters.** There are two: Male and Female. CHARACTER in the lobby changes between them. All eleven clothes fit
+both, and each has an own light and an own color for the first sword. Faces blink, look around and show feelings.
+Hair, ribbons, sleeves and skirts move with springs. A finger turns the character freely.
+
+**Dragon Light.** Fire, Ice and Gold Dragon Light are gun skins with a dragon of light that winds around the gun. With
+every shot a second one leaps out of the barrel. They are not for sale: they come only from the Lucky Draw.
 
 **Lucky Draw.** It uses only coins from the game. There is no way to pay with real money. One draw
 each day is free. The chances are on the screen: 62% rare, 28% epic, 8% legendary, 2% mythic, and a
@@ -97,25 +103,22 @@ until high refresh rate is turned on in the phone's display or game settings.
 
 ## Use your own 3D characters
 
-The heroes are built in code. A model from Blender or another program can take the place of one:
+The two characters are built in code. A model from Blender or another program can take the place of one:
 
 1. Export it as **glTF 2.0 Binary (.glb)** with skin, animations and PNG pictures. No Draco or other compression.
    The character stands on the ground, looks along +Z in glTF (Blender's own export does this) and any size is fine.
-2. Name the file like the outfit and put it into `app/src/main/assets/characters/`: `crimson.glb` (Dragon Warrior),
-   `snow.glb` (Ice Sword Master), `azure.glb` (Ice Guardian), `lotus.glb` (Lotus Princess), `jade.glb`, `ink.glb`,
-   `sakura.glb`, `gold.glb`, `captain.glb` or `phoenix.glb`. `mage.glb` (Fire Mage) is already there.
+2. Name the file `male.glb` or `female.glb` and put it into `app/src/main/assets/characters/`. It then shows its own
+   clothes and hair, whatever is chosen in the skins.
 3. Clips are found by words in their names: idle, walk, run, sprint, jump, fall, land, crouch, slide, prone, swim,
    ride, aim, attack, switch, reload, hit, death, victory. A missing clip uses the nearest one.
 4. Used: up to 256 bones, 4 bones for each point, base color, metal and rough, normal map, glow color, holes by alpha.
    Meshes whose names end with `_LOD1` or `_LOD2` are for the distance.
 
 Use only models that you made or that are CC0, and add them to `CREDITS.md`. A file that cannot be used is
-written to the Android log, and the built-in hero stays. Bots always use the built-in heroes.
+written to the Android log, and the built-in character stays. Bots always use the built-in ones.
 
-The Fire Mage started as a frozen 3D model without bones. `tools/rig_fire_mage.py` cuts the staff off, sorts body,
-sleeves and robe, and ties them to the game's own 38 bones, named `totoyo.<bone>`, and `totoyo.staff`. A file with
-these names needs no clips: it uses every movement of the game. Her hair is part of the model, so the hair
-choice does not change it.
+A model without clips can use every movement of the game, if its joints have the names of the game's own bones:
+`totoyo.hips`, `totoyo.chest`, `totoyo.head` and so on, as listed in `character/gltf_character.cpp`.
 
 ## Run the game on a Linux PC
 
@@ -165,7 +168,7 @@ The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
 | --- | --- |
 | `app/src/main/cpp/core` | Math, colors and timing |
 | `app/src/main/cpp/audio` | Sound mixer |
-| `app/src/main/cpp/character` | Heroes: bones, face, hair, clothes, their shaders, and the .glb importer |
+| `app/src/main/cpp/character` | Characters: bones, face, hair, clothes, their shaders, and the .glb importer |
 | `app/src/main/cpp/render` | OpenGL ES drawing: light, shadows, sky, water, grass, effects, painted textures, text and panels |
 | `app/src/main/cpp/scenes` | 3D models and the title and lobby worlds |
 | `app/src/main/cpp/world` | Both islands, collisions, player movement, vehicles, path finding and the safe zone |

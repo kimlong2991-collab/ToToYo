@@ -83,9 +83,12 @@ void MatchModels::build() {
     battle.build();
     vehicles.build();
     for (std::size_t i = 0; i < kLooks; ++i) {
-        const Item& outfit = kOutfits[(i + 1) % (kOutfits.size() - 1)];
-        fighters[i].build(outfit, kBlades[i % kBlades.size()], 1);
-        farFighters[i].buildFar(outfit);
+        // Men and women in different clothes, each with an own hair color.
+        const Item& outfit = kOutfits[(i * 4 + 1) % kOutfits.size()];
+        const bool woman = i % 2 == 1;
+        constexpr std::size_t kHair[] = {0, 0, 2, 5, 1, 3, 0, 1};
+        fighters[i].build(woman, outfit, kBlades[i % kBlades.size()], 1, &kHairs[kHair[i % std::size(kHair)]]);
+        farFighters[i].buildFar(woman, outfit);
     }
     const auto make = [](Mesh& mesh, const auto& shape) {
         MeshBuilder builder;
@@ -1304,6 +1307,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     renderer.water(0.0f, &view.ground());
     renderer.sky(skyTexture);
     drawShotLights(renderer);
+    drawPetals(renderer);
     renderer.drawSparks();
     if (renderer.quality() == 0) {
         // Without real shadows, vehicles need a dark spot too.
@@ -1344,6 +1348,40 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
 
 // A weapon with a skin of a high quality shoots light in the colors of the skin. The kick of the
 // weapon fades by itself, so it is also the age of the light.
+// Petals sail down around the camera below flowering trees. Everything follows from the time.
+void Match::drawPetals(SceneRenderer& renderer) const {
+    const Vec3 middle = camera_.eye + normalize(camera_.target - camera_.eye) * 6.0f;
+    const Vec3 lying = here().petalsAt(middle.x, middle.z);
+    const float amount = std::min(1.0f, lying.x + lying.y);
+    if (amount < 0.05f || renderer.quality() == 0) {
+        return;
+    }
+    const float ground = here().groundAt(middle.x, middle.z);
+    const int count = static_cast<int>(amount * (renderer.quality() == 1 ? 26.0f : 48.0f));
+    const auto own = [](int i, float k) {
+        const float v = std::sin(static_cast<float>(i) * 12.9898f + k * 78.233f) * 43758.547f;
+        return v - std::floor(v);
+    };
+    constexpr float kRoom = 16.0f;
+    for (int i = 0; i < count; ++i) {
+        const float t = renderer.seconds();
+        const float fall = t * (0.09f + 0.05f * own(i, 1.0f)) + own(i, 2.0f);
+        const float down = fall - std::floor(fall);
+        // Their places repeat every few meters, so they stay where they are while the camera moves.
+        const auto wrap = [](float at, float around) { return around + std::remainder(at - around, kRoom); };
+        Spark s;
+        s.at.x = wrap(own(i, 3.0f) * kRoom + t * 0.35f + 0.5f * std::sin(t * 0.9f + static_cast<float>(i)), middle.x);
+        s.at.z = wrap(own(i, 4.0f) * kRoom + 0.5f * std::cos(t * 0.7f + static_cast<float>(i) * 1.7f), middle.z);
+        s.at.y = ground + 6.0f * (1.0f - down);
+        s.color = own(i, 5.0f) * amount < lying.x ? Vec3{0.62f, 0.48f, 1.0f} : Vec3{1.0f, 0.56f, 0.78f};
+        s.shape = static_cast<float>(Spark::Shape::kPetal);
+        s.size = 0.11f + 0.06f * own(i, 6.0f);
+        s.turn = t * (own(i, 7.0f) - 0.5f) * 5.0f + static_cast<float>(i);
+        s.light = 0.85f * std::min(1.0f, std::sin(down * 3.14159f) * 4.0f);
+        renderer.spark(s);
+    }
+}
+
 void Match::drawShotLights(SceneRenderer& renderer) const {
     const Finish* finish = pose_.held == HeroPose::Held::kNothing ? nullptr : skins_.guns[static_cast<std::size_t>(pose_.gun)];
     if (finish == nullptr || finish->quality < Quality::kEpic || pose_.kick < 0.04f || cameraReach_ <= 0.75f) {

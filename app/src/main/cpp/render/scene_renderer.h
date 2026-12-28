@@ -95,7 +95,14 @@ public:
             sparks_.push_back(spark);
         }
     }
-    void drawSparks();
+    // Like spark(): drawn at the end of the picture.
+    void dragon(const DragonLight& dragon) {
+        if (!mirror_ && !drawingShadows_ && dragons_.size() < 8) {
+            dragons_.push_back(dragon);
+        }
+    }
+    // alpha: for pictures with a clear ground.
+    void drawSparks(bool alpha = false);
     void magicCircle(Vec3 center, float radius, Vec3 color, float light) { effects_.circle(center, radius, color, seconds_, light); }
     void swirl(Vec3 foot, float height, float radius, Vec3 color, float light) {
         cull(false);
@@ -154,6 +161,7 @@ private:
     character::CharacterRenderer characters_;
     Textures textures_;
     Effects effects_;
+    std::vector<DragonLight> dragons_;
     std::vector<Spark> sparks_;  // keeps its memory from picture to picture
     std::array<Sent, 4> sent_;
     unsigned picture_ = 1;

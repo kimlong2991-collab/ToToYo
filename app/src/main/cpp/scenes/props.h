@@ -26,6 +26,15 @@ void lighthouse(MeshBuilder& b, const Mat4& place, float unit);
 void mast(MeshBuilder& b, const Mat4& place);
 // Light tree for the match, where hundreds are visible at once.
 void roundTree(MeshBuilder& b, const Mat4& place, float height, Color leaves, int seed);
+// A large tree full of flowers: a dark, twisted trunk that opens into a wide crown.
+void flowerTree(MeshBuilder& b, const Mat4& place, float height, Color flowers, int seed);
+void flowerTreeFar(MeshBuilder& b, const Mat4& place, float height, Color flowers, int seed);
+// Nine tulips on about one square meter. The seed also tells the color.
+void tulips(MeshBuilder& b, const Mat4& place, float size, int seed);
+void tulipsFar(MeshBuilder& b, const Mat4& place, float size, int seed);
+// Round leaves on the water at y = 0, with flowers above them.
+void lotus(MeshBuilder& b, const Mat4& place, float size, int seed);
+void lotusFar(MeshBuilder& b, const Mat4& place, float size, int seed);
 // Canopy 4 wide. The jumper's shoulders are at a height of 0.75.
 void parachute(MeshBuilder& b, Color canopy);
 void paratrooper(MeshBuilder& b, Color canopy);

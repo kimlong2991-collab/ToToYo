@@ -100,10 +100,10 @@ private:
 // A character in clothes: one skin over moving bones, so any pose or animation is possible.
 class Hero {
 public:
-    // detail 2 is for the player, 1 for others.
-    void build(const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
+    // woman chooses the character: false male, true female. detail 2 is for the player, 1 for others.
+    void build(bool woman, const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
     // A simple form of the same character, for the distance.
-    void buildFar(const Item& outfit);
+    void buildFar(bool woman, const Item& outfit);
     // Uses a model from a .glb file instead of the built-in one, until the next build.
     void useModel(std::shared_ptr<const character::GltfCharacter> model) { file_ = std::move(model); }
     void destroy();

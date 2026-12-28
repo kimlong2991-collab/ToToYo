@@ -499,6 +499,8 @@ void main() {
         vec3 drawn = base * mix(shade, uLight * 1.05, lightStep);
         float edge = pow(1.0 - max(dot(n, v), 0.0), 3.5);
         drawn += uTop * edge * 0.16 * (0.4 + 0.6 * max(n.y + 0.3, 0.0));
+        // Thin petals let the sun through, so they stay bright from below.
+        drawn = mix(drawn, base * uLight, ownGlow);
         fragColor = vec4(fogged(drawn, far), uOpacity);
         return;
     }
@@ -914,6 +916,7 @@ void SceneRenderer::startPicture() {
     bind(kLeafUnit, leaves_);
     bind(kShadowUnit, shadowMap_.depth);
     sparks_.clear();
+    dragons_.clear();
     GLint port[4];
     glGetIntegerv(GL_VIEWPORT, port);
     effects_.camera(viewProjection_, camera_.eye, static_cast<float>(port[3]) * 0.5f / tanY_);
@@ -930,7 +933,12 @@ void SceneRenderer::lightFor(const ShaderProgram& program) const {
     program.set("uTop", environment_.skyTop);
 }
 
-void SceneRenderer::drawSparks() {
+void SceneRenderer::drawSparks(bool alpha) {
+    cull(false);
+    for (const DragonLight& dragon : dragons_) {
+        effects_.dragon(dragon, seconds_, alpha);
+    }
+    dragons_.clear();
     effects_.sparks(sparks_);
     sparks_.clear();
 }

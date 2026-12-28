@@ -1,7 +1,9 @@
 #include "render/effects.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
+#include <functional>
 
 namespace totoyo {
 namespace {
@@ -161,6 +163,80 @@ void main() {
 }
 )";
 
+// The dragon is built straight. Here it is bent around the axis of the gun, so it can move like a snake.
+constexpr char kDragonVertex[] = R"(#version 300 es
+layout(location = 0) in vec4 aPlace;   // across, up, along: meters from the middle of the body. w: place from tail (0) to head (1)
+layout(location = 1) in vec4 aNormal;  // w: how hot this part is
+uniform mat4 uViewProjection;
+uniform mat4 uModel;
+uniform vec4 uForm;    // back, front, radius, turns
+uniform vec2 uGrow;    // size, thickness of the glow around it
+uniform vec3 uEye;
+uniform float uTime;
+out vec3 vNormal;
+out vec3 vToEye;
+out vec3 vPlace;
+out float vHeat;
+vec3 path(float t) {
+    float a = 6.2831853 * uForm.w * (t - 1.0) + uTime * 1.5 + 0.35 * sin(uTime * 1.1 - t * 5.0);
+    float r = uForm.z * (1.0 + 0.22 * sin(t * 11.0 - uTime * 5.0)) * (0.55 + 0.45 * smoothstep(0.0, 0.25, t));
+    float z = mix(uForm.x, uForm.y, t) + 0.018 * sin(t * 9.0 - uTime * 3.0);
+    return vec3(cos(a) * r, sin(a) * r + 0.015, z);
+}
+void main() {
+    float t = aPlace.w;
+    vec3 here = path(t);
+    vec3 along = normalize(path(t + 0.012) - path(t - 0.012));
+    // The head looks more forward than the body.
+    along = normalize(mix(along, vec3(0.0, 0.25, 1.0), smoothstep(0.93, 1.0, t) * 0.55));
+    vec3 up = normalize(vec3(here.x, here.y - 0.015, 0.0));
+    vec3 side = normalize(cross(up, along));
+    up = cross(along, side);
+    vec3 n = side * aNormal.x + up * aNormal.y + along * aNormal.z;
+    vec3 p = here + (side * aPlace.x + up * aPlace.y + along * aPlace.z) * uGrow.x + n * uGrow.y;
+    vec4 world = uModel * vec4(p, 1.0);
+    vNormal = mat3(uModel) * n;
+    vToEye = uEye - world.xyz;
+    vPlace = vec3(aPlace.xy, t);
+    vHeat = aNormal.w;
+    gl_Position = uViewProjection * world;
+}
+)";
+
+constexpr char kDragonFragment[] = R"(#version 300 es
+precision highp float;
+in vec3 vNormal;
+in vec3 vToEye;
+in vec3 vPlace;
+in float vHeat;
+uniform vec3 uColor;
+uniform float uLight;
+uniform float uTime;
+uniform float uGlow;
+out vec4 fragColor;
+void main() {
+    float face = abs(dot(normalize(vNormal), normalize(vToEye)));
+    float ends = smoothstep(0.0, 0.10, vPlace.z);
+    if (uGlow > 0.5) {
+        // A soft cloud of light around the body.
+        float soft = pow(face, 2.2) * 0.34 * ends * uLight;
+        fragColor = vec4(uColor * soft, soft * 0.15);
+        return;
+    }
+    // Scales in rows, a wave of light that runs to the head, bright edges.
+    float around = atan(vPlace.x, vPlace.y) * 2.2;
+    float row = vPlace.z * 74.0;
+    vec2 cell = vec2(fract(around + step(1.0, mod(row, 2.0)) * 0.5) - 0.5, fract(row));
+    float scale = smoothstep(0.30, 0.62, length(vec2(cell.x * 1.2, cell.y - 0.1)));
+    float wave = pow(0.5 + 0.5 * sin(vPlace.z * 13.0 - uTime * 7.0), 3.0);
+    float edge = pow(1.0 - face, 1.6);
+    float light = 0.50 + 0.38 * scale * (1.0 - vHeat) + 0.75 * wave + 0.9 * edge;
+    vec3 color = uColor * light + (vec3(1.0, 0.95, 0.82) - uColor * 0.4) * clamp(wave * 0.45 + edge * 0.35 + vHeat * 1.1, 0.0, 1.0);
+    float cover = clamp(0.72 + 0.28 * edge + vHeat, 0.0, 1.0) * ends * uLight;
+    fragColor = vec4(color * cover, cover);
+}
+)";
+
 void add(bool on) {
     if (on) {
         glEnable(GL_BLEND);
@@ -176,7 +252,7 @@ void add(bool on) {
 
 bool Effects::create() {
     if (!sparkProgram_.create(kSparkVertex, kSparkFragment) || !circleProgram_.create(kCircleVertex, kCircleFragment) ||
-        !swirlProgram_.create(kSwirlVertex, kSwirlFragment)) {
+        !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {
         return false;
     }
     glGenVertexArrays(1, &empty_);
@@ -193,16 +269,20 @@ bool Effects::create() {
         glEnableVertexAttribArray(i);
     }
     glBindVertexArray(0);
+    buildDragon();
     return true;
 }
 
 void Effects::destroy() {
-    for (ShaderProgram* program : {&sparkProgram_, &circleProgram_, &swirlProgram_}) {
+    for (ShaderProgram* program : {&sparkProgram_, &circleProgram_, &swirlProgram_, &dragonProgram_}) {
         program->destroy();
     }
     glDeleteVertexArrays(1, &array_);
     glDeleteVertexArrays(1, &empty_);
     glDeleteBuffers(1, &buffer_);
+    glDeleteVertexArrays(1, &dragonArray_);
+    glDeleteBuffers(2, dragonBuffers_);
+    dragonArray_ = dragonBuffers_[0] = dragonBuffers_[1] = 0;
     array_ = empty_ = buffer_ = 0;
 }
 
@@ -222,6 +302,154 @@ void Effects::sparks(const std::vector<Spark>& list) {
     add(true);
     glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(count));
     add(false);
+}
+
+void Effects::buildDragon() {
+    struct Corner {
+        Vec3 at;
+        float along;
+        Vec3 normal;
+        float heat;
+    };
+    std::vector<Corner> corners;
+    std::vector<uint16_t> order;
+    constexpr float kPi = 3.14159265f;
+    // Any smooth surface. u goes around or across, v along.
+    const auto sheet = [&](int slices, int stacks, float heat, const std::function<Vec3(float, float)>& shape, const std::function<float(float)>& along) {
+        const auto first = static_cast<uint16_t>(corners.size());
+        for (int j = 0; j <= stacks; ++j) {
+            for (int i = 0; i <= slices; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(slices);
+                const float v = static_cast<float>(j) / static_cast<float>(stacks);
+                constexpr float kStep = 0.01f;
+                // The body itself is straight, so its way along counts for the normal, too.
+                const auto real = [&](float a, float b) { return shape(a, b) + Vec3{0.0f, 0.0f, along(b)}; };
+                const Vec3 normal = normalize(cross(real(u + kStep, v) - real(u - kStep, v), real(u, v + kStep) - real(u, v - kStep)), {0.0f, 1.0f, 0.0f});
+                // The head is drawn large, so that it can be seen from behind the hero.
+                const float large = along(0.0f) >= 1.0f ? 1.45f : 1.0f;
+                corners.push_back({shape(u, v) * large, along(v), normal, heat});
+            }
+        }
+        for (int j = 0; j < stacks; ++j) {
+            for (int i = 0; i < slices; ++i) {
+                const auto a = static_cast<uint16_t>(first + j * (slices + 1) + i);
+                const auto c = static_cast<uint16_t>(a + slices + 1);
+                for (const int k : {int{a}, a + 1, c + 1, int{a}, c + 1, int{c}}) {
+                    order.push_back(static_cast<uint16_t>(k));
+                }
+            }
+        }
+    };
+    const auto thick = [](float t) { return 0.0165f * std::pow(std::sin(std::min(1.0f, t * 0.62f + 0.02f) * kPi * 0.88f), 0.7f) * (t > 0.92f ? 1.0f - 1.6f * (t - 0.92f) : 1.0f); };
+    // Body from the tail to the neck.
+    sheet(10, 96, 0.0f, [&](float u, float v) { const float a = u * 2.0f * kPi; return Vec3{std::sin(a) * thick(v), std::cos(a) * thick(v) * 1.1f, 0.0f}; }, [](float v) { return v; });
+    // A row of flames along the back, and one at the end of the tail.
+    sheet(1, 96, 0.35f, [&](float u, float v) {
+        const float saw = std::fabs(std::sin(v * 60.0f));
+        return Vec3{0.0f, thick(v) + u * (0.006f + 0.014f * saw) * std::min(1.0f, v * 5.0f), -u * 0.012f};
+    }, [](float v) { return v; });
+    for (const float side : {-1.0f, 1.0f}) {
+        sheet(1, 10, 0.4f, [side](float u, float v) { return Vec3{side * u * 0.030f * std::sin(v * kPi), 0.0f, -0.055f + 0.055f * v}; }, [](float) { return 0.02f; });
+        // Four short legs with claws, bent back in flight.
+        for (const float at : {0.42f, 0.78f}) {
+            sheet(5, 8, 0.05f, [side](float u, float v) {
+                const float a = u * 2.0f * kPi;
+                const float r = 0.0070f * (1.0f - 0.55f * v);
+                return Vec3{side * (0.008f + 0.030f * std::sin(v * 2.2f)) + std::sin(a) * r, -0.006f - 0.022f * v + std::cos(a) * r, -0.030f * v + 0.040f * v * v};
+            }, [at](float) { return at; });
+            for (int claw = -1; claw <= 1; ++claw) {
+                const float turn = static_cast<float>(claw) * 0.6f;
+                sheet(3, 4, 0.6f, [side, turn](float u, float v) {
+                    const float a = u * 2.0f * kPi;
+                    const float r = 0.0030f * (1.0f - v);
+                    return Vec3{side * 0.0325f + std::sin(turn) * 0.016f * v + std::sin(a) * r, -0.028f - 0.008f * v * v + std::cos(a) * r, 0.010f + std::cos(turn) * 0.018f * v};
+                }, [at](float) { return at; });
+            }
+        }
+    }
+    const auto head = [](float) { return 1.0f; };
+    // The head: skull and long upper jaw, with a wide nose.
+    sheet(12, 14, 0.0f, [](float u, float v) {
+        const float a = u * 2.0f * kPi;
+        const float z = -0.012f + 0.074f * v;
+        const float round = std::sqrt(std::max(0.0f, 1.0f - std::pow(std::fabs(v * 2.0f - 1.0f), 5.0f)));
+        const float wide = (0.0205f - 0.0110f * v + 0.0045f * std::exp(-std::pow((v - 0.90f) * 9.0f, 2.0f))) * round;
+        const float high = (0.0185f - 0.0100f * v + 0.0040f * std::exp(-std::pow((v - 0.90f) * 9.0f, 2.0f)) + 0.0030f * std::exp(-std::pow((v - 0.33f) * 7.0f, 2.0f))) * round;
+        const float y = std::cos(a);
+        return Vec3{std::sin(a) * wide, 0.006f + (y > 0.0f ? y * high : y * high * 0.45f), z};
+    }, head);
+    // The open lower jaw.
+    sheet(10, 10, 0.0f, [](float u, float v) {
+        const float a = u * 2.0f * kPi;
+        const float round = std::sqrt(std::max(0.0f, 1.0f - std::pow(v, 6.0f)));
+        const float y = std::cos(a);
+        return Vec3{std::sin(a) * (0.0150f - 0.0080f * v) * round, -0.004f - 0.020f * v + (y < 0.0f ? y * 0.0060f : y * 0.0025f) * round, 0.052f * v};
+    }, head);
+    for (const float side : {-1.0f, 1.0f}) {
+        const auto horn = [&](Vec3 from, Vec3 bend, Vec3 to, float r, float heat, int stacks) {
+            sheet(5, stacks, heat, [=](float u, float v) {
+                const float a = u * 2.0f * kPi;
+                const Vec3 p = mix(mix(from, bend, v), mix(bend, to, v), v);
+                const float size = r * (1.0f - 0.92f * v);
+                return Vec3{side * (p.x + std::sin(a) * size), p.y + std::cos(a) * size, p.z};
+            }, head);
+        };
+        horn({0.010f, 0.020f, 0.006f}, {0.018f, 0.044f, -0.016f}, {0.030f, 0.048f, -0.062f}, 0.0052f, 0.30f, 9);     // antler
+        horn({0.017f, 0.037f, -0.022f}, {0.030f, 0.054f, -0.020f}, {0.036f, 0.066f, -0.030f}, 0.0030f, 0.30f, 5);
+        horn({0.017f, 0.002f, 0.004f}, {0.034f, 0.004f, -0.014f}, {0.044f, -0.004f, -0.046f}, 0.0060f, 0.35f, 7);    // mane
+        horn({0.014f, -0.006f, 0.000f}, {0.026f, -0.014f, -0.018f}, {0.032f, -0.022f, -0.044f}, 0.0050f, 0.35f, 7);
+        horn({0.008f, 0.004f, 0.056f}, {0.040f, 0.020f, 0.066f}, {0.062f, -0.004f, 0.004f}, 0.0019f, 0.50f, 12);     // whisker
+        horn({0.005f, 0.000f, 0.054f}, {0.0055f, -0.008f, 0.055f}, {0.0050f, -0.013f, 0.053f}, 0.0022f, 0.9f, 3);    // teeth
+        // The eye.
+        sheet(8, 6, 1.0f, [side](float u, float v) {
+            const float a = u * 2.0f * kPi;
+            const float d = v * kPi;
+            return Vec3{side * 0.0135f + std::sin(a) * std::sin(d) * 0.0038f, 0.0165f + std::cos(d) * 0.0034f, 0.020f + std::cos(a) * std::sin(d) * 0.0052f};
+        }, head);
+    }
+    dragonIndices_ = static_cast<GLsizei>(order.size());
+    glGenVertexArrays(1, &dragonArray_);
+    glGenBuffers(2, dragonBuffers_);
+    glBindVertexArray(dragonArray_);
+    glBindBuffer(GL_ARRAY_BUFFER, dragonBuffers_[0]);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(corners.size() * sizeof(Corner)), corners.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, dragonBuffers_[1]);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(order.size() * sizeof(uint16_t)), order.data(), GL_STATIC_DRAW);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Corner), nullptr);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(Corner), reinterpret_cast<const void*>(offsetof(Corner, normal)));
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glBindVertexArray(0);
+}
+
+void Effects::dragon(const DragonLight& d, float seconds, bool alpha) {
+    if (d.light <= 0.01f) {
+        return;
+    }
+    dragonProgram_.use();
+    dragonProgram_.set("uViewProjection", viewProjection_);
+    dragonProgram_.set("uModel", d.place);
+    dragonProgram_.set("uForm", d.back, d.front, d.radius, d.turns);
+    dragonProgram_.set("uEye", eye_);
+    dragonProgram_.set("uTime", seconds);
+    dragonProgram_.set("uColor", d.color * (alpha ? 1.45f : 1.0f));
+    dragonProgram_.set("uLight", std::min(d.light, 1.0f));
+    glBindVertexArray(dragonArray_);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, alpha ? GL_ONE : GL_ZERO, alpha ? GL_ONE_MINUS_SRC_ALPHA : GL_ONE);
+    // The body hides its own back, then the glow lies around it without hiding anything.
+    dragonProgram_.set("uGlow", 0.0f);
+    dragonProgram_.set("uGrow", d.size, 0.0f);
+    glDrawElements(GL_TRIANGLES, dragonIndices_, GL_UNSIGNED_SHORT, nullptr);
+    glDepthMask(GL_FALSE);
+    dragonProgram_.set("uGlow", 1.0f);
+    for (const float wide : {0.010f, 0.022f}) {
+        dragonProgram_.set("uGrow", d.size, wide * d.size);
+        glDrawElements(GL_TRIANGLES, dragonIndices_, GL_UNSIGNED_SHORT, nullptr);
+    }
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glBindVertexArray(0);
 }
 
 void Effects::circle(Vec3 center, float radius, Vec3 color, float seconds, float light) {

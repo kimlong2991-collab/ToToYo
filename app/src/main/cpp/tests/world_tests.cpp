@@ -47,7 +47,7 @@ void groundHasNoSteps(const WorldMap& world) {
 
 void buildingsStandWell(const WorldMap& world) {
     CHECK(world.buildings().size() > 40);
-    CHECK(world.places().size() == 8);
+    CHECK(world.places().size() == 9);
     const auto& buildings = world.buildings();
     for (std::size_t i = 0; i < buildings.size(); ++i) {
         const Building& a = buildings[i];
@@ -67,6 +67,38 @@ void buildingsStandWell(const WorldMap& world) {
             const bool temple = std::fabs(a.low.x + a.high.x - b.low.x - b.high.x) < 0.1f;
             CHECK(apart || temple);
         }
+    }
+}
+
+void gardensGrow(const WorldMap& world) {
+    using Kind = Decoration::Kind;
+    int trees = 0;
+    int tulips = 0;
+    int lotus = 0;
+    for (const Decoration& d : world.decorations()) {
+        if (d.kind == Kind::kJacaranda || d.kind == Kind::kSakura) {
+            ++trees;
+            CHECK(world.groundAt(d.place.x, d.place.z) > 1.5f);
+            const Vec3 petals = world.petalsAt(d.place.x, d.place.z);
+            CHECK((d.kind == Kind::kJacaranda ? petals.x : petals.y) > 0.3f);
+            // No trunk stands in a house.
+            for (const Building& b : world.buildings()) {
+                CHECK(d.place.x < b.low.x || d.place.x > b.high.x || d.place.z < b.low.z || d.place.z > b.high.z);
+            }
+        } else if (d.kind == Kind::kTulips) {
+            ++tulips;
+            CHECK(std::fabs(d.place.y - world.groundAt(d.place.x, d.place.z)) < 0.01f && d.place.y > 1.5f);
+        } else if (d.kind == Kind::kLotus) {
+            ++lotus;
+            CHECK(d.place.y == 0.0f && world.waterDepthAt(d.place.x, d.place.z) > 0.25f);
+        }
+    }
+    CHECK(trees > 80 && tulips > 500 && lotus > 100);
+    // The new lake is deep enough to swim and has a shore on all sides.
+    CHECK(world.waterDepthAt(84.0f, -62.0f) > 1.6f);
+    for (int i = 0; i < 16; ++i) {
+        const float a = static_cast<float>(i) * 0.3926991f;
+        CHECK(world.groundAt(84.0f + std::cos(a) * 68.0f, -62.0f + std::sin(a) * 68.0f) > 0.8f);
     }
 }
 
@@ -499,6 +531,7 @@ int main() {
     islandIsAlwaysTheSame(world);
     groundHasNoSteps(world);
     buildingsStandWell(world);
+    gardensGrow(world);
     everyHouseCanBeUsed(world);
     speedsAndDirectionsAreRight(world);
     jumpGoesUpAndComesDown(world);

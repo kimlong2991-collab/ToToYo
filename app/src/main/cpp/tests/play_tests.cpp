@@ -269,6 +269,12 @@ int main(int argc, char** argv) {
     player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
     CHECK(game.save().coins == 1200 - kOutfits[1].price);
+    // The other character, in the same clothes, and back.
+    player.tap(left + 220.0f, 200.0f);
+    CHECK(game.save().woman);
+    player.picture("33-female");
+    player.tap(left + 85.0f, 200.0f);
+    CHECK(!game.save().woman && game.save().wornOn(Shelf::kOutfit) == 1);
     // A finish for the outfit, bought and put on.
     item(1);
     finish(2);
