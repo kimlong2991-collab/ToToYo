@@ -74,7 +74,7 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          bash scripts/build_apk.sh assembleDebug
 
       - name: Check debug APK
         run: |
@@ -116,7 +116,7 @@ jobs:
         run: |
           trap 'rm -f "$TOTOYO_KEYSTORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TOTOYO_KEYSTORE_FILE"
-          ./gradlew --no-daemon --stacktrace assembleRelease
+          bash scripts/build_apk.sh assembleRelease
           cp app/build/outputs/apk/release/app-release.apk dist/ToToYo-release.apk
           bash scripts/check_apk.sh dist/ToToYo-release.apk "$ANDROID_HOME/ndk/$NDK_VERSION"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/ToToYo-release.apk

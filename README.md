@@ -201,5 +201,6 @@ own coins and skins.
 | `content` | Skins, clothes, maps, skies and pictures that phones download |
 | `tools` | Scripts that make the font file, the sounds, the painted textures, the skies and the characters |
 | `scripts/make_content.sh` | Checks `content` and writes what phones download |
+| `scripts/build_apk.sh` | Runs Gradle on GitHub, repeats failed downloads and shows why a build failed |
 | `scripts/check_apk.sh` | Checks the finished APK |
 | `scripts/make_keystore.sh` | Makes the signing key and gives it to GitHub |

@@ -17,6 +17,7 @@ Ranks, seasons, diamonds, and a new loading picture that can change without a ne
 
 ### Changed files
 
+- `.github/workflows/android.yml`, `scripts/build_apk.sh` (new): failed downloads are tried again, and the cause of a failed build is shown in a few lines.
 - `game/save_data.*`: diamonds, points, season, best steps of older seasons. Old saves begin with 100 diamonds and Bronze I.
 - `game/catalog.h`, `game/finishes.h`: things for diamonds: Royal Sun King, Void Mage, Royal Naga backpack, four finishes.
 - `game/lucky.*`, `game/lucky_screen.cpp`: a second draw for diamonds with better chances and its own things.
