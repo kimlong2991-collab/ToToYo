@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.9.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 6 of 6, version 0.10.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -29,7 +29,7 @@ backpacks, pets, drop styles and skies. There are 16 finishes in four qualities.
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
 **Heroes.** Every outfit is a hero with a story, an own light and an own sword: Dragon Warrior, Ice Sword Master,
-Ice Guardian, Lotus Princess and six more. Faces blink, look around and show feelings. Hair, ribbons,
+Ice Guardian, Lotus Princess and seven more. Faces blink, look around and show feelings. Hair, ribbons,
 sleeves and skirts move with springs. The skins screen shows front, side and back, and a finger turns
 the hero freely.
 
@@ -103,7 +103,7 @@ The heroes are built in code. A model from Blender or another program can take t
    The character stands on the ground, looks along +Z in glTF (Blender's own export does this) and any size is fine.
 2. Name the file like the outfit and put it into `app/src/main/assets/characters/`: `crimson.glb` (Dragon Warrior),
    `snow.glb` (Ice Sword Master), `azure.glb` (Ice Guardian), `lotus.glb` (Lotus Princess), `jade.glb`, `ink.glb`,
-   `sakura.glb`, `gold.glb`, `captain.glb` or `phoenix.glb`.
+   `sakura.glb`, `gold.glb`, `captain.glb` or `phoenix.glb`. `mage.glb` (Fire Mage) is already there.
 3. Clips are found by words in their names: idle, walk, run, sprint, jump, fall, land, crouch, slide, prone, swim,
    ride, aim, attack, switch, reload, hit, death, victory. A missing clip uses the nearest one.
 4. Used: up to 256 bones, 4 bones for each point, base color, metal and rough, normal map, glow color, holes by alpha.
@@ -111,6 +111,11 @@ The heroes are built in code. A model from Blender or another program can take t
 
 Use only models that you made or that are CC0, and add them to `CREDITS.md`. A file that cannot be used is
 written to the Android log, and the built-in hero stays. Bots always use the built-in heroes.
+
+The Fire Mage started as a frozen 3D model without bones. `tools/rig_fire_mage.py` cuts the staff off, sorts body,
+sleeves and robe, and ties them to the game's own 38 bones, named `totoyo.<bone>`, and `totoyo.staff`. A file with
+these names needs no clips: it uses every movement of the game. Her hair is part of the model, so the hair
+choice does not change it.
 
 ## Run the game on a Linux PC
 

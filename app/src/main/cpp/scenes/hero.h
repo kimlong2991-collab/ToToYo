@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <memory>
 
 #include "character/character_parts.h"
 #include "character/gltf_character.h"
@@ -66,6 +67,9 @@ struct HeroPose {
     float pace = 0.0f;       // 0 standing, 1 a fast run: how much air goes by
     character::Sway sway;
     character::Expression face;
+    float gait = 0.0f;       // where the legs are in their circle, in radians
+    bool jumping = false;    // in the air after a jump, not in the big fall from the plane
+    float stepping = 0.0f;   // 0 standing, 1 running: how much the weapon swings with the steps
     float lower = 0.0f;      // the weapon goes down while it is changed, 0 to 1
     character::Action action = character::Action::kIdle;  // for models from a file
     character::Action before = character::Action::kIdle;
@@ -100,8 +104,8 @@ public:
     void build(const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
     // A simple form of the same character, for the distance.
     void buildFar(const Item& outfit);
-    // Uses a model from a .glb file instead of the built-in one. False: it cannot be used.
-    bool useFile(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error);
+    // Uses a model from a .glb file instead of the built-in one, until the next build.
+    void useModel(std::shared_ptr<const character::GltfCharacter> model) { file_ = std::move(model); }
     void destroy();
     // gear is needed only when something is held or worn.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
@@ -117,10 +121,14 @@ private:
     void buildBody(const character::Style& style, float fineness);
 
     character::SkinnedMesh mesh_;
-    character::GltfCharacter file_;
+    std::shared_ptr<const character::GltfCharacter> file_;
+    bool firstBlade_ = true;  // a hero with a staff carries it instead of the first sword
     character::Rest rest_;
     character::CharacterLook look_;
     BladeModel blade_;
+    // Both hands on the staff. Moves the arms and tells where the staff is.
+    Mat4 holdStaff(const Mat4& place, const Mat4& chest, const HeroPose& pose, std::array<Mat4, character::kBoneCount>& bones) const;
+    void staffFire(SceneRenderer& renderer, const Mat4& staff, const HeroPose& pose) const;
     // Lights that rise around the body and along the weapon.
     void magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose, const Skins& skins, const Mat4* weapon, float reach, const Finish* finish) const;
 

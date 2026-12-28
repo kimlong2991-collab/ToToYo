@@ -9,6 +9,7 @@ namespace totoyo {
 namespace {
 
 constexpr int kNoiseSize = 256;
+constexpr int kLeafSize = 256;
 
 float hash(int x, int y, int seed) {
     auto n = static_cast<uint32_t>(x) * 374761393u + static_cast<uint32_t>(y) * 668265263u +
@@ -75,6 +76,46 @@ GLuint makeNoisePicture() {
         }
     }
     return upload(kNoiseSize, GL_RGBA8, GL_RGBA, pixels, GL_REPEAT);
+}
+
+GLuint makeLeafPicture() {
+    std::vector<uint8_t> pixels(static_cast<std::size_t>(kLeafSize * kLeafSize * 2), 0);
+    for (int leaf = 0; leaf < 95; ++leaf) {
+        // More leaves in the middle. Later leaves lie on top and are brighter.
+        const float angle = hash(leaf, 1, 20) * 6.2831853f;
+        const float far = std::sqrt(hash(leaf, 2, 20)) * 0.37f;
+        const float cx = 0.5f + std::cos(angle) * far;
+        const float cy = 0.5f + std::sin(angle) * far;
+        const float turn = angle + (hash(leaf, 3, 20) - 0.5f) * 2.0f;
+        const float size = 0.060f + 0.045f * hash(leaf, 4, 20);
+        const float light = 0.45f + 0.40f * static_cast<float>(leaf) / 95.0f + 0.15f * hash(leaf, 5, 20);
+        const float c = std::cos(turn);
+        const float s = std::sin(turn);
+        const auto low = [](float v) { return std::max(0, static_cast<int>(v * kLeafSize)); };
+        const auto high = [](float v) { return std::min(kLeafSize - 1, static_cast<int>(v * kLeafSize)); };
+        for (int row = low(cy - size); row <= high(cy + size); ++row) {
+            for (int column = low(cx - size); column <= high(cx + size); ++column) {
+                const float dx = (static_cast<float>(column) + 0.5f) / kLeafSize - cx;
+                const float dy = (static_cast<float>(row) + 0.5f) / kLeafSize - cy;
+                const float along = (dx * c + dy * s) / size;
+                const float across = std::fabs(-dx * s + dy * c) / size;
+                // Pointed at both ends.
+                const float width = 0.46f * (1.0f - along * along);
+                if (std::fabs(along) < 1.0f && across < width) {
+                    uint8_t* p = &pixels[static_cast<std::size_t>((row * kLeafSize + column) * 2)];
+                    p[0] = toByte(light * (across < 0.05f ? 0.86f : 1.0f));
+                    p[1] = 255;
+                }
+            }
+        }
+    }
+    // Brightness spreads under the edges, so small sizes do not get dark rims.
+    for (std::size_t i = 0; i < pixels.size(); i += 2) {
+        if (pixels[i + 1] == 0) {
+            pixels[i] = 170;
+        }
+    }
+    return upload(kLeafSize, GL_RG8, GL_RG, pixels, GL_CLAMP_TO_EDGE);
 }
 
 }  // namespace totoyo

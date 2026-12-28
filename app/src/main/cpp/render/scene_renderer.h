@@ -106,6 +106,8 @@ public:
     // For characters with their own shaders: puts the shared light code before a fragment shader,
     // sets camera and light, and turns a place over while a mirror is drawn.
     static std::string withLight(const char* fragment);
+    static const char* finishCode();  // needs uNoise and uTime
+    static constexpr int kNoisePlace = 2;
     void lightFor(const ShaderProgram& program) const;
     const Mat4& shadowView() const { return shadowView_; }
     Mat4 turned(const Mat4& place) const { return mirrored(place); }
@@ -158,6 +160,7 @@ private:
     unsigned sentCharacters_ = 0;
     GLuint emptyArray_ = 0;
     GLuint noise_ = 0;
+    GLuint leaves_ = 0;
     GLuint grassArray_ = 0;
     GLuint grassBlades_ = 0;
     GLuint grassPlaces_ = 0;

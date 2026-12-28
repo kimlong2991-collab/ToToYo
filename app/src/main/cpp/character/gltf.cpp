@@ -174,6 +174,8 @@ public:
             last = bits(1) == 1;
             const unsigned kind = bits(2);
             if (kind == 0) {
+                // Back to the first whole byte that is not used yet.
+                at_ -= static_cast<std::size_t>(count_ / 8);
                 count_ = 0;
                 hold_ = 0;
                 if (at_ + 4 > size_) {
@@ -222,9 +224,28 @@ private:
                     symbol[offsets[lengths[i]]++] = static_cast<uint16_t>(i);
                 }
             }
+            prepare();
         }
+        // Short codes, read backwards as they come, are found with one look: symbol * 16 + length.
+        void prepare() {
+            int code = 0;
+            int index = 0;
+            for (int length = 1; length <= kQuick; ++length, code <<= 1) {
+                for (int i = 0; i < count[length]; ++i, ++code, ++index) {
+                    unsigned turned = 0;
+                    for (int b = 0; b < length; ++b) {
+                        turned |= ((static_cast<unsigned>(code) >> b) & 1u) << (length - 1 - b);
+                    }
+                    for (; turned < (1u << kQuick); turned += 1u << length) {
+                        quick[turned] = static_cast<uint16_t>(symbol[index] * 16 + length);
+                    }
+                }
+            }
+        }
+        static constexpr int kQuick = 10;
         int count[16] = {};
         uint16_t symbol[320] = {};
+        uint16_t quick[1 << kQuick] = {};
     };
 
     unsigned bits(int n) {
@@ -242,6 +263,15 @@ private:
         return value;
     }
     int next(const Table& table) {
+        while (count_ <= 24 && at_ < size_) {
+            hold_ |= static_cast<uint32_t>(data_[at_++]) << count_;
+            count_ += 8;
+        }
+        if (const unsigned found = table.quick[hold_ & ((1u << Table::kQuick) - 1u)]; found != 0 && static_cast<int>(found & 15u) <= count_) {
+            hold_ >>= found & 15u;
+            count_ -= static_cast<int>(found & 15u);
+            return static_cast<int>(found >> 4);
+        }
         int code = 0;
         int first = 0;
         int index = 0;
@@ -750,6 +780,7 @@ bool loadGlb(const std::vector<uint8_t>& file, GltfModel* out, std::string* erro
         material.colorPicture = pictureOf(pbr["baseColorTexture"]);
         material.metalRoughPicture = pictureOf(pbr["metallicRoughnessTexture"]);
         material.normalPicture = pictureOf(m["normalTexture"]);
+        material.glowPicture = pictureOf(m["emissiveTexture"]);
         material.cutoff = m["alphaMode"].text == "MASK" ? m["alphaCutoff"].real(0.5f) : m["alphaMode"].text == "BLEND" ? 0.4f : 0.0f;
         material.twoSided = m["doubleSided"].number != 0.0;
         out->materials.push_back(material);
@@ -781,6 +812,7 @@ bool loadGlb(const std::vector<uint8_t>& file, GltfModel* out, std::string* erro
                 return fail(error, "a material is missing");
             }
             part.lod = std::max(lodOf(nodes[n]["name"].text), lodOf(mesh["name"].text));
+            part.staff = (nodes[n]["name"].text + mesh["name"].text).find("Staff") != std::string::npos;
             const Json& a = p["attributes"];
             if (!bin.numbers(a["POSITION"].integer(-1), 3, &values)) {
                 return fail(error, "a shape is damaged");

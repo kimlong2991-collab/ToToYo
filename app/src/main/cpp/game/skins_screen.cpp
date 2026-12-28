@@ -539,7 +539,7 @@ void Game::drawSlides(Ui& ui) {
     };
     constexpr Slide kSlides[] = {{"LUCKY DRAW", "Star River", "DRAW FREE", rgb(0x150C44), rgb(0x7A4AE0)},
                                  {"MYTHIC FINISH", "Angkor Glory", "LOOK", rgb(0x3A0C14), rgb(0xE8A030)},
-                                 {"NEW OUTFIT", "Phoenix Queen", "TRY IT", rgb(0x4A0A12), rgb(0xFF6A30)},
+                                 {"NEW HERO", "Fire Mage", "TRY IT", rgb(0x4A0A12), rgb(0xFF6A30)},
                                  {"NEW HAIR", "Colors of the sky", "TRY IT", rgb(0x0C2C50), rgb(0x4AC0F0)},
                                  {"LEGENDARY", "Frozen Heart", "LOOK", rgb(0x0E3458), rgb(0x9ADCFF)}};
     constexpr int kCount = 5;
@@ -594,7 +594,7 @@ void Game::drawSlides(Ui& ui) {
         switch (which) {
             case 0: pictures.drawFeature(draw, art, 0); break;
             case 1: pictures.drawFeature(draw, art, 1); break;
-            case 2: pictures.drawItem(draw, art, SkinKind::kOutfit, 9); break;
+            case 2: pictures.drawItem(draw, art, SkinKind::kOutfit, 10); break;
             case 3: pictures.drawHair(draw, art, 8); break;
             default: pictures.drawFeature(draw, art, 4); break;
         }
@@ -624,7 +624,7 @@ void Game::drawSlides(Ui& ui) {
                 break;
             case 2:
                 openWardrobe(Wardrobe::kOutfits);
-                chooseItem(9);
+                chooseItem(10);
                 break;
             case 3:
                 openWardrobe(Wardrobe::kHair);

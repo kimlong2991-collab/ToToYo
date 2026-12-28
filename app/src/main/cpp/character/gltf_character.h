@@ -29,6 +29,11 @@ public:
     bool load(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error);
     void destroy();
     bool empty() const { return parts_.empty(); }
+    // True for models with the bones of the game (joints named "totoyo.hips" and so on). They move
+    // with the animation of the game instead of clips.
+    bool rigged() const { return rigged_; }
+    // bones: all bones of the game in the world. staff: where the own weapon is, or nullptr.
+    void drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look) const;
     const GltfModel& model() const { return model_; }
 
     // The clip of before melts into the one of now. since is the time since the change.
@@ -43,7 +48,9 @@ private:
         GLsizei count = 0;
         int material = -1;
         int lod = 0;
+        bool staff = false;
     };
+    void drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look) const;
 
     GltfModel model_;
     std::vector<Part> parts_;
@@ -53,6 +60,8 @@ private:
     GLuint bones_ = 0;
     GLuint white_ = 0;
     float grow_ = 1.0f;
+    bool rigged_ = false;
+    std::vector<int> bone_;  // for each joint its bone in the game, kBoneCount for the staff
 };
 
 }  // namespace totoyo::character

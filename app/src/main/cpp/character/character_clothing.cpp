@@ -789,6 +789,15 @@ Style styleOf(const Item& outfit, const Item* hair) {
         s.gem = rgb(0xFF7A28);
         s.energy = rgb(0xFF7A28);
         s.magic = Spark::Shape::kEmber;
+    } else if (id == "mage") {
+        s.woman = true;
+        s.art = Art::kDragon;
+        s.trim = rgb(0xE8A23A);
+        s.hair = rgb(0x7A1C14);
+        s.iris = rgb(0xB8481C);
+        s.gem = rgb(0xFF4A1E);
+        s.energy = rgb(0xFF6A1E);
+        s.magic = Spark::Shape::kEmber;
     }
     if (s.tips.r == rgb(0x1A171C).r && s.tips.g == rgb(0x1A171C).g) {
         s.tips = s.hair;

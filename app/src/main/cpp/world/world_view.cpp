@@ -175,20 +175,20 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         };
         // Every tree has its own shade of green.
         const float tone = props::chance(d.seed * 29);
-        const Color green = mix(rgb(0x465E2C), rgb(0x7C8440), tone);
-        const Color pink = mix(rgb(0xC8849C), rgb(0xE4B8C4), tone);
+        const Color green = mix(rgb(0x4C8A32), rgb(0x8CB43C), tone);
+        const Color pink = mix(rgb(0xF58CB8), rgb(0xFFC2DC), tone);
         switch (d.kind) {
             case Decoration::Kind::kPine:
                 props::pine(things, at, d.size);
                 simple.place(at);
                 simple.material(Material::kPlain);
-                simple.paint(mix(rgb(0x24402E), rgb(0x46603C), tone));
+                simple.paint(mix(rgb(0x1F5638), rgb(0x3F7F48), tone));
                 simple.cylinder({0.0f, d.size * 0.14f, 0.0f}, d.size * 0.50f, d.size * 0.215f, d.size * 0.07f, 6);
                 simple.cylinder({0.0f, d.size * 0.48f, 0.0f}, d.size * 0.52f, d.size * 0.140f, 0.0f, 6);
                 break;
             case Decoration::Kind::kPalm:
                 props::palm(things, at, d.size, d.size * 0.12f);
-                far(0.98f, 0.30f, rgb(0x4C6636));
+                far(0.98f, 0.30f, rgb(0x4F9A40));
                 break;
             case Decoration::Kind::kRoundTree:
                 props::roundTree(things, at, d.size, green, d.seed);
@@ -199,11 +199,11 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 far(0.68f, 0.38f, pink);
                 break;
             case Decoration::Kind::kRock:
-                props::rock(things, at, {d.size, d.size, d.size}, rgb(0x84827E), d.seed);
+                props::rock(things, at, {d.size, d.size, d.size}, rgb(0x8E8C96), d.seed);
                 if (d.size > 1.3f) {
                     simple.place(at);
                     simple.material(Material::kStone);
-                    simple.paint(rgb(0x84827E));
+                    simple.paint(rgb(0x8E8C96));
                     simple.ball({}, {d.size, d.size * 0.62f, d.size}, 6, 4);
                 }
                 break;

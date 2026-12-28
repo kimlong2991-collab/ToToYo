@@ -46,6 +46,7 @@ struct GltfMaterial {
     int colorPicture = -1;
     int normalPicture = -1;
     int metalRoughPicture = -1;
+    int glowPicture = -1;
     float cutoff = 0.0f;  // above 0: holes where alpha is lower
     bool twoSided = false;
 };
@@ -53,6 +54,7 @@ struct GltfMaterial {
 struct GltfPart {
     int material = -1;
     int lod = 0;  // from a name that ends with _LOD1 or _LOD2
+    bool staff = false;  // a weapon of its own, from a name with "Staff"
     std::vector<GltfVertex> vertices;
     std::vector<uint32_t> indices;
 };

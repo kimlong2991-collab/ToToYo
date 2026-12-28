@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "character/gltf.h"
 #include "audio/mixer.h"
 #include "game/airdrops.h"
 #include "game/battle.h"
@@ -350,18 +351,88 @@ void runningIsSmooth(const WorldMap& range) {
         float low = 9.0f;
         float high = -9.0f;
         float last = 0.0f;
+        float knee[2] = {0.0f, 0.0f};
         for (int k = 0; k < 220; ++k) {
             player.update(range, input, 1.0f / 60.0f);
-            const float y = motion.update(player, {}, 1.0f / 60.0f).hips.y;
+            const HeroPose& pose = motion.update(player, {}, 1.0f / 60.0f);
+            const float y = pose.hips.y;
             if (k > 80) {
+                for (int i = 0; i < 2; ++i) {
+                    CHECK(std::fabs(pose.knee[i] - knee[i]) < 0.48f);  // no leg snaps straight
+                }
                 low = std::min(low, y);
                 high = std::max(high, y);
                 CHECK(std::fabs(y - last) < 0.012f);
             }
             last = y;
+            knee[0] = pose.knee[0];
+            knee[1] = pose.knee[1];
         }
         CHECK(player.speed() > 4.0f && high - low < 0.045f);
     }
+}
+
+// The jump is a real movement: knees come up, nothing jumps between two pictures, and the landing is soft.
+void jumpingFlows(const WorldMap& range) {
+    for (const bool running : {false, true}) {
+        Player player;
+        player.placeOnGround(range, 0.0f, 20.0f);
+        HeroMotion motion;
+        PlayerInput input;
+        input.moveY = running ? 1.0f : 0.0f;
+        input.sprint = running;
+        HeroPose before;
+        for (int k = 0; k < 90; ++k) {
+            player.update(range, input, 1.0f / 60.0f);
+            before = motion.update(player, {}, 1.0f / 60.0f);
+        }
+        const float standing = before.hips.y;
+        float knees = 0.0f;
+        float lowest = 9.0f;
+        for (int k = 0; k < 120; ++k) {
+            input.jump = k == 0;
+            player.update(range, input, 1.0f / 60.0f);
+            const HeroPose now = motion.update(player, {}, 1.0f / 60.0f);
+            for (int i = 0; i < 2; ++i) {
+                CHECK(std::fabs(now.legSwing[i] - before.legSwing[i]) < 0.42f);
+                CHECK(std::fabs(now.knee[i] - before.knee[i]) < 0.55f);
+            }
+            CHECK(std::fabs(now.hips.y - before.hips.y) < 0.09f);
+            if (player.travel() == Travel::kAir) {
+                knees = std::max(knees, std::min(now.knee[0], now.knee[1]));
+            } else {
+                lowest = std::min(lowest, now.hips.y);
+            }
+            before = now;
+        }
+        CHECK(running || knees > 0.8f);
+        CHECK(lowest < standing - 0.05f);
+        CHECK(std::fabs(before.hips.y - standing) < 0.06f);
+    }
+}
+
+// The hero file in the app has the bones that the game moves, a staff and a glowing picture.
+void fireMageIsComplete(const std::string& assets) {
+    std::ifstream stream(assets + "/characters/mage.glb", std::ios::binary);
+    const std::vector<uint8_t> file{std::istreambuf_iterator<char>(stream), {}};
+    character::GltfModel model;
+    std::string error;
+    CHECK(character::loadGlb(file, &model, &error));
+    CHECK(model.joints.size() == 24);
+    int staffs = 0;
+    std::size_t corners = 0;
+    for (const character::GltfPart& part : model.parts) {
+        staffs += part.staff ? 1 : 0;
+        corners += part.indices.size();
+        for (const auto& vertex : part.vertices) {
+            for (const auto bone : vertex.bone) {
+                CHECK(bone < model.joints.size());
+            }
+        }
+    }
+    CHECK(staffs == 1 && corners / 3 < 40000);
+    CHECK(std::any_of(model.materials.begin(), model.materials.end(), [](const auto& m) { return m.glowPicture >= 0; }));
+    CHECK(kOutfits.back().id == std::string("mage"));
 }
 
 void mixerIsCleanAndCalm(const std::string& assets) {
@@ -712,12 +783,14 @@ int main(int argc, char** argv) {
     lootWaitsForAChoice(world);
     legsStayCalm(world);
     runningIsSmooth(range);
+    jumpingFlows(range);
     scopesAndShields(world);
     everyWeaponWorks(world);
     gunsAreSwapped(world);
     gunsLeaveMarks(world);
     starsBringTheBest(world);
     botsPlayWholeMatches(world);
+    fireMageIsComplete(argv[1]);
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");
 }

@@ -20,7 +20,7 @@ struct Item {
     bool needsGameData = false;
 };
 
-constexpr std::array<Item, 10> kOutfits{{
+constexpr std::array<Item, 11> kOutfits{{
     {"crimson", "Dragon Warrior", 0, rgb(0x211C20), rgb(0xA8202A)},
     {"azure", "Ice Guardian", 600, rgb(0xBFD0E4), rgb(0x2C6CB4)},
     {"jade", "Jade Fairy", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
@@ -31,6 +31,7 @@ constexpr std::array<Item, 10> kOutfits{{
     {"snow", "Ice Sword Master", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
     {"lotus", "Lotus Princess", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
     {"phoenix", "Phoenix Queen", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
+    {"mage", "Fire Mage", 0, rgb(0x2A2024), rgb(0xD8401C)},
 }};
 
 // What the skins screen tells about each outfit, in the same order.
@@ -49,6 +50,7 @@ constexpr std::array<HeroStory, kOutfits.size()> kStories{{
     {"Breath of the snow peak", {"A silent master with silver", "hair. The air freezes", "along his blue sword."}},
     {"Dream of the violet lotus", {"Princess of the moon lake.", "Her magic sword opens", "like a flower."}},
     {"Wings of the phoenix", {"She fell once and came", "back in flames. Now fire", "obeys her."}},
+    {"Storm of living fire", {"A sorceress in a robe of", "flames. Her black staff", "burns with every blow."}},
 }};
 
 constexpr std::array<Item, 3> kBlades{{

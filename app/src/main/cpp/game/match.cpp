@@ -83,7 +83,7 @@ void MatchModels::build() {
     battle.build();
     vehicles.build();
     for (std::size_t i = 0; i < kLooks; ++i) {
-        const Item& outfit = kOutfits[(i + 1) % kOutfits.size()];
+        const Item& outfit = kOutfits[(i + 1) % (kOutfits.size() - 1)];
         fighters[i].build(outfit, kBlades[i % kBlades.size()], 1);
         farFighters[i].buildFar(outfit);
     }

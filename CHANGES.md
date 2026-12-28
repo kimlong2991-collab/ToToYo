@@ -1,5 +1,27 @@
 # Changes
 
+## 0.10.0
+
+A new hero, the bright earth of 0.6.0, and new running and jumping.
+
+### New files
+
+| File | What it does |
+| --- | --- |
+| `assets/characters/mage.glb` | Fire Mage: robe of flames, hood, black staff |
+| `tools/rig_fire_mage.py` | Gives the frozen model bones, a separate staff and glowing flames |
+
+### Changed files
+
+- `character/gltf.*`, `character/gltf_character.*`: glowing pictures, faster loading, heroes that use the game's own bones, staff, finishes and effects.
+- `scenes/hero.*`: both hands hold the staff; it strikes, burns at the tip and hangs on the back in the air, in water and on a ride. Guns swing with the steps.
+- `scenes/hero_motion.*`: longer steps with a strong push, shoulders against hips, arms bent; a jump on the spot with knees up, a long leap out of a run, legs that reach for the ground, a landing that bends deeper after a high fall.
+- `render/scene_renderer.*`, `render/pictures.*`, `render/mesh.cpp`, `render/textures.*`, `scenes/props.cpp`, `world/world_map.cpp`, `world/world_view.cpp`: grass, roads, rocks, trees and sky of 0.6.0 again. Houses, vehicles and heroes keep the newer light.
+- `render/scene_target.cpp`: only strong lights glow, not the blue sky.
+- `assets/textures.bin`, `tools/build_textures.py`: without the painted ground and leaves, so smaller.
+- `game/catalog.h`, `game/game.*`, `game/match.cpp`, `game/skins_screen.cpp`, `game/screens.cpp`, `scenes/thumbnails.*`, `scenes/lobby_scene.cpp`, `character/character_clothing.cpp`: the new hero in the lobby, the skins and the match.
+- `app/build.gradle.kts`, `scripts/check_apk.sh`, `README.md`, `CREDITS.md`, `tests/battle_tests.cpp`.
+
 ## 0.9.0
 
 Heroes, world and effects are new, and the game needs much less work from the phone.

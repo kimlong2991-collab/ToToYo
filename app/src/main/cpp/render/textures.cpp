@@ -78,11 +78,11 @@ GLuint upload(Picture p, bool array, bool small, GLint wrap) {
 bool Textures::create(const std::vector<uint8_t>& file, bool small) {
     destroy();
     const auto find = [&](const char* name, uint32_t channels, uint32_t layers) {
-        static constexpr uint8_t kPlain[16] = {0, 0, 0, 0, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128};
+        static constexpr uint8_t kPlain[4] = {0, 0, 0, 0};
         Picture none;
-        // Faces and threads stay empty, the ground is middle gray, hair and leaves are full.
+        // Faces and threads stay empty, hair is full.
         static constexpr uint8_t kFull[4] = {160, 255, 128, 255};
-        none.pixels = std::strcmp(name, "ground") == 0 ? kPlain + 4 : std::strcmp(name, "hair") == 0 || std::strcmp(name, "leaves") == 0 ? kFull : kPlain;
+        none.pixels = std::strcmp(name, "hair") == 0 ? kFull : kPlain;
         none.channels = channels;
         none.layers = std::min(layers, 3u);
         if (file.size() < 8 || std::memcmp(file.data(), "TTX1", 4) != 0) {
@@ -112,13 +112,11 @@ bool Textures::create(const std::vector<uint8_t>& file, bool small) {
     iris_ = upload(find("iris", 4, 1), false, small, GL_CLAMP_TO_EDGE);
     hair_ = upload(find("hair", 3, 1), false, small, GL_REPEAT);
     cloth_ = upload(find("cloth", 4, 1), false, small, GL_REPEAT);
-    ground_ = upload(find("ground", 4, 4), true, small, GL_REPEAT);
-    leaves_ = upload(find("leaves", 4, 1), false, small, GL_CLAMP_TO_EDGE);
     return faces.width > 1;
 }
 
 void Textures::destroy() {
-    for (GLuint* texture : {&face1_, &face2_, &iris_, &hair_, &cloth_, &ground_, &leaves_}) {
+    for (GLuint* texture : {&face1_, &face2_, &iris_, &hair_, &cloth_}) {
         glDeleteTextures(1, texture);
         *texture = 0;
     }
@@ -130,11 +128,6 @@ void Textures::bindCharacters() const {
         glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + kFace1Unit + i));
         glBindTexture(GL_TEXTURE_2D, list[i]);
     }
-}
-
-void Textures::bindGround() const {
-    glActiveTexture(GL_TEXTURE0 + kGroundUnit);
-    glBindTexture(GL_TEXTURE_2D_ARRAY, ground_);
 }
 
 }  // namespace totoyo

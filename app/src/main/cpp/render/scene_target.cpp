@@ -30,8 +30,8 @@ void main() {
     c *= 0.25;
     float peak = max(c.r, max(c.g, c.b));
     float low = min(c.r, min(c.g, c.b));
-    // Very bright light glows, and so do strong pure colors such as the sword.
-    float amount = smoothstep(0.86, 1.0, peak) * (0.06 + 0.94 * (peak - low));
+    // Very bright light glows, and so do strong pure colors such as the sword. A blue sky does not.
+    float amount = smoothstep(0.86, 1.0, peak) * (0.04 + 0.90 * smoothstep(0.34, 0.80, peak - low));
     fragColor = vec4(c * amount, 1.0);
 }
 )";

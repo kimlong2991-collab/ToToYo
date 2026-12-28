@@ -209,6 +209,8 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
         set(&pose.legSwing[1], -0.05f - 0.30f * down);
         pose.hips.y -= 0.065f * down * home;
         pose.face.brow = -0.8f * up * home;
+        pose.action = character::Action::kAttack;  // a hero with a staff strikes with it
+        pose.since = view.slash * 0.30f;
         pose.pace += 0.5f * down * home;
     }
     if (view.gun > 0) {

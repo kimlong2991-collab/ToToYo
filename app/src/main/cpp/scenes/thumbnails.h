@@ -22,7 +22,9 @@ public:
     void build(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles);
     // One portrait or pet for each call, because these models are made only for the picture.
     // Returns true when all are there.
-    bool buildSome(SceneRenderer& renderer);
+    // models gives the .glb model of an outfit, or nullptr.
+    using Models = std::function<std::shared_ptr<const character::GltfCharacter>(std::size_t)>;
+    bool buildSome(SceneRenderer& renderer, const Models& models = {});
     void destroy();
 
     // Draws weapons, backpacks, pets and vehicles again with the finishes that are on them.

@@ -11,6 +11,13 @@ constexpr int kBoneUnit = 0;
 constexpr int kColorUnit = 13;
 constexpr int kNormalUnit = 14;
 constexpr int kMetalUnit = 15;
+constexpr int kGlowUnit = 6;  // the grass uses it too, and binds its own picture again
+
+// In the order of Bone. Empty: nothing in a file moves with it.
+constexpr const char* kBoneNames[kBoneCount] = {
+    "hips", "chest", "head", "upperArmLeft", "upperArmRight", "forearmLeft", "forearmRight", "thighLeft", "thighRight", "shinLeft", "shinRight", "footLeft", "footRight",
+    "hair0", "hair1", "hair2", "hair3", "tail0", "tail1", "tail2", "tail3", "lockLeft0", "lockLeft1", "lockRight0", "lockRight1", "ribbon0", "ribbon1", "ribbon2",
+    "skirtFrontLeft0", "skirtFrontRight0", "skirtBackLeft0", "skirtBackRight0", "skirtFrontLeft1", "skirtFrontRight1", "skirtBackLeft1", "skirtBackRight1", "sleeveLeft", "sleeveRight"};
 
 // Bones lie in a picture with three pixels for each one, so there is no small limit.
 constexpr char kVertexHead[] = R"(#version 300 es
@@ -63,10 +70,16 @@ uniform vec3 uTop;
 uniform sampler2D uColorPicture;
 uniform sampler2D uNormalPicture;
 uniform sampler2D uMetalPicture;
+uniform sampler2D uGlowPicture;
+uniform sampler2D uNoise;
+uniform vec3 uAura;
+uniform float uTime;
 uniform vec4 uColor;
 uniform vec3 uGlow;
 uniform vec4 uForm;    // metal, rough, cutoff, 1 with a normal picture
 out vec4 fragColor;
+)";
+constexpr char kFragmentMain[] = R"(
 void main() {
     vec4 base = texture(uColorPicture, vUv) * uColor;
     if (base.a < uForm.z) discard;
@@ -80,9 +93,25 @@ void main() {
     vec4 form = texture(uMetalPicture, vUv);
     float metal = uForm.x * form.b;
     float rough = clamp(uForm.y * form.g, 0.06, 1.0);
+    vec3 glow = texture(uGlowPicture, vUv).rgb * uGlow;
+    if (uFinish > 0) {
+        // The finish goes on the clothes. Skin and what glows keep their colors.
+        float shine;
+        vec3 cover = finishAt(vWorld.xy * 0.5 + vUv * 3.0, shine);
+        float lum = dot(base.rgb, vec3(0.3, 0.59, 0.11));
+        float skin = smoothstep(0.42, 0.52, base.r) * smoothstep(0.24, 0.32, base.b) * smoothstep(0.02, 0.08, base.r - base.b);
+        float amount = 0.80 * (1.0 - skin) * (1.0 - smoothstep(0.1, 0.4, max(glow.r, glow.g)));
+        base.rgb = mix(base.rgb, cover * (0.45 + 1.3 * lum), amount);
+        glow += cover * shine * amount;
+        metal = mix(metal, uFinishForm.y, amount * 0.7);
+        rough = mix(rough, 0.45, amount);
+    }
     vec3 v = uEye - vWorld;
     float far = length(v);
     v /= far;
+    // Fire is never still.
+    glow *= 0.72 + 0.42 * texture(uNoise, vec2(vUv.x * 3.0 + vWorld.x, vWorld.y * 1.3 - uTime * 0.75)).r + 0.10 * sin(uTime * 7.0 + vWorld.y * 9.0);
+    glow += uAura * pow(1.0 - max(dot(n, v), 0.0), 2.2) * (0.55 + 0.45 * sin(vWorld.y * 11.0 - uTime * 4.0));
     vec3 albedo = toLight(base.rgb);
     float facing = dot(n, uSun);
     float open = sunlight(vWorld, n);
@@ -104,7 +133,7 @@ void main() {
     vec3 r = reflect(-v, n);
     vec3 seen = mix(toLight(uShadow) * 0.55, toLight(mix(uLow, uTop, clamp(r.y, 0.0, 1.0))) * 1.25, smoothstep(-0.25 - rough, 0.25 + rough, r.y));
     color += seen * (mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(1.0 - nv, 5.0)) * (1.0 - rough * 0.8);
-    fragColor = vec4(fogged(film(color) + uGlow, far), 1.0);
+    fragColor = vec4(fogged(min(film(color * 0.62) * (1.0 - 0.45 * clamp(glow.r, 0.0, 1.0)) + glow * 0.50, vec3(1.0, 0.95, 0.90)), far), 1.0);
 }
 )";
 
@@ -182,13 +211,24 @@ bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& render
     if (!loadGlb(file, &model_, error)) {
         return false;
     }
-    if (!program_.create((std::string(kVertexHead) + kVertexMain).c_str(), renderer.withLight(kFragment).c_str()) ||
+    if (!program_.create((std::string(kVertexHead) + kVertexMain).c_str(), renderer.withLight((std::string(kFragment) + SceneRenderer::finishCode() + kFragmentMain).c_str()).c_str()) ||
         !depth_.create((std::string(kVertexHead) + kDepthMain).c_str(), kDepthFragment)) {
         *error = "the shader does not work on this phone";
         destroy();
         return false;
     }
     // Any model gets the height of a hero.
+    rigged_ = !model_.joints.empty();
+    bone_.clear();
+    for (const int joint : model_.joints) {
+        const std::string& name = model_.nodes[static_cast<std::size_t>(joint)].name;
+        int bone = name == "totoyo.staff" ? static_cast<int>(kBoneCount) : -1;
+        for (int i = 0; i < kBoneCount && bone < 0; ++i) {
+            bone = name.compare(0, 7, "totoyo.") == 0 && name.compare(7, std::string::npos, kBoneNames[i]) == 0 ? i : -1;
+        }
+        bone_.push_back(bone);
+        rigged_ = rigged_ && bone >= 0;
+    }
     grow_ = model_.height > 0.01f ? 1.78f / model_.height : 1.0f;
     for (GltfPicture& picture : model_.pictures) {
         pictures_.push_back(upload(std::move(picture), small));
@@ -219,6 +259,7 @@ bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& render
         part.count = static_cast<GLsizei>(from.indices.size());
         part.material = from.material;
         part.lod = from.lod;
+        part.staff = from.staff;
         glGenVertexArrays(1, &part.array);
         glGenBuffers(2, part.buffers);
         glBindVertexArray(part.array);
@@ -266,6 +307,7 @@ void GltfCharacter::destroy() {
     }
     bones_ = white_ = 0;
     model_ = {};
+    rigged_ = false;
 }
 
 void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action before, Action now, float since, float seconds, int lod) const {
@@ -299,10 +341,35 @@ void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action befo
             }
         }
     }
+    drawParts(renderer, rows, lod, true, nullptr);
+}
+
+void GltfCharacter::drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look) const {
+    if (parts_.empty() || !rigged_) {
+        return;
+    }
+    static thread_local std::vector<float> rows;
+    rows.assign(bone_.size() * 12, 0.0f);
+    for (std::size_t i = 0; i < bone_.size(); ++i) {
+        const bool own = bone_[i] >= static_cast<int>(kBoneCount);
+        if (own && staff == nullptr) {
+            continue;
+        }
+        const Mat4 m = renderer.turned(own ? *staff : bones[static_cast<std::size_t>(bone_[i])]) * model_.inverse[i];
+        for (std::size_t r = 0; r < 3; ++r) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                rows[i * 12 + r * 4 + c] = m.m[c * 4 + r];
+            }
+        }
+    }
+    drawParts(renderer, rows, 0, staff != nullptr, &look);
+}
+
+void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look) const {
     glActiveTexture(GL_TEXTURE0 + kBoneUnit);
     glBindTexture(GL_TEXTURE_2D, bones_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, static_cast<GLsizei>(bones.size() * 3), 1, 0, GL_RGBA, GL_FLOAT, rows.data());
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA32F, static_cast<GLsizei>(rows.size() / 4), 1, 0, GL_RGBA, GL_FLOAT, rows.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 
@@ -316,12 +383,24 @@ void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action befo
         program_.set("uColorPicture", kColorUnit);
         program_.set("uNormalPicture", kNormalUnit);
         program_.set("uMetalPicture", kMetalUnit);
+        program_.set("uGlowPicture", kGlowUnit);
+        program_.set("uNoise", SceneRenderer::kNoisePlace);
+        program_.set("uTime", renderer.seconds());
+        program_.set("uAura", look != nullptr ? look->aura : Vec3{});
+        const Finish* finish = look != nullptr ? look->finish : nullptr;
+        program_.set("uFinish", finish != nullptr ? static_cast<int>(finish->pattern) : 0);
+        if (finish != nullptr) {
+            program_.set("uFinishDark", finish->dark.toVec3());
+            program_.set("uFinishMain", finish->main.toVec3());
+            program_.set("uFinishLight", finish->light.toVec3());
+            program_.set("uFinishForm", finish->size, finish->metal);
+        }
     }
     program.set("uBones", kBoneUnit);
     renderer.cull(false);
     lod = std::min(lod, model_.lods() - 1);
     for (const Part& part : parts_) {
-        if (part.lod != lod) {
+        if (part.lod != lod || (part.staff && !withStaff)) {
             continue;
         }
         if (!shadow) {
@@ -334,6 +413,7 @@ void GltfCharacter::draw(SceneRenderer& renderer, const Mat4& place, Action befo
             bind(kColorUnit, m.colorPicture);
             bind(kNormalUnit, m.normalPicture);
             bind(kMetalUnit, m.metalRoughPicture);
+            bind(kGlowUnit, m.glowPicture);
             program_.set("uColor", m.color[0], m.color[1], m.color[2], m.color[3]);
             program_.set("uGlow", m.glow);
             program_.set("uForm", m.metal, m.rough, m.cutoff, m.normalPicture >= 0 ? 1.0f : 0.0f);

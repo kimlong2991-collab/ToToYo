@@ -235,13 +235,16 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
     }
 }
 
-bool Thumbnails::buildSome(SceneRenderer& renderer) {
+bool Thumbnails::buildSome(SceneRenderer& renderer, const Models& models) {
     const auto outfits = static_cast<int>(kOutfits.size());
     const auto blades = static_cast<int>(kBlades.size());
     const auto pets = static_cast<int>(kPets.size());
     if (built_ < outfits) {
         Hero hero;
         hero.build(kOutfits[static_cast<std::size_t>(built_)], kBlades[0]);
+        if (models) {
+            hero.useModel(models(static_cast<std::size_t>(built_)));
+        }
         HeroPose pose;
         pose.bladeInHand = true;
         render(renderer, small_, kFirstOutfit + built_, lookOf(SkinKind::kOutfit, 0), [&](const Mat4& place) { hero.draw(renderer, place, pose); });

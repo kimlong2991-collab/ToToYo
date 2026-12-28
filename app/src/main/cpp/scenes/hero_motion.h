@@ -68,6 +68,9 @@ private:
     bool leftPunch_ = false;
     character::Sway sway_;
     float hit_ = 0.0f;
+    float leap_ = 0.0f;   // the jump: 0 on the spot, 1 out of a run
+    float fall_ = 0.0f;   // the fastest speed down in this jump
+    int lead_ = 0;
     float switch_ = 0.0f;
     float joy_ = 0.0f;
     int lastGun_ = -1;

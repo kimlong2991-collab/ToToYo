@@ -44,7 +44,8 @@ void Hero::build(const Item& outfit, const Item& blade, int detail, const Item* 
     style.detail = detail;
     buildBody(style, detail > 1 ? 0.86f : 0.55f);
     blade_.build(blade, style.energy);
-    file_.destroy();
+    file_.reset();
+    firstBlade_ = std::string_view(blade.id) == kBlades[0].id;
 }
 
 void BladeModel::build(const Item& blade, Color energy) {
@@ -145,12 +146,8 @@ void BladeModel::draw(SceneRenderer& renderer, const Mat4& place, const Finish* 
     renderer.halo(edge_, place, light_, 0.050f);
 }
 
-bool Hero::useFile(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error) {
-    return file_.load(file, renderer, small, error);
-}
-
 void Hero::destroy() {
-    file_.destroy();
+    file_.reset();
     mesh_.destroy();
     blade_.destroy();
 }
@@ -285,10 +282,14 @@ Mat4 weaponPlace(const Mat4& place, const Joints& joints, const HeroPose& pose) 
     const Vec3 raised = joints.chest.transformPoint(rifle ? Vec3{-0.330f, 0.360f, 0.255f} : Vec3{-0.330f, 0.430f, 0.300f});
     const Vec3 forward = body.transformDirection({-0.10f * swing, 0.02f * swing, 0.14f * swing});
     const Vec3 lower = body.transformDirection({0.06f, -0.34f, -0.10f}) * pose.lower;
-    return Mat4::translation(mix(mix(carried, aimed, r), raised, busy) + back + forward + lower) * body *
-           Mat4::rotationY(across + pose.spineTurn * (1.0f - r)) *
+    // In a run the weapon swings from side to side with every step, and a little up and down.
+    const float swinging = pose.stepping * (1.0f - r) * (1.0f - busy);
+    const float beat = std::sin(pose.gait + 0.35f);
+    const Vec3 sway = body.transformDirection({0.030f * beat, -0.018f + 0.016f * std::cos(pose.gait * 2.0f - 0.8f), 0.012f * std::cos(pose.gait * 2.0f)}) * swinging;
+    return Mat4::translation(mix(mix(carried, aimed, r), raised, busy) + back + forward + lower + sway) * body *
+           Mat4::rotationY(across + pose.spineTurn * (1.0f - r) + 0.11f * beat * swinging) *
            Mat4::rotationX(0.75f * pose.lower + down - pose.aimPitch * r - pose.kick * 0.07f - reload.tip + reload.spin) *
-           Mat4::rotationZ(reload.twist);
+           Mat4::rotationZ(reload.twist + 0.09f * beat * swinging);
 }
 
 // Bends an arm so that the hand reaches the target. pole says where the elbow points.
@@ -344,7 +345,7 @@ SkirtAngles skirtOf(const HeroPose& pose) {
 namespace {
 
 // All bones of the body in the world, before the rest pose is taken away.
-void softBones(std::array<Mat4, character::kBoneCount>& bones, const Mat4& place, const Joints& joints, const HeroPose& pose, float thickBack) {
+void softBones(std::array<Mat4, character::kBoneCount>& bones, const Mat4& place, const Joints& joints, const HeroPose& pose, float thickBack, float kneeRoom) {
     using namespace character;
     const auto bone = [&bones](int i) -> Mat4& { return bones[static_cast<std::size_t>(i)]; };
     // A calm wind moves everybody who has no springs, like in the lobby.
@@ -407,7 +408,7 @@ void softBones(std::array<Mat4, character::kBoneCount>& bones, const Mat4& place
     const Mat4 belt = joints.hips * Mat4::rotationX(upright);
     for (std::size_t i = 0; i < 4; ++i) {
         const float out = i % 2 == 0 ? 0.03f : -0.03f;
-        const float fly = i < 2 ? 0.0f : std::fmin(0.45f, pose.pace * 0.30f);
+        const float fly = i < 2 ? -kneeRoom * std::fmax(0.0f, std::fmin(1.2f, pose.legSwing[i])) : std::fmin(0.45f, pose.pace * 0.30f);
         const Mat4 upper = belt * Mat4::rotationX(skirt.upper[i] + fly) * Mat4::rotationZ(out);
         bone(kSkirtFrontLeft0 + static_cast<int>(i)) = upper;
         // Around its own upper edge, with the angle of the springs.
@@ -416,6 +417,102 @@ void softBones(std::array<Mat4, character::kBoneCount>& bones, const Mat4& place
 }
 
 }  // namespace
+
+Mat4 Hero::holdStaff(const Mat4& place, const Mat4& chest, const HeroPose& pose, std::array<Mat4, character::kBoneCount>& bones) const {
+    using namespace character;
+    // Where the fists of the statue are, seen from the chest.
+    constexpr Vec3 kRight{-0.371f, 0.144f, 0.197f};
+    constexpr Vec3 kLeft{0.360f, 0.324f, 0.168f};
+    constexpr Vec3 kCenter{0.0f, 0.24f, 0.10f};
+    const float hurry = std::fmin(1.0f, pose.pace * 1.1f);
+    float turn = 0.0f;
+    float tilt = 0.22f * hurry;
+    Vec3 push{0.0f, -0.05f * hurry, 0.02f * hurry};
+    if (pose.action == Action::kAttack) {
+        // The end with the fire swings back, then to the front.
+        const float t = std::clamp(pose.since / 0.30f, 0.0f, 1.0f);
+        const float hit = smooth(0.18f, 0.62f, t);
+        const float home = smooth(0.70f, 1.0f, t);
+        turn = (-0.45f * smooth(0.0f, 0.18f, t) + 1.75f * hit) * (1.0f - home);
+        tilt = -0.42f * hit * (1.0f - home);
+        push = Vec3{0.05f, 0.08f, 0.14f} * (hit * (1.0f - home));
+    } else if (pose.action == Action::kVictory) {
+        push = {0.0f, 0.36f + 0.05f * std::sin(pose.seconds * 5.2f), 0.02f};
+        tilt = 0.12f * std::sin(pose.seconds * 2.6f);
+    } else if (pose.action == Action::kJump) {
+        push = {0.0f, 0.10f, 0.03f};
+    } else {
+        push.y += 0.010f * std::sin(pose.seconds * 1.7f) + 0.018f * pose.stepping * std::cos(pose.gait * 2.0f - 0.8f);
+        tilt += 0.10f * pose.stepping * std::sin(pose.gait + 0.35f);
+    }
+    const Mat4 grip = chest * Mat4::translation(kCenter + push) * Mat4::rotationY(turn) * Mat4::rotationZ(tilt) * Mat4::translation(kCenter * -1.0f);
+    const Vec3 right = grip.transformPoint(kRight);
+    const Vec3 left = grip.transformPoint(kLeft);
+    const float apart = length(right - left);
+    const Vec3 axis = normalize(right - left);
+    const Mat4 body = turnOnly(place);
+    for (int side = 0; side < 2; ++side) {
+        const float sign = side == 0 ? 1.0f : -1.0f;
+        const Vec3 shoulder = chest.transformPoint({shoulder_ * sign, 0.385f, 0.0f});
+        Vec3 target = side == 1 ? right : left;
+        if (side == 0) {
+            // This hand slides along the staff to a place that it can reach.
+            for (int i = 0; i < 6 && length(target - shoulder) > 0.52f; ++i) {
+                target = target + axis * (apart * 0.12f);
+            }
+        }
+        Mat4 upper;
+        Mat4 fore;
+        reachFor(shoulder, target, body.transformDirection(side == 1 ? Vec3{-0.9f, -0.45f, -0.75f} : Vec3{0.6f, -0.75f, -0.8f}), &upper, &fore);
+        // The fist closes around the staff, with the thumb to the inside.
+        const Vec3 y{fore.m[4], fore.m[5], fore.m[6]};
+        const Vec3 thumb = axis * sign;
+        const Vec3 z = normalize(thumb - y * dot(thumb, y), {0.0f, 0.0f, 1.0f});
+        const Vec3 x = cross(y, z);
+        fore.m[0] = x.x; fore.m[1] = x.y; fore.m[2] = x.z;
+        fore.m[8] = z.x; fore.m[9] = z.y; fore.m[10] = z.z;
+        bones[static_cast<std::size_t>(kUpperArmLeft + side)] = upper;
+        bones[static_cast<std::size_t>(kForearmLeft + side)] = fore;
+    }
+    const Vec3 ahead = body.transformDirection({0.0f, 0.0f, 1.0f});
+    const Vec3 z = normalize(ahead - axis * dot(ahead, axis), {0.0f, 1.0f, 0.0f});
+    const Vec3 x = cross(axis, z);
+    Mat4 staff = Mat4::translation(right);
+    staff.m[0] = x.x; staff.m[1] = x.y; staff.m[2] = x.z;
+    staff.m[4] = axis.x; staff.m[5] = axis.y; staff.m[6] = axis.z;
+    staff.m[8] = z.x; staff.m[9] = z.y; staff.m[10] = z.z;
+    return staff;
+}
+
+// A small fire burns at the end of the staff. A blow throws it forward.
+void Hero::staffFire(SceneRenderer& renderer, const Mat4& staff, const HeroPose& pose) const {
+    if (renderer.drawingShadows()) {
+        return;
+    }
+    const float t = renderer.seconds();
+    const Vec3 end = staff.transformPoint({0.0f, 0.60f, 0.0f});
+    const bool blow = pose.action == character::Action::kAttack;
+    const float hit = blow ? std::clamp((pose.since - 0.08f) / 0.20f, 0.0f, 1.0f) : 0.0f;
+    const int count = (renderer.quality() == 0 ? 6 : 12) + (blow ? 14 : 0);
+    const Vec3 way = normalize(staff.transformDirection({0.0f, 1.0f, 0.0f}));
+    for (int i = 0; i < count; ++i) {
+        const auto k = static_cast<float>(i);
+        const float life = t * (1.3f + 0.13f * static_cast<float>(i % 5)) + k * 0.377f;
+        const float v = life - std::floor(life);
+        const float a = k * 2.4f + std::floor(life) * 1.7f;
+        const float r = 0.045f * (1.0f - 0.6f * v);
+        Spark s;
+        s.at = end + Vec3{std::sin(a) * r, 0.02f + 0.24f * v, std::cos(a) * r};
+        if (i >= 12 && blow) {
+            s.at = end + way * (0.9f * hit * (0.3f + 0.7f * std::fabs(std::sin(k * 5.1f)))) + Vec3{std::sin(a), std::cos(a * 1.3f), std::cos(a)} * (0.16f * hit);
+        }
+        s.color = mix(Vec3{1.0f, 0.78f, 0.25f}, Vec3{1.0f, 0.20f, 0.04f}, v);
+        s.shape = static_cast<float>(Spark::Shape::kEmber);
+        s.size = 0.15f * (1.0f - 0.65f * v);
+        s.light = std::fmin(1.0f, v * 6.0f) * (1.0f - v) * 0.85f;
+        renderer.spark(s);
+    }
+}
 
 void Hero::magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose, const Skins& skins, const Mat4* weapon, float reach, const Finish* finish) const {
     if (renderer.drawingShadows() || pose.magic <= 0.0f) {
@@ -582,11 +679,23 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         keep(character::kShinLeft + side, shin);
         keep(character::kFootLeft + side, shin * Mat4::translation({0.0f, -kShinLength, 0.0f}) * Mat4::rotationX(-pose.ankle[side]));
     }
-    // Hair stays behind a backpack or a weapon.
-    softBones(bones, place, joints, pose, pose.pack > 0 ? 0.16f : pose.rifleOnBack ? 0.08f : 0.0f);
-    for (std::size_t i = 0; i < character::kBoneCount; ++i) {
-        bones[i] = bones[i] * rest_.inverse[i];
+    // A hero from a file may have an own staff. It is in both hands, or on the back.
+    const bool rigged = file_ != nullptr && file_->rigged();
+    const bool mayStaff = rigged && firstBlade_ && !armed && pose.melee == kFistsId;
+    using character::Action;
+    const bool busy = pose.gripping || pose.inHand >= 0 || (pose.action == Action::kFall && !pose.jumping) || pose.action == Action::kSwim || pose.action == Action::kRide || pose.action == Action::kProne ||
+                      pose.action == Action::kDeath || (pose.action == Action::kAttack && pose.held != HeroPose::Held::kNothing);
+    Mat4 staff = Mat4::identity();
+    bool staffSeen = false;
+    if (mayStaff && !busy) {
+        staff = holdStaff(place, chest, pose, bones);
+        staffSeen = true;
+    } else if (mayStaff && pose.pack == 0 && !pose.rifleOnBack) {
+        staff = chest * Mat4::translation({-0.10f, 0.26f, -0.20f}) * Mat4::rotationZ(0.62f);
+        staffSeen = true;
     }
+    // Hair stays behind a backpack or a weapon.
+    softBones(bones, place, joints, pose, pose.pack > 0 ? 0.16f : pose.rifleOnBack ? 0.08f : 0.0f, rigged ? 0.14f : 0.0f);
     character::CharacterLook look = look_;
     look.face = pose.face;
     look.finish = skin.outfit;
@@ -596,10 +705,18 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     } else if (detail_ > 1) {
         look.aura = energy_ * 0.10f;
     }
-    if (file_.empty()) {
+    if (rigged) {
+        file_->drawRigged(renderer, bones, staffSeen ? &staff : nullptr, look);
+        if (staffSeen) {
+            staffFire(renderer, staff, pose);
+        }
+    } else if (file_ == nullptr) {
+        for (std::size_t i = 0; i < character::kBoneCount; ++i) {
+            bones[i] = bones[i] * rest_.inverse[i];
+        }
         renderer.character(mesh_, bones, look, far);
     } else {
-        file_.draw(renderer, place, pose.before, pose.action, pose.since, pose.seconds, 2 - detail_);
+        file_->draw(renderer, place, pose.before, pose.action, pose.since, pose.seconds, 2 - detail_);
     }
     if (gear != nullptr && pose.inHand >= 0) {
         // Upright in the hand, whatever the arm does.
@@ -630,7 +747,7 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     if (!far && armed) {
         magic(renderer, place, pose, skin, &weapon, gunOf(pose.gun).muzzle, skin.guns[static_cast<std::size_t>(pose.gun)]);
     }
-    if (far || armed || pose.rifleOnBack || pose.melee != kFistsId || (pose.pack > 0 && !pose.bladeInHand)) {
+    if (far || armed || (rigged && firstBlade_) || pose.rifleOnBack || pose.melee != kFistsId || (pose.pack > 0 && !pose.bladeInHand)) {
         if (!far && !armed) {
             magic(renderer, place, pose, skin, nullptr, 0.0f, nullptr);
         }

@@ -504,14 +504,14 @@ void parachute(MeshBuilder& b, Color canopy) {
 
 Environment environmentFor(std::size_t sky) {
     Environment e;
-    e.skyTop = rgb(0x2E62A8).toVec3();
-    e.skyLow = rgb(0xC3D6E4).toVec3();
+    e.skyTop = rgb(0x1457CC).toVec3();
+    e.skyLow = rgb(0x9CCBEC).toVec3();
     e.cloud = {1.0f, 1.0f, 1.0f};
     e.sunDirection = {-0.55f, 0.62f, 0.56f};
-    e.light = {1.02f, 0.96f, 0.86f};
-    e.shadow = {0.44f, 0.50f, 0.60f};
-    e.waterDeep = rgb(0x12405E).toVec3();
-    e.waterShine = {0.34f, 0.66f, 0.68f};
+    e.light = {1.04f, 0.98f, 0.86f};
+    e.shadow = {0.42f, 0.48f, 0.64f};
+    e.waterDeep = rgb(0x0E4F9E).toVec3();
+    e.waterShine = {0.32f, 0.78f, 0.92f};
     if (sky == 1) {
         e.skyTop = rgb(0x185CD6).toVec3();
         e.skyLow = rgb(0x96D6FC).toVec3();

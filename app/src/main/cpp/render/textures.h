@@ -16,7 +16,6 @@ public:
     static constexpr int kIrisUnit = 9;
     static constexpr int kHairUnit = 10;
     static constexpr int kClothUnit = 11;
-    static constexpr int kGroundUnit = 12;
 
     // Without a usable file everything gets plain pictures, so the game still runs.
     // small leaves out the largest size of every picture, for phones with little memory.
@@ -24,8 +23,6 @@ public:
     void destroy();
     // Binds what characters need.
     void bindCharacters() const;
-    void bindGround() const;
-    GLuint leaves() const { return leaves_; }
 
 private:
     GLuint face1_ = 0;
@@ -33,8 +30,6 @@ private:
     GLuint iris_ = 0;
     GLuint hair_ = 0;
     GLuint cloth_ = 0;
-    GLuint ground_ = 0;
-    GLuint leaves_ = 0;
 };
 
 }  // namespace totoyo

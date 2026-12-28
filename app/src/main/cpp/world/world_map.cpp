@@ -9,12 +9,12 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
-const Color kGrass = rgb(0x5A7238);
-const Color kGrassLight = rgb(0x8A9450);
-const Color kSand = rgb(0xC9B48E);
-const Color kRoad = rgb(0x8C7A60);
-const Color kRock = rgb(0x84827E);
-const Color kSeabed = rgb(0xB8A884);
+const Color kGrass = rgb(0x4E9A35);
+const Color kGrassLight = rgb(0x84B943);
+const Color kSand = rgb(0xD8C08C);
+const Color kRoad = rgb(0x9E8159);
+const Color kRock = rgb(0x8C8A92);
+const Color kSeabed = rgb(0xCDBB88);
 
 struct Road {
     float x0, z0, x1, z1;
@@ -301,13 +301,13 @@ Color WorldMap::groundColor(float x, float z) const {
         return mix(kSeabed, rgb(0x5C8F9E), std::min(1.0f, -height * 0.12f));
     }
     if (height < 1.5f) {
-        return mix(kSand, rgb(0xD6C4A0), speck * 0.4f);
+        return mix(kSand, rgb(0xE8D3A0), speck * 0.4f);
     }
     if (roadDistance(x, z) < 3.4f) {
-        return mix(kRoad, rgb(0x9C8A70), speck * 0.5f);
+        return mix(kRoad, rgb(0xB09068), speck * 0.5f);
     }
     if (groundNormalAt(x, z).y < 0.80f) {
-        return mix(kRock, rgb(0x9C9A94), speck * 0.5f);
+        return mix(kRock, rgb(0xA6A3AC), speck * 0.5f);
     }
     for (const Place& place : places_) {
         const float d = std::hypot(x - place.x, z - place.z);

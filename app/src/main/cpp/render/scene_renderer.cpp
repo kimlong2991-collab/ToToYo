@@ -14,7 +14,7 @@ namespace {
 
 // Texture places. The user interface uses 0 and 1.
 constexpr int kSkyUnit = 0;
-constexpr int kNoiseUnit = 2;
+constexpr int kNoiseUnit = SceneRenderer::kNoisePlace;
 constexpr int kLeafUnit = 3;
 constexpr int kShadowUnit = 4;
 constexpr int kHeightUnit = 5;
@@ -202,9 +202,9 @@ uniform sampler2D uNoise;
 out vec4 fragColor;
 // Heaped clouds: large shapes with smaller and smaller puffs on top.
 float heap(vec2 p) {
-    float d = textureLod(uNoise, p, 0.0).r * 0.46 + textureLod(uNoise, p * 2.0 + 0.3, 0.0).r * 0.27 +
+    float d = textureLod(uNoise, p, 0.0).r * 0.50 + textureLod(uNoise, p * 2.0 + 0.3, 0.0).r * 0.27 +
               textureLod(uNoise, p * 4.0 + 0.7, 0.0).r * 0.15 +
-              textureLod(uNoise, p * 11.0, 0.0).r * 0.12;
+              textureLod(uNoise, p * 8.0, 0.0).r * 0.08;
     return d;
 }
 void main() {
@@ -222,26 +222,23 @@ void main() {
         color = mix(color, uTop, smoothstep(0.30, 0.39, angle));
         color += uLow * pow(sun, 60.0) * 0.12;
     } else {
-        color = mix(uLow, uTop, 1.0 - exp(-up * 3.2));
-        color = mix(color, mix(uLow, vec3(0.93, 0.94, 0.95), 0.45), exp(-up * 11.0) * 0.75);
+        color = mix(uLow, uTop, pow(up, 0.50));
+        color = mix(color, uLow * 1.04, exp(-up * 14.0) * 0.6);
         // Low clouds stand upright like towers, so the height is stretched near the horizon.
         // Exactly two pictures around, so the end meets the beginning.
-        vec2 p = vec2(atan(d.x, -d.z) * 0.3183099, d.y * 0.80) + vec2(uTime * 0.0005, 0.0);
-        vec2 sunStep = vec2(-0.008, 0.020);
+        vec2 p = vec2(atan(d.x, -d.z) * 0.3183099, d.y * 0.62) + vec2(uTime * 0.0007, 0.0);
+        vec2 sunStep = vec2(-0.010, 0.022);
         float here = heap(p);
-        float edge = mix(0.47, 0.62, smoothstep(0.05, 0.75, up));
-        float cover = smoothstep(edge, edge + 0.17, here) * smoothstep(0.0, 0.10, d.y);
-        float thick = smoothstep(edge + 0.05, edge + 0.34, here);
-        float lit = clamp((here - heap(p + sunStep)) * 4.2 + 0.62, 0.0, 1.0);
-        vec3 shade = mix(uCloud * vec3(0.66, 0.71, 0.78), uCloud * 0.99, lit);
-        shade = mix(uCloud, shade, 0.35 + 0.65 * thick);
-        // Thin high streaks.
-        float streak = textureLod(uNoise, vec2(p.x * 2.0 + p.y * 0.7, p.y * 2.6 + p.x * 0.5), 0.0).r;
-        color = mix(color, uCloud * 0.97, smoothstep(0.55, 0.95, streak) * smoothstep(0.12, 0.5, up) * 0.22);
-        color = mix(color, shade, cover * 0.94);
-        color += vec3(1.0, 0.94, 0.80) *
-                 (smoothstep(0.9990, 0.9996, sun) + pow(sun, 600.0) * 0.45 + pow(sun, 24.0) * 0.13) *
-                 (1.0 - cover * 0.8);
+        float edge = mix(0.50, 0.66, smoothstep(0.05, 0.75, up));
+        float cover = smoothstep(edge, edge + 0.045, here) * smoothstep(0.0, 0.05, d.y);
+        float thick = smoothstep(edge, edge + 0.24, here);
+        float lit = clamp((here - heap(p + sunStep)) * 6.0 + 0.58, 0.0, 1.0);
+        vec3 shade = mix(uCloud * vec3(0.62, 0.74, 0.95), uCloud * 1.03, lit);
+        shade = mix(shade, uCloud * 1.05, (1.0 - thick) * 0.45);
+        color = mix(color, shade, cover * 0.97);
+        color += vec3(1.0, 0.93, 0.75) *
+                 (smoothstep(0.9980, 0.9988, sun) + pow(sun, 220.0) * 0.55 + pow(sun, 18.0) * 0.16) *
+                 (1.0 - cover * 0.75);
     }
     fragColor = vec4(color, 1.0);
 }
@@ -343,7 +340,7 @@ void main() {
     vLocalNormal = normal;
     vNormal = mat3(uModel) * normal;
     vColor = aColor;
-    vLeaf = vec2((aOutline.x * 0.49 + 0.5 + step(0.5, aOutline.z)) * 0.5, aOutline.y * 0.5 + 0.5);
+    vLeaf = aOutline.xy * 0.5 + 0.5;
     gl_Position = uViewProjection * world;
 }
 )";
@@ -364,7 +361,6 @@ uniform float uTime;
 uniform float uRelief;
 uniform sampler2D uNoise;
 uniform sampler2D uLeaves;
-uniform mediump sampler2DArray uGround;
 uniform int uFinishOn;
 out vec4 fragColor;
 
@@ -394,45 +390,21 @@ void main() {
     float back = 0.0;      // light that comes through, for leaves
     float relief = 0.0;    // height of the surface in meters
     float rich = 0.80;     // how strong colors are. Real things are less colorful than paint
-    if (vMaterial == 1 || vMaterial == 2) {
-        // Painted ground: what grows or lies here follows from the color of the map.
-        float green = smoothstep(0.005, 0.085, base.g - max(base.r, base.b * 1.10));
-        float bright = dot(base, vec3(0.30, 0.59, 0.11));
-        float sand = smoothstep(0.52, 0.68, bright) * (1.0 - green) * smoothstep(0.04, 0.12, base.r - base.b);
-        float steep = 1.0 - smoothstep(0.66, 0.84, n.y);
-        float stone = vMaterial == 2 ? 1.0 : steep;
-        green *= 1.0 - stone;
-        sand *= 1.0 - stone;
-        float earth = max(0.0, 1.0 - green - sand - stone);
-        vec2 q = vMaterial == 2 ? p : vWorld.xz;
-        float wide = texture(uNoise, q * 0.019).r;
-#ifdef LOW
-        float layer = green > 0.5 ? 0.0 : earth > 0.5 ? 1.0 : sand > 0.5 ? 2.0 : 3.0;
-        vec3 art = texture(uGround, vec3(q * 0.36, layer)).rgb;
-        base *= (art * 1.75 + 0.12) * (0.84 + 0.30 * wide);
-#else
-        vec4 art = vec4(0.0);
-        float turn = texture(uNoise, q * 0.021 + 0.4).g;
-        if (green > 0.01) {
-            vec4 g = mix(texture(uGround, vec3(q * 0.42, 0.0)), texture(uGround, vec3(q.yx * 0.23 + 0.37, 0.0)), smoothstep(0.35, 0.65, turn));
-            art += g * green;
-        }
-        if (earth > 0.01) art += texture(uGround, vec3(q * 0.30, 1.0)) * earth;
-        if (sand > 0.01) art += texture(uGround, vec3(q * 0.27, 2.0)) * sand;
-        if (stone > 0.01) {
-            vec2 r = vMaterial == 1 ? (abs(n.x) > abs(n.z) ? vWorld.zy : vWorld.xy) : p;
-            art += mix(texture(uGround, vec3(r * 0.24, 3.0)), texture(uGround, vec3(r.yx * 0.085 + 0.2, 3.0)), 0.45) * stone;
-        }
-        // Large patches that differ in tone and color hide that the picture repeats.
-        float patches = texture(uNoise, q * 0.0063 + 0.3).r;
-        vec3 tone = mix(vec3(0.88, 0.94, 0.80), vec3(1.16, 1.06, 0.88), smoothstep(0.32, 0.72, patches));
-        base *= mix(vec3(1.0), tone, 0.9 - 0.6 * stone) * (0.80 + 0.40 * wide);
-        base *= mix(vec3(1.0), art.rgb * 2.0, mix(0.55, 0.95, detail));
-        relief = art.a * (0.030 * green + 0.022 * earth + 0.012 * sand + 0.075 * stone);
-        if (vMaterial == 1) base = mix(base, vec3(0.42, 0.40, 0.37) * (0.35 + 1.25 * art.r), steep * 0.75);
+    bool painted = vMaterial == 1 || vMaterial == 2 || vMaterial == 4;  // earth, rock and leaves look drawn
+    float softness = 0.30;
+    if (vMaterial == 1) {
+        vec4 wide = texture(uNoise, p * 0.021);
+        vec4 near = texture(uNoise, p * 0.17);
+        base *= 0.80 + 0.40 * wide.r;
+#ifndef LOW
+        base *= mix(1.0, 0.68 + 0.36 * near.r + 0.28 * texture(uNoise, p * 0.71).g, detail);
 #endif
-        rough = vMaterial == 2 ? 0.80 : 0.94;
-        rich = 0.82;
+        base += vec3(0.05, 0.05, -0.01) * (near.g - 0.5) * detail;
+        softness = 0.55;
+    } else if (vMaterial == 2) {
+        vec4 near = texture(uNoise, p * 0.23);
+        base *= 0.80 + 0.34 * near.r;
+        base *= 0.80 + 0.20 * near.a;
     } else if (vMaterial == 3) {
         vec4 grain = texture(uNoise, vec2(p.x * 0.22, p.y * 0.95));
         vec4 fine = texture(uNoise, vec2(p.x * 1.1, p.y * 5.5));
@@ -445,15 +417,11 @@ void main() {
         vec4 leaf = texture(uLeaves, vLeaf);
 #ifndef SOLID
         // Small pictures lose their fine leaves, so far trees keep more of them.
-        if (leaf.a < mix(0.45, 0.16, smoothstep(6.0, 70.0, far))) discard;
+        if (leaf.g < mix(0.42, 0.25, smoothstep(10.0, 80.0, far))) discard;
 #endif
-        vec3 picture = leaf.rgb * 2.25;
-        base = mix(picture * dot(base, vec3(0.30, 0.59, 0.11)) * 1.05, base * dot(picture, vec3(0.30, 0.59, 0.11)) * 0.82, 0.55);
-        // Each tree has its own tone.
-        base *= 0.86 + 0.28 * fract(sin(dot(floor(vWorld.xz * 0.11), vec2(12.9, 78.2))) * 437.5);
-        back = 0.55;
-        rough = 0.60;
-        rich = 0.95;
+        base *= 0.55 + 0.68 * leaf.r;
+        softness = 0.80;
+        back = 0.35;
     } else if (vMaterial == 5) {
         vec4 folds = texture(uNoise, p * vec2(1.9, 1.1));
         float weave = texture(uNoise, p * 13.0).g;
@@ -524,6 +492,16 @@ void main() {
     }
 #endif
 
+    if (painted) {
+        // Drawn light: clear colors, one soft step from sun to blue shade.
+        float lightStep = smoothstep(-0.06 - back, softness, dot(n, uSun)) * sunlight(vWorld, n);
+        vec3 shade = uShadow * (0.80 + 0.26 * n.y) + vec3(0.05, 0.06, 0.02) * max(-n.y, 0.0);
+        vec3 drawn = base * mix(shade, uLight * 1.05, lightStep);
+        float edge = pow(1.0 - max(dot(n, v), 0.0), 3.5);
+        drawn += uTop * edge * 0.16 * (0.4 + 0.6 * max(n.y + 0.3, 0.0));
+        fragColor = vec4(fogged(drawn, far), uOpacity);
+        return;
+    }
     base = mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, rich);
     vec3 albedo = toLight(base);
     float facing = dot(n, uSun);
@@ -540,9 +518,6 @@ void main() {
         // Light travels through skin and comes out red at the edge of the shade.
         sun = clamp((vec3(facing) + vec3(0.42, 0.17, 0.10)) / vec3(1.42, 1.17, 1.10), 0.0, 1.0);
         sun *= sun * 0.35 + 0.72;
-    } else if (vMaterial == 4) {
-        sun = vec3(clamp(facing * 0.65 + 0.35, 0.0, 1.0));
-        sun += vec3(0.55, 0.72, 0.18) * back * pow(max(dot(-v, uSun), 0.0), 3.0);
     } else if (vMaterial == 5) {
         sun = vec3(max((facing + 0.12) / 1.12, 0.0));
     }
@@ -648,7 +623,7 @@ out vec2 vLeaf;
 flat out int vMaterial;
 void main() {
     vMaterial = int(aNormal.w + 0.5);
-    vLeaf = vec2((aOutline.x * 0.49 + 0.5 + step(0.5, aOutline.z)) * 0.5, aOutline.y * 0.5 + 0.5);
+    vLeaf = aOutline.xy * 0.5 + 0.5;
     gl_Position = uShadowView * uModel * vec4(aPosition, 1.0);
 }
 )";
@@ -660,7 +635,7 @@ flat in int vMaterial;
 uniform sampler2D uLeaves;
 void main() {
 #ifndef SOLID
-    if (vMaterial == 4 && texture(uLeaves, vLeaf).a < 0.40) discard;
+    if (vMaterial == 4 && texture(uLeaves, vLeaf).g < 0.42) discard;
 #endif
 }
 )";
@@ -686,7 +661,7 @@ void main() {
     vec4 cover = textureLod(uCover, unit, 0.0);
     float far = distance(root, uEye.xz);
     float clump = textureLod(uNoise, root * 0.045, 0.0).r;
-    float size = (0.13 + 0.27 * aRandom.y) * (0.50 + 1.0 * clump);
+    float size = (0.20 + 0.34 * aRandom.y) * (0.55 + 0.95 * clump);
     size *= smoothstep(0.35, 0.75, cover.a) * (1.0 - smoothstep(uRange * 0.62, uRange, far));
     // No blades right in front of the camera.
     size *= smoothstep(1.1, 2.4, distance(vec3(root.x, ground + 0.25, root.y), uEye));
@@ -698,14 +673,12 @@ void main() {
                  sin(uTime * 3.1 + root.y * 0.9) * 0.22;
     vec2 bend = lean * (0.32 + 0.25 * aRandom.y) + vec2(0.30, 0.12) * (gust + 0.4);
     // Far blades get wider, so fewer of them fill the picture.
-    float width = (0.0075 + 0.0060 * aRandom.y) * (1.0 + far * 0.055) * (1.0 - t * 0.85);
+    float width = (0.013 + 0.010 * aRandom.y) * (1.0 + far * 0.055) * (1.0 - t * 0.85);
     vWorld = vec3(root.x, ground - 0.02, root.y);
     vWorld.xz += bend * t * t * size + across * aBlade.w * width * step(0.02, size);
     vWorld.y += size * t * (1.0 - 0.14 * t);
-    vec3 fresh = cover.rgb * vec3(1.12, 1.12, 0.78);
-    // Some blades are dry.
-    fresh = mix(fresh, vec3(0.58, 0.52, 0.32), step(0.80, aRandom.x) * 0.55 + 0.25 * smoothstep(0.55, 0.9, clump));
-    vColor = mix(cover.rgb * 0.62, fresh * 1.08, t) * (0.80 + 0.36 * aRandom.y);
+    vec3 fresh = cover.rgb * vec3(1.06, 1.14, 0.72) + vec3(0.03, 0.05, 0.0);
+    vColor = mix(cover.rgb * 0.62, fresh, t) * (0.84 + 0.32 * aRandom.x);
     gl_Position = uViewProjection * vec4(vWorld, 1.0);
 }
 )";
@@ -717,11 +690,8 @@ uniform vec3 uEye;
 out vec4 fragColor;
 void main() {
     float sun = sunlight(vWorld, vec3(0.0, 1.0, 0.0));
-    vec3 v = normalize(uEye - vWorld);
-    vec3 albedo = toLight(mix(vec3(dot(vColor, vec3(0.30, 0.59, 0.11))), vColor, 0.78));
-    float through = pow(max(dot(-v, uSun), 0.0), 4.0);
-    vec3 color = albedo * (toLight(uLight) * 1.9 * (0.58 + 0.9 * through) * sun + toLight(uShadow) * 1.5);
-    fragColor = vec4(fogged(film(color), distance(uEye, vWorld)), 1.0);
+    vec3 color = vColor * mix(uShadow * 1.02, uLight * 1.05, sun);
+    fragColor = vec4(fogged(color, distance(uEye, vWorld)), 1.0);
 }
 )";
 
@@ -766,6 +736,7 @@ bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
     }
     glGenVertexArrays(1, &emptyArray_);
     noise_ = makeNoisePicture();
+    leaves_ = makeLeafPicture();
     buildGrassPatch();
 
     // Rings that get wider with distance, so the far edge reaches the horizon cheaply.
@@ -796,13 +767,14 @@ void SceneRenderer::destroy() {
     glDeleteBuffers(1, &grassBlades_);
     glDeleteBuffers(1, &grassPlaces_);
     glDeleteTextures(1, &noise_);
+    glDeleteTextures(1, &leaves_);
     textures_.destroy();
     characters_.destroy();
     effects_.destroy();
     glDeleteTextures(1, &shadowMap_.depth);
     glDeleteFramebuffers(1, &shadowMap_.buffer);
     shadowMap_ = {};
-    emptyArray_ = grassArray_ = grassBlades_ = grassPlaces_ = noise_ = 0;
+    emptyArray_ = grassArray_ = grassBlades_ = grassPlaces_ = noise_ = leaves_ = 0;
     waterMesh_.destroy();
 }
 
@@ -917,7 +889,7 @@ void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void(
     depthProgram_.use();
     depthProgram_.set("uShadowView", view);
     depthProgram_.set("uLeaves", kLeafUnit);
-    bind(kLeafUnit, textures_.leaves());
+    bind(kLeafUnit, leaves_);
     drawingShadows_ = true;
     drawThings();
     drawingShadows_ = false;
@@ -939,15 +911,16 @@ void SceneRenderer::startPicture() {
     glClearColor(environment_.skyLow.x, environment_.skyLow.y, environment_.skyLow.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     bind(kNoiseUnit, noise_);
-    bind(kLeafUnit, textures_.leaves());
+    bind(kLeafUnit, leaves_);
     bind(kShadowUnit, shadowMap_.depth);
-    textures_.bindGround();
     sparks_.clear();
     GLint port[4];
     glGetIntegerv(GL_VIEWPORT, port);
     effects_.camera(viewProjection_, camera_.eye, static_cast<float>(port[3]) * 0.5f / tanY_);
     textures_.bindCharacters();
 }
+
+const char* SceneRenderer::finishCode() { return kFinishCode; }
 
 std::string SceneRenderer::withLight(const char* fragment) { return lit(fragment); }
 
@@ -1085,7 +1058,6 @@ void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) {
         program.set("uTopmost", mirror_ ? mirrorHeight_ : 1.0e6f);
         program.set("uNoise", kNoiseUnit);
         program.set("uLeaves", kLeafUnit);
-        program.set("uGround", Textures::kGroundUnit);
         program.set("uRelief", quality_ > 0 ? 1.0f : 0.0f);
         program.set("uFinish", 0);
         program.set("uOpacity", 1.0f);
@@ -1214,7 +1186,7 @@ void SceneRenderer::buildGrassPatch() {
         float turn, size;
     };
     std::vector<Vertex> vertices;
-    constexpr int kBlades = 420;
+    constexpr int kBlades = 300;
     for (int i = 0; i < kBlades; ++i) {
         const float x = chance(i * 4) * kGrassPatch;
         const float z = chance(i * 4 + 1) * kGrassPatch;
