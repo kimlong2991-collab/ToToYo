@@ -52,6 +52,22 @@ float throwPitch(float distance, float height) {
     return best;
 }
 
+// How much a bot likes a gun.
+float worthOf(int id) {
+    const Gun& gun = gunOf(id);
+    if (gun.shot == Shot::kMist || gun.shot == Shot::kSticky) {
+        return 5.0f;
+    }
+    const float grade = 12.0f * static_cast<float>(gun.grade);
+    return grade + (gun.slot == Slot::kMain ? 100.0f : gun.slot == Slot::kSide ? 62.0f : 12.0f);
+}
+
+// How far away it wants to fight with it.
+float reachOf(int id) {
+    const Gun& gun = gunOf(id);
+    return gun.fire == Fire::kMelee ? 2.0f : std::clamp(gun.range * (gun.pellets > 5 ? 0.45f : 0.17f), 14.0f, 75.0f);
+}
+
 }  // namespace
 
 float Bots::random() {
@@ -117,7 +133,11 @@ void Bots::goWaiting(const Scene& scene, float secondsToJoin) {
                                         (0.75f + 0.25f * random());
         bot.shooter = random() < 0.30f;
         if (bot.shooter || random() < 0.4f) {
-            bot.bag.take(random() < 0.7f ? Loot::kRifle : Loot::kPistol, 30);
+            // Everybody shows another weapon.
+            bot.bag.setEndless(true);
+            const int gun = 1 + static_cast<int>(random() * static_cast<float>(kGunCount - 1));
+            const bool calm = gunOf(gun).shot != Shot::kGravity && gunOf(gun).shot != Shot::kMist && gunOf(gun).blast < 4.0f;
+            bot.bag.take(calm ? lootOf(gunOf(gun).slot) : Loot::kMainGun, 30, calm ? gun : kDragonId);
         }
     }
 }
@@ -245,27 +265,28 @@ bool Bots::hurt(int number, float damage, int by, const Scene& scene) {
     bot.sinceDown = 0.0f;
     // Everything it carried lies around it.
     int thing = 0;
-    const auto leave = [&](Loot loot, int amount) {
+    const auto leave = [&](Loot loot, int amount, int gun) {
         const float angle = static_cast<float>(thing++) * 1.05f + 0.4f;
         Vec3 place = bot.body.position() + Vec3{std::cos(angle) * 0.9f, 0.0f, std::sin(angle) * 0.9f};
         place.y = scene.world->floorAt(place.x, place.z, 0.05f, bot.body.position().y + 0.6f);
-        scene.battle->spill(loot, amount, place);
+        scene.battle->spill(loot, amount, place, gun);
     };
-    for (const Loot loot : {Loot::kRifle, Loot::kPistol}) {
+    for (const Loot loot : {Loot::kMainGun, Loot::kSideGun, Loot::kMeleeGun}) {
         if (bot.bag.count(loot) > 0) {
-            leave(loot, bot.bag.loaded(loot == Loot::kRifle ? Weapon::kRifle : Weapon::kPistol));
+            leave(loot, bot.bag.loaded(slotOf(loot)), bot.bag.gun(slotOf(loot)));
         }
     }
-    for (const Loot loot : {Loot::kRifleAmmo, Loot::kPistolAmmo, Loot::kGrenade, Loot::kMedkit, Loot::kDrink}) {
-        if (bot.bag.count(loot) > 0) {
-            leave(loot, bot.bag.count(loot));
+    for (std::size_t i = 0; i < kLootCount; ++i) {
+        const auto loot = static_cast<Loot>(i);
+        if (!isGun(loot) && loot != Loot::kScope && loot != Loot::kBackpack && bot.bag.count(loot) > 0) {
+            leave(loot, bot.bag.count(loot), -1);
         }
     }
     if (bot.bag.scopeLevel() > 0) {
-        leave(Loot::kScope, bot.bag.scopeLevel());
+        leave(Loot::kScope, bot.bag.scopeLevel(), -1);
     }
     if (bot.bag.packLevel() > 0) {
-        leave(Loot::kBackpack, bot.bag.packLevel());
+        leave(Loot::kBackpack, bot.bag.packLevel(), -1);
     }
     return true;
 }
@@ -344,16 +365,29 @@ bool Bots::chooseLoot(const Scene& scene, Bot& bot, float reach) {
         }
         float worth = 0.0f;
         switch (item.loot) {
-            case Loot::kRifle: worth = 100.0f; break;
-            case Loot::kPistol: worth = bag.owns(Weapon::kRifle) ? 0.0f : 80.0f; break;
-            case Loot::kRifleAmmo: worth = bag.spare(Weapon::kRifle) < 90 ? (bag.owns(Weapon::kRifle) ? 50.0f : 14.0f) : 0.0f; break;
-            case Loot::kPistolAmmo:
-                worth = bag.owns(Weapon::kPistol) && !bag.owns(Weapon::kRifle) && bag.spare(Weapon::kPistol) < 48 ? 45.0f : 0.0f;
+            case Loot::kMainGun:
+            case Loot::kSideGun:
+            case Loot::kMeleeGun: {
+                // A second gun is only worth it when it is clearly better.
+                const int id = item.gun < 0 ? firstGunOf(item.loot) : item.gun;
+                const float gain = worthOf(id) - (bag.count(item.loot) > 0 ? worthOf(bag.gun(slotOf(item.loot))) : 0.0f);
+                worth = gain > 8.0f ? gain : 0.0f;
+                if (item.loot == Loot::kSideGun && bag.owns(Slot::kMain)) {
+                    worth *= 0.2f;
+                }
                 break;
+            }
             case Loot::kGrenade: worth = bag.grenades() < 2 ? 20.0f : 0.0f; break;
             case Loot::kMedkit: worth = bag.medkits() < 3 ? 38.0f : 0.0f; break;
             case Loot::kDrink: worth = bag.drinks() < 3 ? 20.0f : 0.0f; break;
-            case Loot::kScope: worth = bag.owns(Weapon::kRifle) ? 18.0f : 6.0f; break;
+            case Loot::kScope: worth = bag.owns(Slot::kMain) ? 18.0f : 6.0f; break;
+            default: {
+                const Slot slot = bag.owns(Slot::kMain) ? Slot::kMain : Slot::kSide;
+                const Gun& gun = gunOf(bag.gun(slot));
+                const bool fits = bag.owns(slot) && gun.ammo == ammoOf(item.loot);
+                worth = fits && bag.spare(slot) < gun.magazine * 3 ? 50.0f : 0.0f;
+                break;
+            }
             case Loot::kBackpack: worth = 26.0f + 9.0f * static_cast<float>(item.amount); break;
         }
         const float score = worth / (6.0f + distance);
@@ -420,8 +454,7 @@ void Bots::think(const Scene& scene, std::size_t id) {
     lookForEnemies(scene, id);
     const Vec3 at = bot.body.position();
     const Inventory& bag = bot.bag;
-    const bool rounds = (bag.owns(Weapon::kRifle) && bag.loaded(Weapon::kRifle) + bag.spare(Weapon::kRifle) > 0) ||
-                        (bag.owns(Weapon::kPistol) && bag.loaded(Weapon::kPistol) + bag.spare(Weapon::kPistol) > 0);
+    const bool rounds = bag.hasRounds(Slot::kMain) || bag.hasRounds(Slot::kSide);
     const bool canHeal = bag.medkits() + bag.drinks() > 0;
 
     // The zone comes first, unless somebody is shooting from close by.
@@ -468,7 +501,7 @@ void Bots::think(const Scene& scene, std::size_t id) {
             }
             if (bot.visible) {
                 // Fighting happens in act. Only a long way to the enemy is walked.
-                const float good = bag.current() == Weapon::kRifle ? 55.0f : 24.0f;
+                const float good = reachOf(bag.gun());
                 if (distance > good && bot.why != Bot::Why::kChase) {
                     setGoal(bot, bot.lastSeen, Bot::Why::kChase);
                 } else if (distance <= good && bot.why != Bot::Why::kHide) {
@@ -665,14 +698,18 @@ void Bots::aimAndFire(const Scene& scene, std::size_t id, Vec3 at, float enemySp
 
     Inventory& bag = bot.bag;
     // The best weapon that still has rounds.
-    const auto useful = [&bag](Weapon w) { return bag.owns(w) && bag.loaded(w) + bag.spare(w) > 0; };
-    const Weapon wanted = useful(Weapon::kRifle)    ? Weapon::kRifle
-                          : useful(Weapon::kPistol) ? Weapon::kPistol
-                                                    : Weapon::kFists;
+    const auto useful = [&bag, distance](Slot w) {
+        const Gun& gun = gunOf(bag.gun(w));
+        return bag.hasRounds(w) && (gun.blast < 3.0f || distance > gun.blast + 2.0f) && gun.shot != Shot::kMist;
+    };
+    const Slot wanted = useful(Slot::kMain)    ? Slot::kMain
+                          : useful(Slot::kSide) ? Slot::kSide
+                                                    : Slot::kMelee;
     if (bag.current() != wanted) {
         bag.select(wanted);
     }
-    const bool fists = wanted == Weapon::kFists;
+    const bool fists = wanted == Slot::kMelee;
+    const Gun& gun = bag.data();
     const float off = std::fabs(std::remainder(yaw - bot.yaw, 2.0f * kPi));
     bot.burst -= step;
     if (bot.burst < -(0.75f - 0.45f * bot.skill) - 0.35f * random()) {
@@ -680,7 +717,7 @@ void Bots::aimAndFire(const Scene& scene, std::size_t id, Vec3 at, float enemySp
         bot.burst = distance > 45.0f ? 0.22f : distance > 20.0f ? 0.45f : 0.9f;
     }
     const float reaction = 0.95f - 0.60f * bot.skill;
-    if (bot.seenFor < reaction || off > 0.10f || (fists && distance > 1.9f) || (!fists && bot.burst < 0.0f)) {
+    if (bot.seenFor < reaction || off > 0.10f || (fists && distance > bag.data().range) || (!fists && bot.burst < 0.0f)) {
         return;
     }
     // Only a few shoot at the player at the same time.
@@ -693,15 +730,24 @@ void Bots::aimAndFire(const Scene& scene, std::size_t id, Vec3 at, float enemySp
     if (!bag.fire()) {
         return;
     }
+    if (gun.fire == Fire::kSingle || gun.fire == Fire::kCharge) {
+        bag.pause(gun.fire == Fire::kCharge ? kChargeSeconds : 0.10f + 0.25f * (1.0f - bot.skill));
+    }
     if (bot.target == 0 && bot.sinceShot > 1.2f) {
         ++firingAtHero_;
     }
     bot.sinceShot = 0.0f;
-    const Vec3 look = lookOf(bot.yaw + (random() - 0.5f) * error * 0.8f, bot.pitch + (random() - 0.5f) * error * 0.8f);
-    scene.battle->shoot(*scene.world, static_cast<int>(id) + 1, wanted, chest, look, chest + look * 0.75f, cues);
+    // Arrows and grenades fall on the way, so they are aimed higher.
+    float lift = 0.0f;
+    if (flies(gun.shot)) {
+        const float time = distance / gun.speed;
+        lift = (gun.shot == Shot::kLob ? 14.0f * time * 0.5f - 2.5f : gun.shot == Shot::kArrow ? 7.0f * time * 0.5f : 1.5f * time) / gun.speed;
+    }
+    const Vec3 look = lookOf(bot.yaw + (random() - 0.5f) * error * 0.8f, bot.pitch + lift + (random() - 0.5f) * error * 0.8f);
+    scene.battle->shoot(*scene.world, static_cast<int>(id) + 1, bag.gun(), chest, look, chest + look * 0.75f, cues);
     bot.shot = !fists;
     bot.punched = fists;
-    if (!fists && scene.zone != nullptr) {
+    if (!fists && gun.sound != GunSound::kBow && gun.sound != GunSound::kThrow && scene.zone != nullptr) {
         hear(chest, static_cast<int>(id) + 1);
     }
 }
@@ -839,8 +885,6 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
         const Target& target = targets[(id * 7 + static_cast<std::size_t>(bot.clock * 0.25f)) % targets.size()];
         bot.seenFor = 3.0f;
         bot.target = -1;
-        bot.bag.take(Loot::kRifleAmmo, 30);
-        bot.bag.take(Loot::kPistolAmmo, 12);
         aimAndFire(scene, id, target.place + Vec3{0.0f, 1.05f, 0.0f}, 0.0f, step, cues);
         if (bot.bag.loaded(bot.bag.current()) == 0) {
             bot.bag.startReload();
@@ -888,16 +932,19 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
 
 void Bots::animate(Bot& bot, float step) {
     HeroMotion::Hands hands;
-    const Weapon weapon = bot.bag.current();
-    hands.held = weapon == Weapon::kRifle    ? HeroPose::Held::kRifle
-                 : weapon == Weapon::kPistol ? HeroPose::Held::kPistol
+    const Slot weapon = bot.bag.current();
+    hands.held = weapon == Slot::kMain    ? HeroPose::Held::kRifle
+                 : weapon == Slot::kSide ? HeroPose::Held::kPistol
                                              : HeroPose::Held::kNothing;
     hands.aiming = hands.held != HeroPose::Held::kNothing && (bot.sinceShot < 1.0f || (bot.visible && bot.target >= 0));
+    hands.gun = bot.bag.gun();
+    hands.melee = bot.bag.gun(Slot::kMelee);
+    hands.backGun = bot.bag.gun(Slot::kMain);
     hands.pitch = bot.pitch;
     hands.reload = bot.bag.reloadProgress();
     hands.reloadStyle = static_cast<int>(bot.look) % kReloadStyles;
     hands.sight = bot.bag.sight();
-    hands.rifleOnBack = bot.bag.owns(Weapon::kRifle) && weapon != Weapon::kRifle;
+    hands.rifleOnBack = bot.bag.owns(Slot::kMain) && weapon != Slot::kMain;
     hands.pack = bot.bag.packLevel();
     hands.packDesign = bot.packDesign;
     hands.shot = bot.shot;

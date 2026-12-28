@@ -243,7 +243,7 @@ int main(int argc, char** argv) {
 
     // Daily gift, once.
     const float left = 64.0f;
-    player.tap(left + 120.0f, 365.0f);
+    player.tap(left + 120.0f, 415.0f);
     CHECK(game.popup() == Popup::kGift);
     player.picture("05-gift");
     player.tap(middle, 610.0f);
@@ -263,7 +263,7 @@ int main(int argc, char** argv) {
     CHECK(game.save().coins == 1200 - kOutfits[1].price);
 
     // Skies are free once the data is there.
-    player.tap(left + 120.0f, 447.0f);
+    player.tap(left + 120.0f, 493.0f);
     CHECK(game.popup() == Popup::kLucky);
     player.picture("25-lucky-draw");
     player.tap(middle, 719.0f);
@@ -279,20 +279,31 @@ int main(int argc, char** argv) {
     CHECK(game.save().wornOn(Shelf::kPack) == 0);
 
     // Drop styles.
-    player.tap(left + 120.0f, 611.0f);
+    player.tap(left + 120.0f, 649.0f);
     player.picture("31-drop-style");
 
-    player.tap(left + 120.0f, 529.0f);
+    player.tap(left + 120.0f, 571.0f);
     player.tap(-146.0f, 290.0f);
     player.tap(-350.0f, 810.0f);
     CHECK(game.save().wornOn(Shelf::kSky) == 2);
     player.picture("07-sky");
-    player.tap(left + 120.0f, 283.0f);
+    player.tap(left + 120.0f, 259.0f);
     player.wait(2.0f);
     player.picture("08-store");
     game.backPressed();
     player.wait(0.8f);
     CHECK(game.screen() == Screen::kLobby);
+
+    // The armory shows every section.
+    player.tap(left + 120.0f, 337.0f);
+    CHECK(game.popup() == Popup::kArmory);
+    for (int section = 0; section < 10; ++section) {
+        player.tap(middle - std::min(1500.0f, player.width() - 60.0f) * 0.5f + 100.0f, 161.0f + 73.6f * static_cast<float>(section));
+        player.picture(("33-armory-" + std::to_string(section)).c_str());
+    }
+    game.backPressed();
+    player.wait(0.1f);
+    CHECK(game.popup() == Popup::kNone && game.screen() == Screen::kLobby);
 
     // Settings.
     player.tap(690.0f, 58.0f);
@@ -386,12 +397,12 @@ int main(int argc, char** argv) {
     };
     // Weapons: pick up, aim, shoot, reload, change, bag, grenade.
     Battle& battle = game.match().battle();
-    CHECK(battle.bag().current() == Weapon::kFists);
-    CHECK(battle.loot()[0].loot == Loot::kRifle);
+    CHECK(battle.bag().current() == Slot::kMelee);
+    CHECK(battle.loot()[0].loot == Loot::kMainGun);
     const Vec3 rifle = battle.loot()[0].place;
     battle.bag().take(Loot::kBackpack, 3);
-    battle.bag().take(Loot::kRifle, 30);
-    battle.bag().take(Loot::kPistol, 12);
+    battle.bag().take(Loot::kMainGun, 30);
+    battle.bag().take(Loot::kSideGun, 12);
     battle.bag().take(Loot::kRifleAmmo, 60);
     battle.bag().take(Loot::kGrenade, 2);
     battle.bag().take(Loot::kMedkit, 1);
@@ -417,39 +428,43 @@ int main(int argc, char** argv) {
     player.picture("17-shooting");
     player.wait(0.5f);
     player.frame({{PointerEvent::Type::kUp, 4, fire}});
-    CHECK(battle.bag().loaded(Weapon::kRifle) < 27);
+    CHECK(battle.bag().loaded(Slot::kMain) < 27);
     CHECK(battle.knockedDown() == 1);
     player.tap(-104.0f, 470.0f);
     player.tap(-460.0f, 560.0f);
     CHECK(battle.bag().reloading());
     player.picture("18-reloading");
     player.wait(2.0f);
-    CHECK(battle.bag().loaded(Weapon::kRifle) == 30);
+    CHECK(battle.bag().loaded(Slot::kMain) == 30);
     player.tap(-290.0f, 200.0f);
-    CHECK(battle.bag().current() == Weapon::kPistol);
+    CHECK(battle.bag().current() == Slot::kSide);
     player.tap(122.0f, 336.0f);
     CHECK(game.popup() == Popup::kBag);
     battle.bag().take(Loot::kDrink, 2);
     player.picture("19-bag");
-    // Rifle ammo is the fifth tile: drop 30, then all of it.
+    // Rifle ammo is the sixth tile: drop 30, then all of it.
     const float bag = middle - 590.0f;
     const auto tile = [&](int column, int row) {
         player.tap(bag + 326.0f + 80.0f + static_cast<float>(column) * 169.0f, 240.0f + static_cast<float>(row) * 149.0f);
     };
-    tile(0, 1);
-    const int rounds = battle.bag().spare(Weapon::kRifle);
+    tile(1, 1);
+    const int rounds = battle.bag().spare(Slot::kMain);
     player.tap(bag + 400.0f, 840.0f);
-    CHECK(battle.bag().spare(Weapon::kRifle) == rounds - 30);
+    CHECK(battle.bag().spare(Slot::kMain) == rounds - 30);
     player.tap(bag + 130.0f, 840.0f);
-    CHECK(battle.bag().spare(Weapon::kRifle) == 0);
+    CHECK(battle.bag().spare(Slot::kMain) == 0);
     // Equip the rifle, change the design, look at the other pages.
     tile(1, 0);
     player.tap(bag + 160.0f, 716.0f);
-    CHECK(battle.bag().current() == Weapon::kRifle);
-    for (int page = 1; page < 3; ++page) {
-        player.tap(bag + 1098.0f, 204.0f + 150.0f * static_cast<float>(page));
-        player.picture(page == 1 ? "27-bag-character" : "28-bag-vehicle");
-    }
+    CHECK(battle.bag().current() == Slot::kMain);
+    player.tap(bag + 1098.0f, 354.0f);
+    player.picture("27-bag-character");
+    player.tap(bag + 1098.0f, 504.0f);
+    CHECK(game.popup() == Popup::kArmory);
+    player.picture("28-armory-in-match");
+    game.backPressed();
+    player.wait(0.1f);
+    CHECK(game.popup() == Popup::kBag);
     player.tap(bag + 1098.0f, 654.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.tap(middle, 806.0f);
@@ -460,7 +475,7 @@ int main(int argc, char** argv) {
     CHECK(!battle.nearby().empty());
     player.picture("29-item-list");
     player.tap(-760.0f, 290.0f);
-    CHECK(battle.bag().spare(Weapon::kRifle) == rounds);
+    CHECK(battle.bag().spare(Slot::kMain) >= rounds);  // practice also gives new rounds
     game.match().lookTo(0.0f, 0.25f);
     player.tap(-444.0f, 742.0f);
     CHECK(battle.bag().grenades() == 1);
@@ -468,9 +483,9 @@ int main(int argc, char** argv) {
     // A scope: looking through it, changing how much it enlarges.
     {
         Inventory& bag = game.match().battle().bag();
-        bag.take(Loot::kRifle, 30);
+        bag.take(Loot::kMainGun, 30);
         bag.take(Loot::kScope, 2);
-        bag.select(Weapon::kRifle);
+        bag.select(Slot::kMain);
         player.wait(0.4f);
         player.tap(-80.0f, 470.0f);
         player.wait(0.4f);
@@ -545,7 +560,7 @@ int main(int argc, char** argv) {
     // START NOW ends the waiting. Nothing from the practice is kept.
     player.tap(middle, 196.0f);
     CHECK(game.match().phase() == Match::Phase::kPlaying);
-    CHECK(!battle.bag().owns(Weapon::kRifle) && battle.bag().health() == Inventory::kFullHealth);
+    CHECK(!battle.bag().owns(Slot::kMain) && battle.bag().health() == Inventory::kFullHealth);
     CHECK(game.match().fightersAlive() == 32);
     player.keepAlive = true;  // bots may shoot during the next steps
     const Player& hero = game.match().player();

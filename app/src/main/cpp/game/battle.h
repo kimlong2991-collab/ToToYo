@@ -1,7 +1,10 @@
 #pragma once
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "audio/sounds.h"
@@ -18,6 +21,7 @@ struct LootItem {
     int amount = 1;  // pieces. Weapons: what is loaded. Backpacks: the level.
     Vec3 place;
     bool taken = false;
+    int gun = -1;  // which gun, a place in kGuns
 };
 
 // Same seed, same loot. Every weapon lies somewhere on every map.
@@ -54,7 +58,7 @@ struct Hit {
     float damage = 0.0f;
     bool head = false;
     Vec3 place;
-    Weapon weapon = Weapon::kRifle;
+    int gun = kDragonId;
     bool grenade = false;
     bool vehicle = false;
 };
@@ -73,7 +77,10 @@ struct BattleModels {
     Mesh ringWeapon;
     Mesh ringAmmo;
     Mesh ringHelp;
-    Mesh streak;
+    std::array<Mesh, kTintCount> streaks;
+    std::array<Mesh, kTintCount> glows;
+    Mesh hole;    // middle of a gravity field
+    Mesh mist;
     Mesh flash;
     Mesh spark;
     Mesh fire;
@@ -93,7 +100,7 @@ struct BattleInput {
     bool heal = false;
     bool holdGrenade = false;
     bool throwGrenade = false;
-    int select = -1;       // a Weapon
+    int select = -1;       // a Slot
     int pick = -1;         // a place in nearby()
     // Where the player is.
     bool handsFree = true;  // not swimming or in the air under a parachute
@@ -129,13 +136,29 @@ public:
     std::vector<Shield>& shields() { return shields_; }
     // Damage that did not come from a weapon.
     void addHit(const Hit& hit, std::vector<SoundCue>& cues) { hitBody(hit, cues); }
-    // A shot or punch of a bot. Returns true if it hit somebody.
-    bool shoot(const WorldMap& world, int by, Weapon weapon, Vec3 from, Vec3 way, Vec3 muzzle,
+    // A shot or blow of a bot with a gun from kGuns. Returns true if it hit somebody at once.
+    bool shoot(const WorldMap& world, int by, int gun, Vec3 from, Vec3 way, Vec3 muzzle,
                std::vector<SoundCue>& cues);
     void throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues);
     // Takes something from the ground into a bag. Returns how much was taken.
     int give(std::size_t id, Inventory* bag);
-    void spill(Loot loot, int amount, Vec3 place) { loot_.push_back({loot, amount, place, false}); }
+    void spill(Loot loot, int amount, Vec3 place, int gun = -1) { loot_.push_back({loot, amount, place, false, gun}); }
+    // Something that stays at a place for some seconds: pulls enemies together or heals friends.
+    struct Field {
+        bool heals = false;
+        int by = 0;
+        int gun = 0;
+        Vec3 place;
+        float left = 0.0f;
+        float tick = 0.0f;
+    };
+    static constexpr float kFieldSeconds = 4.5f;
+    const std::vector<Field>& fields() const { return fields_; }
+    // Health for bots since the last call: who and how much.
+    std::vector<std::pair<int, float>> takeHeals();
+    // 0 to 1 while a bow or railgun is charged.
+    float charge() const { return std::min(1.0f, charge_ / kChargeSeconds); }
+    std::size_t thingsInTheAir() const { return projectiles_.size(); }
     // Damage to bots since the last call. Damage to the player is done at once.
     std::vector<Hit> takeHits();
     // Marks for the player when a shot was the last one.
@@ -185,7 +208,7 @@ public:
     bool lastHitDown() const { return lastHitDown_; }
     struct Note {
         std::string text;
-        Loot loot = Loot::kRifle;
+        Loot loot = Loot::kMainGun;
         float age = 0.0f;
     };
     const std::vector<Note>& notes() const { return notes_; }
@@ -203,13 +226,31 @@ private:
         Vec3 direction;
         float length = 0.0f;
         float flown = 0.0f;
+        Tint tint = Tint::kGold;
+        bool beam = false;  // all of it at once, for a moment
+        float age = 0.0f;
     };
     // Something that flies from the ground to the player.
     struct Flying {
-        Loot loot = Loot::kRifle;
+        Loot loot = Loot::kMainGun;
         int amount = 1;
         Vec3 from;
         float age = 0.0f;
+        int gun = -1;
+    };
+    // An arrow, a rocket, a ball of light.
+    struct Projectile {
+        int by = 0;
+        int gun = 0;
+        Vec3 place;
+        Vec3 velocity;
+        float damage = 0.0f;
+        float age = 0.0f;
+        float life = 3.0f;
+        float puffIn = 0.0f;
+        int bounces = 0;
+        bool stuck = false;
+        bool done = false;
     };
     struct Touch {
         RayHit ray;
@@ -222,7 +263,7 @@ private:
     void sparks(const Touch& touch, Vec3 place, Vec3 way);
 
     struct Puff {
-        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash };
+        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow };
         Kind kind = Kind::kDust;
         Vec3 place;
         Vec3 velocity;
@@ -230,6 +271,7 @@ private:
         float age = 0.0f;
         float life = 0.3f;
         float turn = 0.0f;
+        Tint tint = Tint::kGold;
     };
 
     static Vec3 throwVelocity(Vec3 look);
@@ -239,9 +281,22 @@ private:
     float random();
     void lookAround(const WorldMap& world, Vec3 feet);
     void pick(std::size_t id, std::vector<SoundCue>& cues);
-    void fire(const WorldMap& world, const BattleInput& input, std::vector<SoundCue>& cues);
+    void useGun(const WorldMap& world, const BattleInput& input, float step, std::vector<SoundCue>& cues);
+    void fire(const WorldMap& world, const BattleInput& input, float power, std::vector<SoundCue>& cues);
+    // Everything that leaves a gun, for the player and for bots.
+    bool launch(const WorldMap& world, int by, int gun, Vec3 from, Vec3 way, Vec3 muzzle, float power,
+                std::vector<SoundCue>& cues);
+    void strike(int by, int gun, const Touch& touch, float damage, Vec3 place, std::vector<SoundCue>& cues);
+    void moveProjectiles(const WorldMap& world, const BattleInput& input, float step, std::vector<SoundCue>& cues);
+    void land(const WorldMap& world, Projectile& thing, const Touch& touch, const BattleInput& input, std::vector<SoundCue>& cues);
+    void updateFields(const WorldMap& world, float step, std::vector<SoundCue>& cues);
+    // The nearest enemy that a petal or snake can follow. Returns false if there is none.
+    bool prey(const WorldMap& world, const Projectile& thing, Vec3* place) const;
+    void glow(Vec3 place, Vec3 velocity, float size, float life, Tint tint);
+    void burstOfLight(Vec3 place, Tint tint, int count, float speed);
     void hitTarget(std::size_t id, float damage, bool head, Vec3 place, std::vector<SoundCue>& cues);
-    void explode(const WorldMap& world, int by, Vec3 place, const BattleInput& input,
+    // gun 0 is a grenade.
+    void explode(const WorldMap& world, int by, int gun, Vec3 place, const BattleInput& input, float radius, float damage,
                  std::vector<SoundCue>& cues);
     void age(float step);
 
@@ -254,6 +309,9 @@ private:
     std::vector<Shield> shields_;
     std::vector<Flying> flying_;
     Hit lastHurt_;
+    std::vector<Projectile> projectiles_;
+    std::vector<Field> fields_;
+    std::vector<std::pair<int, float>> heals_;
     std::vector<Grenade> grenades_;
     std::vector<Streak> streaks_;
     std::vector<Puff> puffs_;
@@ -261,6 +319,9 @@ private:
     std::vector<Note> notes_;
     std::vector<Vec3> arc_;  // way of a grenade that is about to be thrown
     uint32_t random_ = 1;
+    float charge_ = 0.0f;
+    float pending_ = 0.0f;  // a touch waits for a moment until the gun is ready
+    int burst_ = 0;
     float bloom_ = 0.0f;
     float spread_ = 0.0f;
     float kickUp_ = 0.0f;
@@ -280,6 +341,7 @@ private:
     int lastHurtBy_ = -1;
 };
 
-const char* lootName(Loot loot);
+const char* lootName(Loot loot, int gun = -1);
+Sound soundOf(const Gun& gun);
 
 }  // namespace totoyo

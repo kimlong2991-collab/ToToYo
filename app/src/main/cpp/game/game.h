@@ -46,7 +46,7 @@ public:
     Mixer& mixer() { return mixer_; }
 
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
-    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls,
+    enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
                        kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
@@ -106,18 +106,19 @@ private:
     void drawSettings(Ui& ui, Rect box);
     void drawLucky(Ui& ui, Rect box);
     void drawResult(Ui& ui, Rect box);
+    void drawArmory(Ui& ui);         // in armory.cpp
     void drawControlEditor(Ui& ui);  // in control_editor.cpp
     // Pays the coins for a match once.
     void reward();
 
     // The backpack screen of the match, in backpack_screen.cpp.
-    enum class BagPage { kBackpack, kCharacter, kVehicle };
+    enum class BagPage { kBackpack, kCharacter };
     enum class BagTab { kAll, kWeapon, kItem, kSupply, kGift };
     struct BagTile {
         enum class Kind { kLoot, kPack, kOutfit };
         Kind kind = Kind::kLoot;
-        Loot loot = Loot::kRifle;
-        std::size_t item = 0;  // place on the shelf
+        Loot loot = Loot::kMainGun;
+        std::size_t item = 0;  // place on the shelf. For a weapon its place in kGuns
         int count = 1;
         bool inUse = false;
 
@@ -165,6 +166,9 @@ private:
     bool worldBuilt_ = false;
     Wardrobe wardrobe_ = Wardrobe::kClosed;
     Choice preview_;
+    Popup armoryBack_ = Popup::kNone;
+    std::size_t armorySection_ = 0;
+    int armoryGun_ = kDragonId;
     BagPage bagPage_ = BagPage::kBackpack;
     BagTab bagTab_ = BagTab::kAll;
     BagTile bagChosen_;

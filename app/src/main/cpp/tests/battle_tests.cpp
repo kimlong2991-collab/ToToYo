@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "audio/mixer.h"
+#include "game/airdrops.h"
 #include "game/battle.h"
 #include "game/bots.h"
 #include "scenes/hero_motion.h"
@@ -72,14 +73,14 @@ void lootIsFairAndReachable(const WorldMap& world) {
 
 void bagHasLimits() {
     Inventory bag;
-    CHECK(bag.current() == Weapon::kFists);
-    CHECK(!bag.select(Weapon::kRifle));
+    CHECK(bag.current() == Slot::kMelee);
+    CHECK(!bag.select(Slot::kMain));
     CHECK(bag.space() == Inventory::kSpace[0] && bag.used() == 0);
-    CHECK(bag.take(Loot::kRifle, 30) == 1);
-    CHECK(bag.current() == Weapon::kRifle && bag.loaded(Weapon::kRifle) == 30);
-    CHECK(bag.take(Loot::kRifle, 30) == 0);
-    CHECK(bag.take(Loot::kPistol, 5) == 1 && bag.loaded(Weapon::kPistol) == 5);
-    CHECK(bag.current() == Weapon::kRifle);  // the better one stays in the hands
+    CHECK(bag.take(Loot::kMainGun, 30) == 1);
+    CHECK(bag.current() == Slot::kMain && bag.loaded(Slot::kMain) == 30);
+    CHECK(bag.take(Loot::kMainGun, 30) == 0);
+    CHECK(bag.take(Loot::kSideGun, 5) == 1 && bag.loaded(Slot::kSide) == 5);
+    CHECK(bag.current() == Slot::kMain);  // the better one stays in the hands
     // Only as much as the space allows, and better backpacks hold more.
     CHECK(bag.take(Loot::kRifleAmmo, 100) == 80);
     CHECK(bag.room(Loot::kRifleAmmo, 30) == 0 && bag.room(Loot::kDrink, 1) == 0);
@@ -92,15 +93,15 @@ void bagHasLimits() {
     }
     CHECK(bag.take(Loot::kBackpack, 1) == 0);
     CHECK(bag.take(Loot::kRifleAmmo, 1000) == 170 && bag.used() == bag.space());
-    CHECK(bag.drop(Loot::kRifleAmmo, 100) == 100 && bag.spare(Weapon::kRifle) == 150);
+    CHECK(bag.drop(Loot::kRifleAmmo, 100) == 100 && bag.spare(Slot::kMain) == 150);
     CHECK(bag.take(Loot::kGrenade, 9) == 9);
     // Dropping a weapon keeps its rounds in it, so there is no free ammo.
     bag.update(1.0f);
     CHECK(bag.fire());
-    CHECK(bag.drop(Loot::kRifle, 1) == 29);
-    CHECK(!bag.owns(Weapon::kRifle) && bag.current() == Weapon::kPistol);
-    CHECK(bag.drop(Loot::kRifle, 1) == -1);
-    CHECK(bag.take(Loot::kRifle, 29) == 1 && bag.loaded(Weapon::kRifle) == 29);
+    CHECK(bag.drop(Loot::kMainGun, 1) == 29);
+    CHECK(!bag.owns(Slot::kMain) && bag.current() == Slot::kSide);
+    CHECK(bag.drop(Loot::kMainGun, 1) == -1);
+    CHECK(bag.take(Loot::kMainGun, 29) == 1 && bag.loaded(Slot::kMain) == 29);
 
     Inventory hurt;
     CHECK(hurt.take(Loot::kMedkit, 1) == 1 && hurt.take(Loot::kDrink, 2) == 2);
@@ -127,7 +128,7 @@ void bagHasLimits() {
 void weaponsFireEquallyFast() {
     for (const int fps : {30, 60, 90, 120, 144}) {
         Inventory bag;
-        bag.take(Loot::kRifle, 30);
+        bag.take(Loot::kMainGun, 30);
         const float step = 1.0f / static_cast<float>(fps);
         for (int i = 0; i < fps; ++i) {
             bag.update(step);
@@ -141,7 +142,7 @@ void weaponsFireEquallyFast() {
     }
     // Empty, then reload.
     Inventory bag;
-    bag.take(Loot::kPistol, 12);
+    bag.take(Loot::kSideGun, 12);
     bag.take(Loot::kPistolAmmo, 5);
     int shots = 0;
     for (int i = 0; i < 60 * 8; ++i) {
@@ -149,7 +150,7 @@ void weaponsFireEquallyFast() {
         shots += bag.fire() ? 1 : 0;
     }
     CHECK(shots == 17);
-    CHECK(bag.loaded(Weapon::kPistol) == 0 && bag.spare(Weapon::kPistol) == 0);
+    CHECK(bag.loaded(Slot::kSide) == 0 && bag.spare(Slot::kSide) == 0);
 }
 
 BattleInput standAt(const WorldMap& world, const Target& target, float distance, float height) {
@@ -168,7 +169,7 @@ BattleInput standAt(const WorldMap& world, const Target& target, float distance,
 void shotsHitTargets(const WorldMap& world) {
     Battle battle;
     battle.start(world, 3);
-    battle.bag().take(Loot::kRifle, 30);
+    battle.bag().take(Loot::kMainGun, 30);
     std::vector<SoundCue> cues;
     int tried = 0;
     for (std::size_t i = 0; i < battle.targets().size() && tried < 6; ++i) {
@@ -199,7 +200,7 @@ void shotsHitTargets(const WorldMap& world) {
         for (int k = 0; k < 150; ++k) {
             battle.update(world, input, 1.0f / 60.0f, cues);
         }
-        CHECK(battle.bag().loaded(Weapon::kRifle) == 30);
+        CHECK(battle.bag().loaded(Slot::kMain) == 30);
     }
     CHECK(tried == 6);
     // On the head two hits are enough.
@@ -207,14 +208,14 @@ void shotsHitTargets(const WorldMap& world) {
     const Target& target = battle.targets()[0];
     const BattleInput input = standAt(world, target, 6.0f, 1.66f);
     CHECK(target.cast(input.chest, input.look, &head) > 0.0f && head);
-    CHECK(kWeapons[0].damage * kHeadshot * 2.0f > Target::kFullHealth);
+    CHECK(gunOf(kDragonId).damage * kHeadshot * 2.0f > Target::kFullHealth);
 }
 
 void wallsStopBullets(const WorldMap& world) {
     // A shot straight into the ground hits no target.
     Battle battle;
     battle.start(world, 3);
-    battle.bag().take(Loot::kRifle, 30);
+    battle.bag().take(Loot::kMainGun, 30);
     std::vector<SoundCue> cues;
     BattleInput input = standAt(world, battle.targets()[0], 4.0f, 1.0f);
     input.look = {0.0f, -1.0f, 0.0f};
@@ -257,29 +258,29 @@ void lootWaitsForAChoice(const WorldMap& world) {
     battle.start(world, 8);
     std::vector<SoundCue> cues;
     BattleInput input;
-    CHECK(battle.loot()[0].loot == Loot::kRifle);
+    CHECK(battle.loot()[0].loot == Loot::kMainGun);
     input.feet = battle.loot()[0].place;
     input.chest = input.feet + Vec3{0.0f, 1.4f, 0.0f};
     for (int i = 0; i < 60; ++i) {
         battle.update(world, input, 1.0f / 60.0f, cues);
     }
     // Standing on it is not enough.
-    CHECK(!battle.bag().owns(Weapon::kRifle));
+    CHECK(!battle.bag().owns(Slot::kMain));
     CHECK(battle.nearby().size() >= 2 && battle.nearby()[0] == 0 && battle.nearby()[1] == 1);
     input.pick = 1;
     battle.update(world, input, 1.0f / 60.0f, cues);
-    CHECK(battle.bag().spare(Weapon::kRifle) == 30 && battle.loot()[1].taken);
-    CHECK(!battle.bag().owns(Weapon::kRifle));
+    CHECK(battle.bag().spare(Slot::kMain) == 30 && battle.loot()[1].taken);
+    CHECK(!battle.bag().owns(Slot::kMain));
     input.pick = 0;
     battle.update(world, input, 1.0f / 60.0f, cues);
-    CHECK(battle.bag().owns(Weapon::kRifle) && battle.loot()[0].taken);
+    CHECK(battle.bag().owns(Slot::kMain) && battle.loot()[0].taken);
     CHECK(!battle.notes().empty());
     input.pick = 5;  // a row that is gone
     battle.update(world, input, 1.0f / 60.0f, cues);
 
     // Dropped things lie near the player and can be picked up again.
     CHECK(battle.drop(world, Loot::kRifleAmmo, 20, input.feet, 0.3f, cues));
-    CHECK(battle.bag().spare(Weapon::kRifle) == 10);
+    CHECK(battle.bag().spare(Slot::kMain) == 10);
     input.pick = -1;
     battle.update(world, input, 1.0f / 60.0f, cues);
     CHECK(!battle.nearby().empty());
@@ -334,6 +335,32 @@ void legsStayCalm(const WorldMap& world) {
         most = 0.0f;
         run(6.0f, 1.3f, true, &most);
         CHECK(most < 36.0f);
+    }
+}
+
+// The body glides while running: only a soft wave, and never a jump between two pictures.
+void runningIsSmooth(const WorldMap& range) {
+    for (const bool sprint : {false, true}) {
+        Player player;
+        player.placeOnGround(range, 0.0f, 20.0f);
+        HeroMotion motion;
+        PlayerInput input;
+        input.moveY = 1.0f;
+        input.sprint = sprint;
+        float low = 9.0f;
+        float high = -9.0f;
+        float last = 0.0f;
+        for (int k = 0; k < 220; ++k) {
+            player.update(range, input, 1.0f / 60.0f);
+            const float y = motion.update(player, {}, 1.0f / 60.0f).hips.y;
+            if (k > 80) {
+                low = std::min(low, y);
+                high = std::max(high, y);
+                CHECK(std::fabs(y - last) < 0.012f);
+            }
+            last = y;
+        }
+        CHECK(player.speed() > 4.0f && high - low < 0.045f);
     }
 }
 
@@ -405,6 +432,7 @@ void scopesAndShields(const WorldMap& world) {
     Inventory bag;
     CHECK(bag.sight() == 0);
     CHECK(bag.take(Loot::kScope, 2) == 1);
+    CHECK(bag.sight() == 0 && bag.take(Loot::kMainGun, 30) == 1);  // it needs a gun
     CHECK(bag.sight() == 2 && bag.scopeLevel() == 2);
     CHECK(bag.take(Loot::kScope, 1) == 0);  // a worse one is of no use
     bag.nextSight();
@@ -424,15 +452,158 @@ void scopesAndShields(const WorldMap& world) {
     bodies[1] = {from + Vec3{0.0f, -1.5f, 0.0f}, from + Vec3{0.0f, 0.2f, 0.0f}, 1, true};
     bodies[2] = {from + way * 20.0f + Vec3{0.0f, -1.2f, 0.0f}, from + way * 20.0f + Vec3{0.0f, 0.5f, 0.0f}, 2, true};
     std::vector<SoundCue> cues;
-    CHECK(battle.shoot(world, 1, Weapon::kRifle, from, way, from, cues));
+    CHECK(battle.shoot(world, 1, kDragonId, from, way, from, cues));
     CHECK(battle.takeHits().size() == 1);
     for (const float turn : {0.0f, 0.7f, 1.57f, 3.0f}) {
         battle.shields() = {{from + way * 10.0f, {1.0f, 0.5f, 2.0f}, turn}};
-        CHECK(!battle.shoot(world, 1, Weapon::kRifle, from, way, from, cues));
+        CHECK(!battle.shoot(world, 1, kDragonId, from, way, from, cues));
         // Beside it the way is free.
         battle.shields() = {{from + way * 10.0f + Vec3{3.0f, 0.0f, 0.0f}, {1.0f, 0.5f, 2.0f}, turn}};
-        CHECK(battle.shoot(world, 1, Weapon::kRifle, from, way, from, cues));
+        CHECK(battle.shoot(world, 1, kDragonId, from, way, from, cues));
     }
+}
+
+// Each of the 40 weapons is picked up, used on an enemy, and must do what it promises.
+void everyWeaponWorks(const WorldMap& world) {
+    std::set<std::string> names;
+    std::set<std::string> categories;
+    std::set<Section> sections;
+    // An open place without anything within reach.
+    const Vec3 up{0.0f, 60.0f, 0.0f};
+    for (int id = 1; id < static_cast<int>(kGunCount); ++id) {
+        const Gun& gun = gunOf(id);
+        names.insert(gun.name);
+        categories.insert(gun.category);
+        sections.insert(gun.section);
+        const bool heals = gun.shot == Shot::kMist;
+        Battle battle;
+        battle.start(world, 3);
+        battle.bag().setEndless(true);
+        const Loot loot = lootOf(gun.slot);
+        CHECK(battle.bag().take(loot, gun.magazine, id) == 1);
+        CHECK(battle.bag().gun(gun.slot) == id);
+        battle.bag().select(gun.slot);
+        BattleInput input;
+        input.feet = Vec3{20.0f, 0.0f, 75.0f} + (flies(gun.shot) ? Vec3{0.0f, world.floorAt(20.0f, 75.0f, 0.1f, 200.0f), 0.0f} : up);
+        input.chest = input.muzzle = input.eye = input.feet + Vec3{0.0f, 1.42f, 0.0f};
+        input.steady = 0.0f;
+        const float far = std::min(gun.slot == Slot::kMelee ? 1.4f : 9.0f, gun.range * 0.7f);
+        const Vec3 way{0.0f, 0.0f, -1.0f};
+        Vec3 feet = input.feet + way * far;
+        if (flies(gun.shot)) {
+            feet.y = world.floorAt(feet.x, feet.z, 0.1f, 200.0f);
+        }
+        std::vector<Body>& bodies = battle.bodies();
+        bodies.resize(2);
+        bodies[0] = {input.feet, input.feet + Vec3{0.0f, 1.7f, 0.0f}, 0, true};
+        bodies[1] = {feet, feet + Vec3{0.0f, 1.7f, 0.0f}, heals ? 0 : 1, true};
+        std::vector<SoundCue> cues;
+        float damage = 0.0f;
+        float healed = 0.0f;
+        bool right = true;
+        bool pulls = false;
+        for (int tries = 0; tries < 4 && damage + healed == 0.0f; ++tries) {
+            input.look = normalize(feet + Vec3{0.0f, (heals ? 0.0f : 1.0f) + 0.35f * static_cast<float>(tries), 0.0f} - input.chest);
+            for (int k = 0; k < 60 * 6; ++k) {
+                input.fire = k > 40 && k % 60 > 10;
+                input.fireNew = k > 40 && k % 60 == 11;
+                battle.update(world, input, 1.0f / 60.0f, cues);
+                for (const Hit& hit : battle.takeHits()) {
+                    damage += hit.damage;
+                    right &= hit.gun == id && hit.victim == 1 && hit.by == 0;
+                }
+                for (const auto& [who, health] : battle.takeHeals()) {
+                    healed += health;
+                }
+                for (const Battle::Field& field : battle.fields()) {
+                    pulls |= !field.heals && field.gun == id;
+                }
+            }
+        }
+        if (heals ? healed <= 0.0f : damage <= 0.0f || !right) {
+            std::fprintf(stderr, "%s: damage %.1f, healed %.1f\n", gun.name, damage, healed);
+        }
+        CHECK(right);
+        CHECK(heals ? healed > 0.0f && damage == 0.0f : damage > 0.0f);
+        CHECK(pulls == (gun.shot == Shot::kGravity));
+        // Nothing keeps flying forever.
+        input.fire = input.fireNew = false;
+        for (int k = 0; k < 60 * 12; ++k) {
+            battle.update(world, input, 1.0f / 60.0f, cues);
+        }
+        CHECK(battle.thingsInTheAir() == 0 && battle.fields().empty());
+    }
+    CHECK(names.size() == 40 && categories.size() == 40 && sections.size() == kSectionCount);
+}
+
+void gunsAreSwapped(const WorldMap& world) {
+    Battle battle;
+    battle.start(world, 9);
+    battle.bag().take(Loot::kMainGun, 20, 1);
+    const Vec3 feet = battle.loot()[0].place;
+    battle.spill(Loot::kMainGun, 3, feet, 3);
+    std::vector<SoundCue> cues;
+    BattleInput input;
+    input.feet = feet;
+    input.chest = input.eye = input.muzzle = feet + Vec3{0.0f, 1.4f, 0.0f};
+    input.look = {0.0f, 0.0f, -1.0f};
+    battle.update(world, input, 0.016f, cues);
+    for (std::size_t i = 0; i < battle.nearby().size(); ++i) {
+        const LootItem& item = battle.loot()[battle.nearby()[i]];
+        if (item.gun == 3 && item.amount == 3) {
+            input.pick = static_cast<int>(i);
+        }
+    }
+    CHECK(input.pick >= 0);
+    battle.update(world, input, 0.016f, cues);
+    CHECK(battle.bag().gun(Slot::kMain) == 3 && battle.bag().loaded(Slot::kMain) == 3);
+    // The old one lies on the ground with its rounds.
+    CHECK(std::any_of(battle.loot().begin(), battle.loot().end(), [&](const LootItem& item) {
+        return !item.taken && item.gun == 1 && item.amount == 20 && length(item.place - feet) < 3.0f;
+    }));
+}
+
+void starsBringTheBest(const WorldMap& world) {
+    std::set<int> seen;
+    for (uint32_t seed = 1; seed <= 12; ++seed) {
+        Battle battle;
+        battle.start(world, seed);
+        for (const LootItem& item : battle.loot()) {
+            CHECK(!isGun(item.loot) || gunOf(item.gun).grade != Grade::kLegendary);
+        }
+        SafeZone zone;
+        zone.start(world, seed);
+        Airdrops drops;
+        drops.start(seed);
+        std::vector<SoundCue> cues;
+        int started = 0;
+        int landed = 0;
+        int opened = 0;
+        const std::size_t before = battle.loot().size();
+        const Vec3 nowhere{0.0f, 9000.0f, 0.0f};
+        for (int k = 0; k < 60 * 200; ++k) {
+            std::size_t which = 99;
+            // The hero comes to the first one as soon as it lies there.
+            const bool there = !drops.list().empty() && drops.list()[0].landed();
+            const Airdrops::News news = drops.update(world, zone, there ? drops.list()[0].place : nowhere, battle, 1.0f / 60.0f, cues, &which);
+            started += news == Airdrops::News::kStarted ? 1 : 0;
+            landed += news == Airdrops::News::kLanded ? 1 : 0;
+            opened += news == Airdrops::News::kOpened ? 1 : 0;
+            CHECK(news == Airdrops::News::kNone || which < drops.list().size());
+        }
+        CHECK(started >= 2 && landed >= 2 && opened >= 1);
+        CHECK(battle.loot().size() >= before + 6);
+        for (std::size_t i = before; i < battle.loot().size(); ++i) {
+            const LootItem& item = battle.loot()[i];
+            CHECK(std::fabs(item.place.y - world.floorAt(item.place.x, item.place.z, 0.1f, item.place.y + 0.3f)) < 0.3f);
+            if (isGun(item.loot)) {
+                CHECK(gunOf(item.gun).grade >= Grade::kEpic);
+                seen.insert(item.gun);
+            }
+        }
+        CHECK(std::any_of(cues.begin(), cues.end(), [](const SoundCue& c) { return c.sound == Sound::kStarLand; }));
+    }
+    CHECK(seen.size() >= 6);
 }
 
 void botsPlayWholeMatches(const WorldMap& world) {
@@ -518,7 +689,11 @@ int main(int argc, char** argv) {
     grenadesExplodeOnce(range);
     lootWaitsForAChoice(world);
     legsStayCalm(world);
+    runningIsSmooth(range);
     scopesAndShields(world);
+    everyWeaponWorks(world);
+    gunsAreSwapped(world);
+    starsBringTheBest(world);
     botsPlayWholeMatches(world);
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");

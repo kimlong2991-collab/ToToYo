@@ -23,6 +23,10 @@ constexpr const char* kTips[] = {
     "The green radar line finds enemies who shoot or run.",
     "Cars and motorcycles are white marks on the map.",
     "A scope on the rifle helps from far away.",
+    "The falling star brings weapons that lie nowhere else.",
+    "Orange marks below the compass: steps. Red marks: shots.",
+    "Hold the fire button to pull a bow, then let go.",
+    "Khmer Phum has loot upstairs in the wooden houses.",
     "The white circle on the map is the next safe zone.",
     "You can move every button: Settings, Edit controls.",
     "Push the stick far forward to sprint.",
@@ -244,14 +248,17 @@ void Game::drawLobby(Ui& ui) {
 
     const bool searching = matchmaking_.searching() || nextScreen_ == Screen::kMatchLoading;
     const int64_t today = host_.today();
-    Rect row{ui.left(), 250.0f, 258.0f, 66.0f};
+    Rect row{ui.left(), 226.0f, 258.0f, 66.0f};
     const auto side = [&](std::string_view text, Icon icon, bool selected, bool dot) {
         const bool clicked = ui.menuButton(text, text, icon, row, selected, dot);
-        row.y += 82.0f;
+        row.y += 78.0f;
         return clicked;
     };
     if (side("STORE", Icon::kCart, wardrobe_ == Wardrobe::kStore, false)) {
         openWardrobe(wardrobe_ == Wardrobe::kStore ? Wardrobe::kClosed : Wardrobe::kStore);
+    }
+    if (side("ARMORY", Icon::kRifle, false, false)) {
+        openPopup(Popup::kArmory);
     }
     if (side("DAILY GIFT", Icon::kGift, false, save_.giftReady(today))) {
         openPopup(Popup::kGift);
@@ -490,6 +497,10 @@ void Game::drawPopup(Ui& ui) {
         drawBackpack(ui);
         return;
     }
+    if (popup_ == Popup::kArmory) {
+        drawArmory(ui);
+        return;
+    }
     if (popup_ == Popup::kControls) {
         drawControlEditor(ui);
         return;
@@ -518,6 +529,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kBag: heading = ""; break;
         case Popup::kLucky: heading = "LUCKY DRAW"; break;
         case Popup::kOut: heading = match_.won() ? "WINNER!" : "ELIMINATED"; break;
+        case Popup::kArmory:
         case Popup::kControls: heading = ""; break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
@@ -585,6 +597,7 @@ void Game::drawPopup(Ui& ui) {
             break;
         }
         case Popup::kBag:
+        case Popup::kArmory:
         case Popup::kControls: break;
         case Popup::kLucky:
             drawLucky(ui, box);

@@ -30,7 +30,8 @@ struct Pillar {
 
 // Something drawn with a model. Its solid part, if any, is a Pillar or a Block.
 struct Decoration {
-    enum class Kind { kPine, kPalm, kRoundTree, kBlossom, kRock, kBush, kLighthouse, kMast };
+    enum class Kind { kPine, kPalm, kRoundTree, kBlossom, kRock, kBush, kLighthouse, kMast,
+                      kKhmerRoof, kSugarPalm, kBanana, kJar, kHay };
     Kind kind = Kind::kPine;
     Vec3 place;
     float size = 1.0f;
@@ -103,6 +104,8 @@ public:
 
     // Free places on floors where things can lie.
     const std::vector<Vec3>& lootSpots() const { return lootSpots_; }
+    // Places that show every weapon. Only on the waiting island.
+    const std::vector<Vec3>& weaponStands() const { return weaponStands_; }
     // Free places outside for the training targets, with the way they face.
     struct Stand {
         Vec3 place;
@@ -154,6 +157,10 @@ private:
     void buildFarm(const Place& place);
     void buildLighthouse(const Place& place);
     void buildSignalHill(const Place& place);
+    void buildKhmerPhum(const Place& place);
+    // A wooden house on stilts, with stairs to a porch. The stairs look to +z before turning.
+    void khmerHouse(float x, float z, int quarterTurns);
+    void fence(float x0, float z0, float x1, float z1);
     void buildWaitingIsland(const Place& place);
     void scatterHouses();
     void choosePlacesToPark();
@@ -174,6 +181,7 @@ private:
     std::vector<Place> places_;
     std::vector<Vec3> lootSpots_;
     std::vector<Stand> stands_;
+    std::vector<Vec3> weaponStands_;
     std::vector<Stand> parking_;
     std::vector<Footprint> footprints_;
     std::vector<Bucket> buckets_;

@@ -11,6 +11,8 @@ add_library(totoyo_game STATIC
     core/frame_clock.cpp
     core/mat4.cpp
     game/backpack_screen.cpp
+    game/airdrops.cpp
+    game/armory.cpp
     game/battle.cpp
     game/bots.cpp
     game/control_editor.cpp
@@ -29,8 +31,10 @@ add_library(totoyo_game STATIC
     render/shader_program.cpp
     render/ui_renderer.cpp
     scenes/gear.cpp
+    scenes/guns.cpp
     scenes/hero.cpp
     scenes/hero_motion.cpp
+    scenes/khmer.cpp
     scenes/lobby_scene.cpp
     scenes/pets.cpp
     scenes/props.cpp

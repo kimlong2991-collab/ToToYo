@@ -21,19 +21,23 @@ struct LootText {
     const char* lines[3];
 };
 
+constexpr Rarity kGradeLooks[] = {kCommon, kRare, kEpic, kLegendary};
+
 LootText textOf(Loot loot) {
     switch (loot) {
-        case Loot::kRifle: return {kEpic, {"Fast rifle for every", "distance. 30 rounds in", "one magazine."}};
-        case Loot::kPistol: return {kRare, {"Light and exact.", "12 rounds in one", "magazine."}};
-        case Loot::kRifleAmmo: return {kCommon, {"Rounds for the", "Dragon AR. One round", "needs 1 space."}};
-        case Loot::kPistolAmmo: return {kCommon, {"Rounds for the Viper", "Pistol. One round", "needs 1 space."}};
+        case Loot::kRifleAmmo: return {kCommon, {"Rounds for rifles and", "machine guns. One round", "needs 1 space."}};
+        case Loot::kPistolAmmo: return {kCommon, {"Rounds for pistols and", "SMGs. One round needs", "1 space."}};
+        case Loot::kShellAmmo: return {kCommon, {"For shotguns.", "One shell needs", "2 space."}};
+        case Loot::kHeavyAmmo: return {kRare, {"For sniper rifles, DMRs", "and strong pistols.", "One needs 2 space."}};
+        case Loot::kArrowAmmo: return {kCommon, {"For bows, crossbows and", "the harpoon. One needs", "2 space."}};
+        case Loot::kCellAmmo: return {kEpic, {"Energy for lasers,", "plasma and magic.", "One needs 1 space."}};
+        case Loot::kRocketAmmo: return {kEpic, {"For launchers and", "cannons. One needs", "8 space."}};
         case Loot::kGrenade: return {kRare, {"Explodes after 2.6", "seconds. Hold its button", "to aim. Needs 10 space."}};
         case Loot::kMedkit: return {kRare, {"Heals 75 health in 3", "seconds.", "Needs 15 space."}};
         case Loot::kDrink: return {kCommon, {"Heals 25 health and", "fills your energy.", "Needs 5 space."}};
         case Loot::kScope: return {kEpic, {"Sits on your rifle. Tap", "aim to look through it,", "ZOOM to change it."}};
-        case Loot::kBackpack: break;
+        default: return {kCommon, {"", "", ""}};  // guns and backpacks have their own words
     }
-    return {kCommon, {"", "", ""}};
 }
 
 Rarity rarityOf(const Item& item) {
@@ -77,26 +81,28 @@ std::vector<Game::BagTile> Game::bagTiles() const {
         addShelf(Shelf::kOutfit, BagTile::Kind::kOutfit);
         return tiles;
     }
-    if (bagPage_ == BagPage::kVehicle || bagTab_ == BagTab::kGift) {
+    if (bagTab_ == BagTab::kGift) {
         return tiles;
     }
     const auto add = [&](BagTab tab, Loot loot) {
         const int count = bag.count(loot);
         if (count > 0 && (bagTab_ == BagTab::kAll || bagTab_ == tab)) {
-            const bool inHands = (loot == Loot::kRifle && bag.current() == Weapon::kRifle) ||
-                                 (loot == Loot::kPistol && bag.current() == Weapon::kPistol);
-            tiles.push_back({BagTile::Kind::kLoot, loot, 0, count, inHands});
+            const bool inHands = isGun(loot) && bag.current() == slotOf(loot);
+            const auto gun = static_cast<std::size_t>(isGun(loot) ? bag.gun(slotOf(loot)) : 0);
+            tiles.push_back({BagTile::Kind::kLoot, loot, gun, count, inHands});
         }
     };
     if (bagTab_ == BagTab::kAll) {
         tiles.push_back({BagTile::Kind::kPack, Loot::kBackpack, save_.wornOn(Shelf::kPack), 1, true});
     }
-    add(BagTab::kWeapon, Loot::kRifle);
-    add(BagTab::kWeapon, Loot::kPistol);
+    add(BagTab::kWeapon, Loot::kMainGun);
+    add(BagTab::kWeapon, Loot::kSideGun);
+    add(BagTab::kWeapon, Loot::kMeleeGun);
     add(BagTab::kWeapon, Loot::kGrenade);
     add(BagTab::kWeapon, Loot::kScope);
-    add(BagTab::kItem, Loot::kRifleAmmo);
-    add(BagTab::kItem, Loot::kPistolAmmo);
+    for (std::size_t i = 0; i < kAmmoCount; ++i) {
+        add(BagTab::kItem, lootOf(static_cast<Ammo>(i)));
+    }
     add(BagTab::kSupply, Loot::kMedkit);
     add(BagTab::kSupply, Loot::kDrink);
     if (bagTab_ == BagTab::kAll) {
@@ -118,9 +124,9 @@ void Game::useBagTile(const BagTile& tile) {
         mixer_.play(Sound::kConfirm);
         return;
     }
-    if (tile.loot == Loot::kRifle || tile.loot == Loot::kPistol) {
+    if (isGun(tile.loot)) {
         bag.stopHealing();
-        bag.select(tile.loot == Loot::kRifle ? Weapon::kRifle : Weapon::kPistol);
+        bag.select(slotOf(tile.loot));
         mixer_.play(Sound::kSwitch);
     } else if (bag.startHealing(tile.loot)) {
         // Healing takes time in the match, so the screen makes way.
@@ -140,7 +146,8 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
     const bool outfit = tile.kind == BagTile::Kind::kOutfit;
     const Item* item = pack ? &kPacks[tile.item] : outfit ? &kOutfits[tile.item] : nullptr;
     const LootText text = textOf(tile.loot);
-    const Rarity rarity = item != nullptr ? rarityOf(*item) : text.rarity;
+    const Rarity rarity = item != nullptr ? rarityOf(*item)
+                          : isGun(tile.loot) ? kGradeLooks[static_cast<int>(gunOf(static_cast<int>(tile.item)).grade)] : text.rarity;
     const float middle = rect.centerX();
 
     // Light around the picture, and a ring it stands on.
@@ -163,14 +170,16 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
         draw.icon(Icon::kShirt, middle, rect.y + 150.0f, 190.0f, kOutfits[tile.item].main);
         draw.icon(Icon::kStar, middle, rect.y + 150.0f, 70.0f, kOutfits[tile.item].accent);
     } else {
-        if (tile.loot == Loot::kScope) {
+        if (isGun(tile.loot)) {
+            pictures.drawGun(draw, picture, static_cast<int>(tile.item));
+        } else if (tile.loot == Loot::kScope) {
             pictures.drawScope(draw, picture, tile.count);
         } else {
             pictures.draw(draw, picture, tile.loot);
         }
     }
 
-    const std::string name = item != nullptr ? item->name : lootName(tile.loot);
+    const std::string name = item != nullptr ? item->name : lootName(tile.loot, static_cast<int>(tile.item));
     const float width = ui.font().measure(Face::kTitle, 31.0f, name);
     ui.label(name, rect.x + 18.0f, rect.y + 328.0f, 31.0f * std::min(1.0f, (rect.w - 36.0f) / width),
              mix(rarity.color, colors::kWhite, 0.25f), Align::kLeft, Face::kTitle);
@@ -197,6 +206,12 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
         lines[2] = "of the lobby.";
     } else {
         std::copy(std::begin(text.lines), std::end(text.lines), std::begin(lines));
+        if (isGun(tile.loot)) {
+            const Gun& gun = gunOf(static_cast<int>(tile.item));
+            lines[0] = gun.category;
+            lines[1] = std::string("Section ") + kSectionNames[static_cast<int>(gun.section)];
+            lines[2] = "Damage " + std::to_string(static_cast<int>(gun.damage)) + (gun.pellets > 1 ? " x " + std::to_string(gun.pellets) : "");
+        }
     }
     float y = rect.y + 420.0f;
     for (const std::string& line : lines) {
@@ -206,7 +221,7 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
 
     // One large button for what can be done with it.
     const char* action = nullptr;
-    if (item != nullptr || tile.loot == Loot::kRifle || tile.loot == Loot::kPistol) {
+    if (item != nullptr || isGun(tile.loot)) {
         action = "EQUIP";
     } else if (tile.loot == Loot::kMedkit || tile.loot == Loot::kDrink) {
         action = "USE";
@@ -259,7 +274,9 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
         const Rect r = place(static_cast<int>(i));
         const Rect square{r.centerX() - side * 0.5f, r.centerY() - side * 0.5f, side, side};
         if (tile.kind == BagTile::Kind::kLoot) {
-            if (tile.loot == Loot::kScope) {
+            if (isGun(tile.loot)) {
+                gpu_->match.pictures.drawGun(draw, square, static_cast<int>(tile.item));
+            } else if (tile.loot == Loot::kScope) {
                 gpu_->match.pictures.drawScope(draw, square, tile.count);
             } else {
                 gpu_->match.pictures.draw(draw, square, tile.loot);
@@ -302,7 +319,7 @@ void Game::drawBackpack(Ui& ui) {
                     rgb(0x59B8FF).withAlpha(0.05f), {}, 0.0f, 0.0f, 50.0f});
     }
     draw.icon(Icon::kBag, header.x + 56.0f, header.centerY(), 64.0f, colors::kWhite);
-    constexpr const char* kHeads[] = {"BACKPACK", "CHARACTER", "VEHICLE"};
+    constexpr const char* kHeads[] = {"BACKPACK", "CHARACTER"};
     ui.title(kHeads[static_cast<int>(bagPage_)], header.x + 104.0f, header.centerY(), 50.0f, colors::kWhite, Align::kLeft);
     const Rect close{header.right() - 78.0f, header.y + 5.0f, 66.0f, 64.0f};
     const Ui::Touch closing = ui.touch("bag close", close);
@@ -316,7 +333,7 @@ void Game::drawBackpack(Ui& ui) {
         const char* name;
         Icon icon;
     };
-    constexpr Page kPages[] = {{"BACKPACK", Icon::kBag}, {"CHARACTER", Icon::kShirt}, {"VEHICLE", Icon::kCar},
+    constexpr Page kPages[] = {{"BACKPACK", Icon::kBag}, {"CHARACTER", Icon::kShirt}, {"ARMORY", Icon::kRifle},
                                {"SETTING", Icon::kGear}};
     for (int i = 0; i < 4; ++i) {
         const Rect r{rail.x, rail.y + 26.0f + 150.0f * static_cast<float>(i), rail.w, 136.0f};
@@ -330,7 +347,9 @@ void Game::drawBackpack(Ui& ui) {
         const Color ink = on ? colors::kGold : touch.held ? blue : rgb(0xD5DEF8);
         draw.icon(kPages[i].icon, r.centerX(), r.y + 52.0f, 62.0f, ink);
         ui.label(kPages[i].name, r.centerX(), r.y + 108.0f, 23.0f, ink, Align::kCenter, Face::kTitle);
-        if (touch.clicked && i < 3) {
+        if (touch.clicked && i == 2) {
+            openPopup(Popup::kArmory);
+        } else if (touch.clicked && i < 2) {
             bagPage_ = static_cast<BagPage>(i);
             bagTab_ = BagTab::kAll;
             const std::vector<BagTile> first = bagTiles();
@@ -378,12 +397,10 @@ void Game::drawBackpack(Ui& ui) {
     } else if (!tiles.empty()) {
         bagChosen_ = tiles[0];
     }
-    if (bagPage_ == BagPage::kVehicle || bagTab_ == BagTab::kGift) {
-        const bool vehicle = bagPage_ == BagPage::kVehicle;
-        draw.icon(vehicle ? Icon::kCar : Icon::kGift, right.centerX(), right.centerY() - 70.0f, 150.0f, rgb(0x3C5CB4));
-        ui.title(vehicle ? "CARS AND MOTORCYCLES" : "NO GIFTS YET", right.centerX(), right.centerY() + 44.0f, 44.0f, colors::kGoldLight);
-        ui.label(vehicle ? "Look for the white marks on the map, then tap DRIVE." : "Lucky Draw will bring gifts soon.", right.centerX(),
-                 right.centerY() + 98.0f, 27.0f, colors::kSoft, Align::kCenter);
+    if (bagTab_ == BagTab::kGift) {
+        draw.icon(Icon::kGift, right.centerX(), right.centerY() - 70.0f, 150.0f, rgb(0x3C5CB4));
+        ui.title("NO GIFTS YET", right.centerX(), right.centerY() + 44.0f, 44.0f, colors::kGoldLight);
+        ui.label("Lucky Draw will bring gifts soon.", right.centerX(), right.centerY() + 98.0f, 27.0f, colors::kSoft, Align::kCenter);
         ui.label("Nothing to show", details.centerX(), details.centerY(), 25.0f, colors::kSoft.withAlpha(0.6f), Align::kCenter);
     } else {
         drawBagGrid(ui, grid, tiles);
@@ -413,7 +430,7 @@ void Game::drawBackpack(Ui& ui) {
             match_.drop(bagChosen_.loot, amount);
         }
     };
-    const bool ammo = bagChosen_.loot == Loot::kRifleAmmo || bagChosen_.loot == Loot::kPistolAmmo;
+    const bool ammo = bagChosen_.loot == Loot::kRifleAmmo || bagChosen_.loot == Loot::kPistolAmmo || bagChosen_.loot == Loot::kCellAmmo;
     dropButton("bag drop all", "DROP ALL", {row.x, row.y, 266.0f, row.h}, bag.count(bagChosen_.loot));
     dropButton("bag drop", ammo ? "DROP 30" : "DROP 1", {row.x + 282.0f, row.y, 250.0f, row.h}, ammo ? 30 : 1);
 

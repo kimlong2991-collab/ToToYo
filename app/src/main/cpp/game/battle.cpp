@@ -42,80 +42,186 @@ float segmentGap(Vec3 from, Vec3 direction, Vec3 low, Vec3 high, float* at) {
     return best;
 }
 
-constexpr float kSizes[kLootCount] = {1.0f, 1.6f, 1.25f, 1.15f, 2.2f, 1.15f, 1.7f, 1.0f, 1.8f};
+constexpr float kSizes[kLootCount] = {1.0f, 1.6f, 1.25f, 1.15f, 2.2f, 1.15f, 1.7f, 1.0f, 1.8f,
+                                      1.0f, 1.15f, 1.15f, 1.15f, 1.15f, 1.15f};
 
-const Mesh& modelOf(const BattleModels& models, Loot loot, int amount, std::size_t packDesign) {
-    constexpr Gear kGear[kLootCount] = {Gear::kRifle, Gear::kPistol, Gear::kRifleAmmo, Gear::kPistolAmmo,
-                                        Gear::kGrenade, Gear::kMedkit, Gear::kDrink, Gear::kDrink, Gear::kScope2};
-    if (loot == Loot::kScope) {
-        return models.gear[static_cast<Gear>(static_cast<int>(Gear::kScope2) + std::clamp(amount, 1, 3) - 1)];
+const Mesh& modelOf(const BattleModels& models, Loot loot, int amount, int gun, std::size_t packDesign) {
+    switch (loot) {
+        case Loot::kMainGun:
+        case Loot::kSideGun:
+        case Loot::kMeleeGun: return models.gear.gun(gun < 0 ? firstGunOf(loot) : gun);
+        case Loot::kRifleAmmo: return models.gear[Gear::kRifleAmmo];
+        case Loot::kPistolAmmo: return models.gear[Gear::kPistolAmmo];
+        case Loot::kShellAmmo: return models.gear[Gear::kShellAmmo];
+        case Loot::kHeavyAmmo: return models.gear[Gear::kHeavyAmmo];
+        case Loot::kArrowAmmo: return models.gear[Gear::kArrowAmmo];
+        case Loot::kCellAmmo: return models.gear[Gear::kCellAmmo];
+        case Loot::kRocketAmmo: return models.gear[Gear::kRocketAmmo];
+        case Loot::kGrenade: return models.gear[Gear::kGrenade];
+        case Loot::kMedkit: return models.gear[Gear::kMedkit];
+        case Loot::kDrink: return models.gear[Gear::kDrink];
+        case Loot::kScope:
+            return models.gear[static_cast<Gear>(static_cast<int>(Gear::kScope2) + std::clamp(amount, 1, 3) - 1)];
+        case Loot::kBackpack: break;
     }
-    return loot == Loot::kBackpack ? models.gear.backpack(packDesign, amount)
-                                   : models.gear[kGear[static_cast<std::size_t>(loot)]];
+    return models.gear.backpack(packDesign, amount);
+}
+
+float fallOf(Shot shot) {
+    switch (shot) {
+        case Shot::kArrow: return 7.0f;
+        case Shot::kKnife: return 8.0f;
+        case Shot::kShell: return 4.0f;
+        case Shot::kLob: return 14.0f;
+        case Shot::kSticky: return 13.0f;
+        case Shot::kMist: return 11.0f;
+        case Shot::kGravity: return 5.0f;
+        case Shot::kFirework: return 2.0f;
+        default: return 0.0f;
+    }
 }
 
 }  // namespace
 
-const char* lootName(Loot loot) {
-    constexpr const char* kNames[kLootCount] = {"Dragon AR", "Viper Pistol", "Rifle ammo",
-                                                "Pistol ammo", "Grenade", "Medkit", "Energy drink", "Backpack", "Scope"};
+const char* lootName(Loot loot, int gun) {
+    if (isGun(loot)) {
+        return gunOf(gun < 0 ? firstGunOf(loot) : gun).name;
+    }
+    constexpr const char* kNames[kLootCount] = {"", "", "Rifle ammo", "Light ammo", "Grenade", "Medkit", "Energy drink", "Backpack", "Scope",
+                                                "", "Shells", "Heavy ammo", "Arrows", "Energy cells", "Rockets"};
     return kNames[static_cast<std::size_t>(loot)];
 }
 
+Sound soundOf(const Gun& gun) {
+    switch (gun.sound) {
+        case GunSound::kPistol: return Sound::kPistol;
+        case GunSound::kSmg: return Sound::kSmg;
+        case GunSound::kShotgun: return Sound::kShotgun;
+        case GunSound::kSniper: return Sound::kSniper;
+        case GunSound::kHeavy: return Sound::kHeavy;
+        case GunSound::kEnergy: return Sound::kEnergy;
+        case GunSound::kPlasma: return Sound::kPlasma;
+        case GunSound::kBow: return Sound::kBow;
+        case GunSound::kLauncher: return Sound::kLauncher;
+        case GunSound::kSwing: return Sound::kSwing;
+        case GunSound::kThrow: return Sound::kThrow;
+        case GunSound::kRifle: break;
+    }
+    return Sound::kRifle;
+}
+
 std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
-    uint32_t state = seed * 2654435761u + 77u;
+    uint32_t state = seed * 2654435761u + 12345u;
     const auto random = [&state] {
         state ^= state << 13;
         state ^= state >> 17;
         state ^= state << 5;
         return static_cast<float>(state >> 8) / 16777216.0f;
     };
+    std::vector<LootItem> items;
+    const auto addGun = [&](int id, Vec3 place, bool withAmmo) {
+        const Gun& gun = gunOf(id);
+        items.push_back({lootOf(gun.slot), gun.magazine, place, false, id});
+        // A gun never lies alone.
+        if (withAmmo && gun.ammo != Ammo::kNone) {
+            const int pile = kAmmoPiles[static_cast<std::size_t>(gun.ammo)];
+            items.push_back({lootOf(gun.ammo), pile, place + Vec3{0.55f, 0.0f, 0.20f}, false});
+        }
+    };
+    // The waiting island shows every weapon.
+    for (std::size_t i = 0; i < world.weaponStands().size() && i + 1 < kGunCount; ++i) {
+        addGun(static_cast<int>(i) + 1, world.weaponStands()[i], false);
+    }
+    // Guns by how rare they are. The best ones come only with the airdrop.
+    std::vector<int> ground;
+    for (std::size_t i = 1; i < kGunCount; ++i) {
+        if (kGuns[i].grade != Grade::kLegendary) {
+            ground.push_back(static_cast<int>(i));
+        }
+    }
+    const auto chooseGun = [&] {
+        constexpr float kPart[] = {1.0f, 0.42f, 0.14f};
+        float sum = 0.0f;
+        for (const int id : ground) {
+            sum += kPart[static_cast<int>(gunOf(id).grade)];
+        }
+        float roll = random() * sum;
+        for (const int id : ground) {
+            roll -= kPart[static_cast<int>(gunOf(id).grade)];
+            if (roll <= 0.0f) {
+                return id;
+            }
+        }
+        return ground.back();
+    };
     struct Share {
         Loot loot;
         int amount;
         float part;
     };
-    // The parts add up to 1.
-    constexpr std::array<Share, kLootCount> kShares{{
-        {Loot::kRifle, 30, 0.15f},
-        {Loot::kPistol, 12, 0.11f},
-        {Loot::kRifleAmmo, 30, 0.20f},
-        {Loot::kPistolAmmo, 24, 0.09f},
-        {Loot::kGrenade, 1, 0.09f},
-        {Loot::kMedkit, 1, 0.10f},
-        {Loot::kDrink, 2, 0.09f},
-        {Loot::kBackpack, 1, 0.10f},
-        {Loot::kScope, 1, 0.07f},
+    // The parts add up to 1. The first one stands for all guns, the second for all ammo.
+    constexpr std::array<Share, 7> kShares{{
+        {Loot::kMainGun, 0, 0.36f},
+        {Loot::kRifleAmmo, 0, 0.25f},
+        {Loot::kGrenade, 1, 0.08f},
+        {Loot::kMedkit, 1, 0.09f},
+        {Loot::kDrink, 2, 0.07f},
+        {Loot::kBackpack, 1, 0.09f},
+        {Loot::kScope, 1, 0.06f},
     }};
-    std::vector<LootItem> items;
+    // Mixes the places, so rare things are in other houses every time.
+    std::vector<Vec3> spots = world.lootSpots();
+    for (std::size_t i = spots.size(); i > 1; --i) {
+        std::swap(spots[i - 1], spots[static_cast<std::size_t>(random() * static_cast<float>(i))]);
+    }
     std::size_t number = 0;
-    for (const Vec3 spot : world.lootSpots()) {
-        // The first places get one of each, the others are up to chance.
-        std::size_t kind = number;
-        if (number >= kLootCount) {
-            if (random() > 0.80f) {
+    for (const Vec3 spot : spots) {
+        const Vec3 place = spot + Vec3{(random() - 0.5f) * 0.5f, 0.0f, (random() - 0.5f) * 0.5f};
+        const std::size_t turn = number++;
+        // On the big island the first places get one of each gun that can lie on the ground, then one of
+        // each other thing.
+        const bool all = world.weaponStands().empty();
+        if (all && turn < ground.size()) {
+            addGun(ground[turn], place, true);
+            continue;
+        }
+        const std::size_t after = all ? turn - ground.size() : turn;
+        if (after < kAmmoCount) {
+            items.push_back({lootOf(static_cast<Ammo>(after)), kAmmoPiles[after], place, false});
+            continue;
+        }
+        std::size_t kind = after - kAmmoCount + 2;
+        const bool sure = kind < kShares.size();
+        if (!sure) {
+            if (random() > 0.86f) {
                 continue;
             }
             float roll = random();
-            for (kind = 0; kind + 1 < kLootCount && roll >= kShares[kind].part; ++kind) {
+            for (kind = 0; kind + 1 < kShares.size() && roll >= kShares[kind].part; ++kind) {
                 roll -= kShares[kind].part;
             }
         }
-        ++number;
-        const Vec3 place = spot + Vec3{(random() - 0.5f) * 0.5f, 0.0f, (random() - 0.5f) * 0.5f};
+        if (kind == 0) {
+            addGun(chooseGun(), place, true);
+            continue;
+        }
+        if (kind == 1) {
+            constexpr std::array<float, kAmmoCount> kPart{0.24f, 0.32f, 0.10f, 0.12f, 0.06f, 0.11f, 0.05f};
+            std::size_t ammo = 0;
+            float roll = random();
+            for (; ammo + 1 < kAmmoCount && roll >= kPart[ammo]; ++ammo) {
+                roll -= kPart[ammo];
+            }
+            items.push_back({lootOf(static_cast<Ammo>(ammo)), kAmmoPiles[ammo], place, false});
+            continue;
+        }
         int amount = kShares[kind].amount;
         if (kShares[kind].loot == Loot::kBackpack || kShares[kind].loot == Loot::kScope) {
             // Better backpacks and scopes are rare. One of the best is on every map.
             const float roll = random();
-            amount = number <= kLootCount || roll > 0.85f ? 3 : roll > 0.55f ? 2 : 1;
+            amount = sure || roll > 0.85f ? 3 : roll > 0.55f ? 2 : 1;
         }
         items.push_back({kShares[kind].loot, amount, place, false});
-        // A weapon never lies alone.
-        if (kShares[kind].loot == Loot::kRifle || kShares[kind].loot == Loot::kPistol) {
-            const bool rifle = kShares[kind].loot == Loot::kRifle;
-            items.push_back({rifle ? Loot::kRifleAmmo : Loot::kPistolAmmo, rifle ? 30 : 24,
-                             place + Vec3{0.55f, 0.0f, 0.20f}, false});
-        }
     }
     return items;
 }
@@ -198,9 +304,28 @@ void BattleModels::build() {
     ring(ringWeapon, rgb(0xFFB52E));
     ring(ringAmmo, rgb(0x4FB4FF));
     ring(ringHelp, rgb(0x4FE08A));
-    make(streak, [](MeshBuilder& b) {
-        b.paintGlowing(rgb(0xFFE9A8));
-        b.box({0.0f, 0.0f, 0.5f}, {1.0f, 1.0f, 1.0f});
+    const Color tints[kTintCount] = {rgb(0xFFE08A), rgb(0x6FD0FF), rgb(0xFF5A4A), rgb(0xB884FF),
+                                     rgb(0xFF9CCB), rgb(0x7CFF9E), rgb(0xFFA54A), rgb(0xF2F8FF)};
+    for (std::size_t i = 0; i < kTintCount; ++i) {
+        const Color tint = tints[i];
+        make(streaks[i], [tint](MeshBuilder& b) {
+            b.paintGlowing(mix(tint, rgb(0xFFFFFF), 0.25f));
+            b.box({0.0f, 0.0f, 0.5f}, {1.0f, 1.0f, 1.0f});
+        });
+        make(glows[i], [tint](MeshBuilder& b) {
+            b.paintGlowing(tint);
+            b.ball({}, {1.0f, 1.0f, 1.0f}, 12, 9);
+        });
+    }
+    make(hole, [](MeshBuilder& b) {
+        b.paintGlowing(rgb(0x140A24));
+        b.ball({}, {1.0f, 1.0f, 1.0f}, 18, 12);
+    });
+    make(mist, [](MeshBuilder& b) {
+        b.paint(rgb(0x8CF7B4), 0.75f);
+        b.ball({}, {1.0f, 0.55f, 1.0f}, 14, 10, true, [](Vec3 p) {
+            return p * (1.0f + 0.16f * std::sin(p.x * 5.0f) * std::sin(p.z * 6.0f + 1.0f));
+        });
     });
     make(flash, [](MeshBuilder& b) {
         b.paintGlowing(rgb(0xFFF3C0));
@@ -238,6 +363,7 @@ void Battle::start(const WorldMap& world, uint32_t seed, bool practice) {
     *this = Battle();
     botDamage_ = botDamage;
     practice_ = practice;
+    bag_.setEndless(practice);
     random_ = seed | 1u;
     loot_ = spreadLoot(world, seed);
     for (const WorldMap::Stand& stand : world.targetStands()) {
@@ -292,18 +418,22 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
         }
     };
     const int oldPack = item.loot == Loot::kScope ? bag_.scopeLevel() : bag_.packLevel();
-    const int taken = bag_.take(item.loot, item.amount);
+    const Slot slot = slotOf(item.loot);
+    const bool swapped = isGun(item.loot) && bag_.count(item.loot) > 0;
+    const int oldGun = bag_.gun(slot);
+    const int oldLoaded = bag_.loaded(slot);
+    const int taken = bag_.take(item.loot, item.amount, item.gun);
     if (taken == 0) {
         tell(item.loot == Loot::kBackpack                                ? "You have a better backpack"
              : item.loot == Loot::kScope                                 ? "You have a better scope"
-             : item.loot == Loot::kRifle || item.loot == Loot::kPistol ? "You already have this weapon"
+             : isGun(item.loot)                                          ? "You already have this weapon"
                                                                          : "Backpack is full");
         cues.push_back({Sound::kError, 0.8f, false, {}});
         return;
     }
     cues.push_back({Sound::kPickup, 0.9f, false, {}});
     picked_ = true;
-    flying_.push_back({item.loot, item.amount, item.place, 0.0f});
+    flying_.push_back({item.loot, item.amount, item.place, 0.0f, item.gun});
     if (item.loot == Loot::kBackpack || item.loot == Loot::kScope) {
         tell(item.loot == Loot::kBackpack
                  ? "Backpack level " + std::to_string(item.amount)
@@ -315,9 +445,14 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
         }
         return;
     }
-    if (item.loot == Loot::kRifle || item.loot == Loot::kPistol) {
-        tell(lootName(item.loot));
-        item.taken = true;
+    if (isGun(item.loot)) {
+        tell(lootName(item.loot, item.gun));
+        item.taken = !swapped;
+        if (swapped) {
+            // The old one stays on the ground.
+            item.gun = oldGun;
+            item.amount = oldLoaded;
+        }
         return;
     }
     tell("+" + std::to_string(taken) + " " + lootName(item.loot));
@@ -327,7 +462,8 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
 
 bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float heading,
                   std::vector<SoundCue>& cues) {
-    const bool weapon = loot == Loot::kRifle || loot == Loot::kPistol;
+    const bool weapon = isGun(loot);
+    const int gun = weapon ? bag_.gun(slotOf(loot)) : -1;
     const int given = bag_.drop(loot, amount);
     if (given < 0 || (given == 0 && !weapon)) {
         return false;
@@ -350,7 +486,7 @@ bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float
             }
         }
     }
-    loot_.push_back({loot, given, place, false});
+    loot_.push_back({loot, given, place, false, gun});
     lookAround(world, feet);
     return true;
 }
@@ -372,10 +508,79 @@ void Battle::hitTarget(std::size_t id, float damage, bool head, Vec3 place,
     }
 }
 
-void Battle::fire(const WorldMap& world, const BattleInput& input, std::vector<SoundCue>& cues) {
-    const WeaponData& weapon = bag_.data();
+void Battle::useGun(const WorldMap& world, const BattleInput& input, float step, std::vector<SoundCue>& cues) {
+    const Gun& gun = bag_.data();
+    if (gun.fire != Fire::kCharge) {
+        charge_ = 0.0f;
+    }
+    if (gun.fire != Fire::kBurst) {
+        burst_ = 0;
+    }
+    if (!input.handsFree) {
+        charge_ = pending_ = 0.0f;
+        burst_ = 0;
+        return;
+    }
+    if (input.fireNew) {
+        bag_.stopHealing();
+    }
+    pending_ = input.fireNew ? 0.22f : std::max(0.0f, pending_ - step);
+    const auto fired = [this] { return shot_ || punched_; };
+    switch (gun.fire) {
+        case Fire::kAuto:
+        case Fire::kMelee:
+            if (input.fire) {
+                fire(world, input, 1.0f, cues);
+            }
+            break;
+        case Fire::kSingle:
+            if (pending_ > 0.0f) {
+                BattleInput once = input;
+                once.fireNew = input.fireNew;
+                fire(world, once, 1.0f, cues);
+                if (fired()) {
+                    pending_ = 0.0f;
+                }
+            }
+            break;
+        case Fire::kBurst:
+            if (pending_ > 0.0f && burst_ == 0 && bag_.ready()) {
+                burst_ = 3;
+                pending_ = 0.0f;
+            }
+            if (burst_ > 0) {
+                const int before = bag_.loaded(bag_.current());
+                fire(world, input, 1.0f, cues);
+                if (fired()) {
+                    if (--burst_ == 0) {
+                        bag_.pause(0.24f);
+                    }
+                } else if (before == 0) {
+                    burst_ = 0;
+                }
+            }
+            break;
+        case Fire::kCharge:
+            if (input.fire && bag_.ready() && bag_.loaded(bag_.current()) > 0) {
+                charge_ += step;
+            } else if (input.fireNew) {
+                fire(world, input, 1.0f, cues);  // empty: reloads
+            } else if (!input.fire && charge_ > 0.0f) {
+                const float power = std::min(1.0f, charge_ / kChargeSeconds);
+                charge_ = 0.0f;
+                if (power > 0.25f) {
+                    fire(world, input, power, cues);
+                }
+            }
+            break;
+    }
+}
+
+void Battle::fire(const WorldMap& world, const BattleInput& input, float power, std::vector<SoundCue>& cues) {
+    const Gun& gun = bag_.data();
+    const int id = bag_.gun();
     if (!bag_.fire()) {
-        if (input.fireNew && weapon.magazine > 0 && !bag_.reloading() && !bag_.healing() &&
+        if (input.fireNew && gun.magazine > 0 && !bag_.reloading() && !bag_.healing() &&
             bag_.loaded(bag_.current()) == 0) {
             cues.push_back({Sound::kEmpty, 0.8f, false, {}});
         } else if (bag_.reloading() && bag_.reloadProgress() == 0.0f) {
@@ -383,9 +588,9 @@ void Battle::fire(const WorldMap& world, const BattleInput& input, std::vector<S
         }
         return;
     }
-    const bool fists = bag_.current() == Weapon::kFists;
+    const bool melee = gun.fire == Fire::kMelee;
     Vec3 aim = input.look;
-    if (!fists) {
+    if (!melee && gun.pellets == 1) {
         const float angle = random() * 2.0f * kPi;
         const float off = std::sqrt(random()) * spread_;
         const Vec3 side = normalize(cross(aim, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
@@ -394,38 +599,383 @@ void Battle::fire(const WorldMap& world, const BattleInput& input, std::vector<S
     }
     // The camera says what is aimed at, but the bullet starts at the player.
     const Vec3 start = input.eye + input.look * input.reach;
-    const Touch seen = firstTouch(world, 0, start, aim, fists ? 4.0f : weapon.range);
-    const Vec3 wanted = start + aim * seen.ray.distance;
+    const Touch seen = firstTouch(world, 0, start, aim, melee ? 4.0f : gun.range);
+    const Vec3 wanted = start + aim * std::max(seen.ray.distance, 1.5f);
     const Vec3 way = normalize(wanted - input.chest, input.look);
-    const Touch touch = firstTouch(world, 0, input.chest, way, weapon.range);
-    const Vec3 place = input.chest + way * touch.ray.distance;
-    const float damage = weapon.damage * (touch.head && !fists ? kHeadshot : 1.0f);
-    const auto strike = [&] {
-        if (touch.target >= 0) {
-            hitTarget(static_cast<std::size_t>(touch.target), damage, touch.head && !fists, place, cues);
-        } else if (touch.body >= 0) {
-            hitBody({0, touch.body, damage, touch.head && !fists, place, bag_.current(), false}, cues);
-        } else if (touch.ray.hit) {
-            cues.push_back({Sound::kHitWall, 0.45f, true, place});
-        }
-    };
-    if (fists) {
+    if (melee) {
         punched_ = true;
-        strike();
-        cues.push_back({Sound::kPunch, 0.8f, false, {}});
+    } else {
+        shot_ = true;
+        thrown_ = gun.section == Section::kThrow;
+    }
+    launch(world, 0, id, input.chest, way, input.muzzle, power, cues);
+    if (melee) {
         return;
     }
-    shot_ = true;
-    cues.push_back({bag_.current() == Weapon::kRifle ? Sound::kRifle : Sound::kPistol, 1.0f, false, {}});
-    streaks_.push_back({input.muzzle, normalize(place - input.muzzle, way), length(place - input.muzzle), 0.0f});
-    puffs_.push_back({Puff::Kind::kFlash, input.muzzle, way, 1.0f, 0.0f, 0.045f, random() * 6.0f});
-    strike();
-    sparks(touch, place, way);
     // Aiming halves the kick.
     const float calm = (input.aiming ? 0.60f : 1.0f) * input.steady * (input.scoped ? 0.62f : 1.0f);
-    kickUp_ = weapon.kickUp * calm * (0.8f + 0.4f * random());
-    kickSide_ = weapon.kickSide * calm * (random() * 2.0f - 1.0f);
+    kickUp_ = gun.kickUp * calm * (0.8f + 0.4f * random());
+    kickSide_ = gun.kickSide * calm * (random() * 2.0f - 1.0f);
     bloom_ = std::min(1.0f, bloom_ + 0.16f);
+}
+
+void Battle::glow(Vec3 place, Vec3 velocity, float size, float life, Tint tint) {
+    puffs_.push_back({Puff::Kind::kGlow, place, velocity, size, 0.0f, life, 0.0f, tint});
+}
+
+void Battle::burstOfLight(Vec3 place, Tint tint, int count, float speed) {
+    for (int i = 0; i < count; ++i) {
+        const Vec3 way = normalize({random() - 0.5f, random() - 0.35f, random() - 0.5f}, {0.0f, 1.0f, 0.0f});
+        glow(place, way * (speed * (0.5f + 0.7f * random())), 0.05f + 0.07f * random(), 0.35f + 0.35f * random(), tint);
+    }
+}
+
+void Battle::strike(int by, int gun, const Touch& touch, float damage, Vec3 place, std::vector<SoundCue>& cues) {
+    if (touch.target >= 0) {
+        if (by == 0) {
+            hitTarget(static_cast<std::size_t>(touch.target), damage, touch.head, place, cues);
+            return;
+        }
+        // Bots use the shooting range too, without marks for the player.
+        Target& target = targets_[static_cast<std::size_t>(touch.target)];
+        target.health -= damage;
+        target.shake = 1.0f;
+        if (target.health <= 0.0f) {
+            target.down = Target::kDownSeconds;
+        }
+    } else if (touch.body >= 0) {
+        hitBody({by, touch.body, damage, touch.head, place, gun, false}, cues);
+    }
+}
+
+bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, Vec3 muzzle, float power,
+                    std::vector<SoundCue>& cues) {
+    const Gun& gun = gunOf(id);
+    const bool melee = gun.fire == Fire::kMelee;
+    // Shots of others are heard from far away. Bows and knives are quiet.
+    const bool quiet = gun.sound == GunSound::kBow || gun.sound == GunSound::kThrow || melee;
+    cues.push_back({id == kFistsId ? Sound::kPunch : soundOf(gun), by == 0 ? (gun.shot == Shot::kBeam ? 0.45f : melee ? 0.8f : 1.0f) : quiet ? 0.8f : 2.2f,
+                    by != 0, from});
+    if (!melee && gun.section != Section::kThrow) {
+        puffs_.push_back({Puff::Kind::kFlash, muzzle, way, gun.shot == Shot::kBeam ? 0.4f : gun.pellets > 5 ? 1.6f : 1.0f, 0.0f, 0.045f, random() * 6.0f});
+        if (gun.tint != Tint::kGold) {
+            glow(muzzle, way * 0.5f, 0.10f, 0.07f, gun.tint);
+        }
+    }
+    const Vec3 side = normalize(cross(way, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
+    const Vec3 up = cross(side, way);
+    // Pellets that hit the same one count together.
+    struct Sum {
+        Touch touch;
+        float damage = 0.0f;
+        Vec3 place;
+    };
+    std::vector<Sum> sums;
+    bool wall = false;
+    for (int i = 0; i < gun.pellets; ++i) {
+        Vec3 go = way;
+        if (gun.pellets > 1) {
+            // Snakes and petals leave like a fan, pellets like a cone.
+            const bool fan = gun.shot == Shot::kSpirit;
+            const float angle = random() * 2.0f * kPi;
+            const float off = std::sqrt(random()) * gun.spread;
+            const float turn = (static_cast<float>(i) / static_cast<float>(gun.pellets - 1) - 0.5f) * 2.0f * gun.spread;
+            go = normalize(way + (fan ? side * turn + up * (0.05f + 0.06f * random())
+                                      : side * (std::cos(angle) * off) + up * (std::sin(angle) * off)));
+        }
+        if (flies(gun.shot)) {
+            Projectile thing;
+            thing.by = by;
+            thing.gun = id;
+            thing.place = from + go * 0.30f;
+            thing.velocity = go * (gun.speed * (gun.fire == Fire::kCharge ? 0.45f + 0.55f * power : 1.0f));
+            if (gun.shot == Shot::kSticky || gun.shot == Shot::kMist || gun.shot == Shot::kLob) {
+                thing.velocity.y += gun.shot == Shot::kLob ? 2.5f : 3.6f;
+            }
+            thing.damage = gun.damage * power;
+            thing.life = gun.range / gun.speed;
+            projectiles_.push_back(thing);
+            continue;
+        }
+        Vec3 at = from;
+        Vec3 seen = muzzle;
+        float left = gun.range;
+        for (int through = 0; through < (gun.shot == Shot::kPierce ? 6 : 1) && left > 0.1f; ++through) {
+            const Touch touch = firstTouch(world, by, at, go, left);
+            const Vec3 place = at + go * touch.ray.distance;
+            const float damage = gun.damage * power * (touch.head && !melee ? kHeadshot : 1.0f);
+            const bool hit = touch.body >= 0 || touch.target >= 0;
+            if (hit) {
+                const auto same = std::find_if(sums.begin(), sums.end(), [&](const Sum& s) {
+                    return s.touch.body == touch.body && s.touch.target == touch.target;
+                });
+                if (same == sums.end()) {
+                    sums.push_back({touch, damage, place});
+                } else {
+                    same->damage += damage;
+                    same->touch.head = same->touch.head || touch.head;
+                }
+            } else {
+                wall = wall || touch.ray.hit;
+            }
+            if (!melee) {
+                Streak streak;
+                streak.from = seen;
+                streak.direction = normalize(place - seen, go);
+                streak.length = length(place - seen);
+                streak.tint = gun.tint;
+                streak.beam = gun.shot != Shot::kBullet;
+                streaks_.push_back(streak);
+                sparks(touch, place, go);
+            } else if (touch.ray.hit || hit) {
+                sparks(touch, place, go);
+            }
+            if (gun.shot == Shot::kPierce) {
+                for (float d = 0.0f; d < length(place - seen); d += 2.2f) {
+                    glow(seen + go * d, up * 0.4f, 0.06f, 0.45f, gun.tint);
+                }
+            }
+            // Lightning goes on to the next one nearby.
+            if (gun.shot == Shot::kChain && touch.body >= 0 && !bodies_.empty()) {
+                int next = -1;
+                float nearest = 7.5f;
+                for (std::size_t k = 0; k < bodies_.size(); ++k) {
+                    const Body& other = bodies_[k];
+                    const float far = length(mix(other.feet, other.head, 0.6f) - place);
+                    if (other.there && static_cast<int>(k) != touch.body && other.team != bodies_[static_cast<std::size_t>(by)].team && far < nearest) {
+                        nearest = far;
+                        next = static_cast<int>(k);
+                    }
+                }
+                if (next >= 0) {
+                    const Vec3 to = mix(bodies_[static_cast<std::size_t>(next)].feet, bodies_[static_cast<std::size_t>(next)].head, 0.6f);
+                    Streak jump;
+                    jump.from = place;
+                    jump.direction = normalize(to - place, go);
+                    jump.length = length(to - place);
+                    jump.tint = gun.tint;
+                    jump.beam = true;
+                    streaks_.push_back(jump);
+                    Touch second;
+                    second.body = next;
+                    sums.push_back({second, gun.damage * 0.55f, to});
+                }
+            }
+            if (!hit) {
+                break;
+            }
+            at = seen = place + go * 0.75f;
+            left -= touch.ray.distance + 0.75f;
+        }
+    }
+    for (const Sum& sum : sums) {
+        strike(by, id, sum.touch, sum.damage, sum.place, cues);
+    }
+    if (by == 0 && sums.empty() && wall) {
+        cues.push_back({Sound::kHitWall, 0.45f, true, from + way * 3.0f});
+    }
+    return std::any_of(sums.begin(), sums.end(), [](const Sum& s) { return s.touch.body >= 0; });
+}
+
+bool Battle::prey(const WorldMap& world, const Projectile& thing, Vec3* place) const {
+    const Vec3 way = normalize(thing.velocity);
+    float best = 0.35f;  // only what is roughly ahead
+    const auto consider = [&](Vec3 at) {
+        const Vec3 gap = at - thing.place;
+        const float far = length(gap);
+        if (far > 45.0f || far < 0.2f) {
+            return;
+        }
+        const float ahead = dot(gap, way) / far - far * 0.008f;
+        if (ahead > best && world.clearPath(thing.place, at, 0.03f) >= 1.0f) {
+            best = ahead;
+            *place = at;
+        }
+    };
+    const float before = best;
+    for (std::size_t i = 0; i < bodies_.size(); ++i) {
+        const auto me = static_cast<std::size_t>(thing.by);
+        if (bodies_[i].there && i != me && bodies_[i].team != bodies_[me].team) {
+            consider(mix(bodies_[i].feet, bodies_[i].head, 0.65f));
+        }
+    }
+    for (const Target& target : targets_) {
+        if (target.standing()) {
+            consider(target.place + Vec3{0.0f, 1.1f, 0.0f});
+        }
+    }
+    return best > before;
+}
+
+void Battle::land(const WorldMap& world, Projectile& thing, const Touch& touch, const BattleInput& input, std::vector<SoundCue>& cues) {
+    const Gun& gun = gunOf(thing.gun);
+    const bool alive = touch.body >= 0 || touch.target >= 0;
+    thing.done = true;
+    switch (gun.shot) {
+        case Shot::kArrow:
+        case Shot::kKnife:
+            strike(thing.by, thing.gun, touch, thing.damage * (touch.head ? kHeadshot : 1.0f), thing.place, cues);
+            if (!alive) {
+                // Stays in the wall for a while.
+                thing.done = false;
+                thing.stuck = true;
+                thing.life = thing.age + 5.0f;
+                cues.push_back({Sound::kHitWall, 0.5f, true, thing.place});
+            }
+            break;
+        case Shot::kDisc:
+            if (!alive && thing.bounces < 4) {
+                ++thing.bounces;
+                thing.done = false;
+                thing.velocity = thing.velocity - touch.ray.normal * (2.0f * dot(thing.velocity, touch.ray.normal));
+                thing.place = thing.place + touch.ray.normal * 0.06f;
+                burstOfLight(thing.place, gun.tint, 4, 2.0f);
+                break;
+            }
+            strike(thing.by, thing.gun, touch, thing.damage * (touch.head ? kHeadshot : 1.0f), thing.place, cues);
+            burstOfLight(thing.place, gun.tint, 10, 4.0f);
+            break;
+        case Shot::kSticky:
+            thing.done = false;
+            thing.stuck = true;
+            thing.life = thing.age + 1.4f;
+            cues.push_back({Sound::kBounce, 0.8f, true, thing.place});
+            break;
+        case Shot::kSpirit:
+            strike(thing.by, thing.gun, touch, thing.damage, thing.place, cues);
+            burstOfLight(thing.place, gun.tint, gun.blast > 0.0f ? 12 : 6, 3.0f);
+            break;
+        case Shot::kPlasma:
+            strike(thing.by, thing.gun, touch, thing.damage * (touch.head ? 1.5f : 1.0f), thing.place, cues);
+            burstOfLight(thing.place, gun.tint, 12, 4.5f);
+            glow(thing.place, {}, 0.8f, 0.16f, gun.tint);
+            cues.push_back({Sound::kHitWall, 0.5f, true, thing.place});
+            break;
+        case Shot::kGravity:
+        case Shot::kMist: {
+            Field field;
+            field.heals = gun.shot == Shot::kMist;
+            field.by = thing.by;
+            field.gun = thing.gun;
+            field.place = thing.place + touch.ray.normal * (field.heals ? 0.2f : 0.9f);
+            field.left = kFieldSeconds;
+            fields_.push_back(field);
+            cues.push_back({field.heals ? Sound::kHeal : Sound::kPlasma, 1.0f, true, thing.place});
+            break;
+        }
+        default:
+            explode(world, thing.by, thing.gun, thing.place + touch.ray.normal * 0.08f, input, gun.blast, thing.damage, cues);
+            if (gun.shot == Shot::kFirework) {
+                for (int i = 0; i < 5; ++i) {
+                    burstOfLight(thing.place + Vec3{0.0f, 0.6f, 0.0f}, static_cast<Tint>(i + 1), 14, 11.0f);
+                }
+            }
+            break;
+    }
+}
+
+void Battle::moveProjectiles(const WorldMap& world, const BattleInput& input, float step, std::vector<SoundCue>& cues) {
+    // Landing can start explosions, but never adds new things to this list.
+    for (Projectile& thing : projectiles_) {
+        const Gun& gun = gunOf(thing.gun);
+        thing.age += step;
+        if (thing.stuck) {
+            if (gun.shot == Shot::kSticky && thing.age >= thing.life) {
+                explode(world, thing.by, thing.gun, thing.place, input, gun.blast, thing.damage, cues);
+            }
+            thing.done = thing.age >= thing.life;
+            continue;
+        }
+        const int steps = std::max(1, static_cast<int>(std::ceil(step * 60.0f - 0.01f)));
+        const float dt = step / static_cast<float>(steps);
+        for (int i = 0; i < steps && !thing.done && !thing.stuck; ++i) {
+            thing.velocity.y -= fallOf(gun.shot) * dt;
+            if (gun.shot == Shot::kSpirit && thing.age > 0.10f) {
+                Vec3 to;
+                if (prey(world, thing, &to)) {
+                    const Vec3 now = normalize(thing.velocity);
+                    thing.velocity = normalize(now + (normalize(to - thing.place) - now) * std::min(1.0f, dt * 9.0f)) * gun.speed;
+                }
+            }
+            const float speed = length(thing.velocity);
+            const Vec3 way = thing.velocity * (1.0f / std::max(speed, 0.01f));
+            const float far = speed * dt;
+            Touch touch = firstTouch(world, thing.by, thing.place, way, far + 0.04f);
+            if (touch.ray.hit || touch.body >= 0 || touch.target >= 0) {
+                thing.place = thing.place + way * std::max(0.0f, touch.ray.distance - 0.03f);
+                land(world, thing, touch, input, cues);
+            } else {
+                thing.place = thing.place + way * far;
+                // The sea ends a flight.
+                if (thing.place.y < -6.0f) {
+                    thing.done = true;
+                }
+            }
+        }
+        if (!thing.done && !thing.stuck && thing.age >= thing.life) {
+            Touch nothing;
+            thing.done = true;
+            if (gun.blast > 0.0f && gun.shot != Shot::kSpirit) {
+                land(world, thing, nothing, input, cues);
+                thing.done = true;
+            }
+        }
+        // A trail of light or smoke.
+        thing.puffIn -= step;
+        if (!thing.stuck && thing.puffIn <= 0.0f && gun.shot != Shot::kKnife) {
+            thing.puffIn = 0.022f;
+            const Vec3 back = normalize(thing.velocity) * -0.6f;
+            if (gun.shot == Shot::kRocket || gun.shot == Shot::kFirework) {
+                puffs_.push_back({Puff::Kind::kSmoke, thing.place + back * 0.6f, back, 0.16f, 0.0f, 0.7f, random() * 6.0f});
+                glow(thing.place + back * 0.5f, back * 2.0f, 0.11f, 0.16f, Tint::kOrange);
+            } else {
+                glow(thing.place, {}, gun.shot == Shot::kArrow || gun.shot == Shot::kShell ? 0.025f : 0.07f, 0.28f, gun.tint);
+            }
+        }
+    }
+    projectiles_.erase(std::remove_if(projectiles_.begin(), projectiles_.end(), [](const Projectile& p) { return p.done; }), projectiles_.end());
+}
+
+void Battle::updateFields(const WorldMap& world, float step, std::vector<SoundCue>& cues) {
+    for (Field& field : fields_) {
+        const Gun& gun = gunOf(field.gun);
+        field.left -= step;
+        field.tick += step;
+        if (random() < step * 26.0f) {
+            const float a = random() * 2.0f * kPi;
+            const float far = gun.blast * (0.5f + 0.5f * random());
+            const Vec3 out{std::cos(a) * far, (field.heals ? 0.3f : 0.0f) + random() * 1.4f, std::sin(a) * far};
+            glow(field.place + out, field.heals ? Vec3{0.0f, 1.2f, 0.0f} : out * -1.9f, 0.06f, 0.55f, gun.tint);
+        }
+        constexpr float kTick = 0.25f;
+        if (field.tick < kTick) {
+            continue;
+        }
+        field.tick -= kTick;
+        for (std::size_t i = 0; i < bodies_.size(); ++i) {
+            const Body& body = bodies_[i];
+            const Vec3 middle = mix(body.feet, body.head, 0.55f);
+            const bool friendly = body.team == bodies_[static_cast<std::size_t>(field.by)].team;
+            if (!body.there || friendly != field.heals || length(middle - field.place) > gun.blast ||
+                world.clearPath(field.place, middle, 0.05f) < 1.0f) {
+                continue;
+            }
+            if (!field.heals) {
+                hitBody({field.by, static_cast<int>(i), gun.damage * kTick, false, middle, field.gun, false}, cues);
+            } else if (i == 0) {
+                bag_.heal(gun.damage * kTick);
+            } else {
+                heals_.push_back({static_cast<int>(i), gun.damage * kTick});
+            }
+        }
+    }
+    fields_.erase(std::remove_if(fields_.begin(), fields_.end(), [](const Field& f) { return f.left <= 0.0f; }), fields_.end());
+}
+
+std::vector<std::pair<int, float>> Battle::takeHeals() {
+    std::vector<std::pair<int, float>> heals;
+    heals.swap(heals_);
+    return heals;
 }
 
 Battle::Touch Battle::firstTouch(const WorldMap& world, int by, Vec3 from, Vec3 way, float range) const {
@@ -546,35 +1096,8 @@ void Battle::sparks(const Touch& touch, Vec3 place, Vec3 way) {
     }
 }
 
-bool Battle::shoot(const WorldMap& world, int by, Weapon weapon, Vec3 from, Vec3 way, Vec3 muzzle,
-                   std::vector<SoundCue>& cues) {
-    const WeaponData& data = kWeapons[static_cast<std::size_t>(weapon)];
-    const Touch touch = firstTouch(world, by, from, way, data.range);
-    const Vec3 place = from + way * touch.ray.distance;
-    if (weapon == Weapon::kFists) {
-        cues.push_back({Sound::kPunch, 0.8f, true, from});
-    } else {
-        // Shots are heard from far away.
-        cues.push_back({weapon == Weapon::kRifle ? Sound::kRifle : Sound::kPistol, 2.2f, true, from});
-        streaks_.push_back({muzzle, normalize(place - muzzle, way), length(place - muzzle), 0.0f});
-        puffs_.push_back({Puff::Kind::kFlash, muzzle, way, 1.0f, 0.0f, 0.045f, random() * 6.0f});
-        sparks(touch, place, way);
-    }
-    if (touch.body >= 0) {
-        hitBody({by, touch.body, data.damage * (touch.head && weapon != Weapon::kFists ? kHeadshot : 1.0f),
-                 touch.head, place, weapon, false}, cues);
-        return true;
-    }
-    if (touch.target >= 0) {
-        // Bots use the shooting range too, without marks for the player.
-        Target& target = targets_[static_cast<std::size_t>(touch.target)];
-        target.health -= data.damage;
-        target.shake = 1.0f;
-        if (target.health <= 0.0f) {
-            target.down = Target::kDownSeconds;
-        }
-    }
-    return false;
+bool Battle::shoot(const WorldMap& world, int by, int gun, Vec3 from, Vec3 way, Vec3 muzzle, std::vector<SoundCue>& cues) {
+    return launch(world, by, gun, from, way, muzzle, 1.0f, cues);
 }
 
 void Battle::throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues) {
@@ -588,15 +1111,22 @@ int Battle::give(std::size_t id, Inventory* bag) {
         return 0;
     }
     const int old = item.loot == Loot::kScope ? bag->scopeLevel() : bag->packLevel();
-    const int taken = bag->take(item.loot, item.amount);
+    const bool swapped = isGun(item.loot) && bag->count(item.loot) > 0;
+    const int oldGun = bag->gun(slotOf(item.loot));
+    const int oldLoaded = bag->loaded(slotOf(item.loot));
+    const int taken = bag->take(item.loot, item.amount, item.gun);
     if (taken == 0) {
         return 0;
     }
     if (item.loot == Loot::kBackpack || item.loot == Loot::kScope) {
         item.taken = old == 0;
         item.amount = old > 0 ? old : item.amount;
-    } else if (item.loot == Loot::kRifle || item.loot == Loot::kPistol) {
-        item.taken = true;
+    } else if (isGun(item.loot)) {
+        item.taken = !swapped;
+        if (swapped) {
+            item.gun = oldGun;
+            item.amount = oldLoaded;
+        }
     } else {
         item.amount -= taken;
         item.taken = item.amount <= 0;
@@ -636,21 +1166,21 @@ bool Battle::fly(const WorldMap& world, Vec3* place, Vec3* velocity, float step)
     return -into > 1.2f;
 }
 
-void Battle::explode(const WorldMap& world, int by, Vec3 place, const BattleInput& input,
+void Battle::explode(const WorldMap& world, int by, int gun, Vec3 place, const BattleInput& input, float radius, float power,
                      std::vector<SoundCue>& cues) {
-    cues.push_back({Sound::kExplosion, 1.0f, true, place});
+    cues.push_back({gun != 0 && gunOf(gun).shot == Shot::kFirework ? Sound::kFirework : Sound::kExplosion, radius > 4.5f ? 1.0f : 0.7f, true, place});
     const Vec3 from = place + Vec3{0.0f, 0.25f, 0.0f};
     const auto damageAt = [&](Vec3 body) {
         const Vec3 way = body - from;
         const float distance = length(way);
-        if (distance >= kBlast) {
+        if (distance >= radius) {
             return 0.0f;
         }
         // Walls protect.
         if (distance > 0.3f && world.cast(from, way * (1.0f / distance), distance - 0.1f).hit) {
             return 0.0f;
         }
-        return kBlastDamage * std::min(1.0f, 1.25f * (1.0f - distance / kBlast));
+        return power * std::min(1.0f, 1.25f * (1.0f - distance / radius));
     };
     for (std::size_t i = 0; i < targets_.size(); ++i) {
         const Vec3 body = targets_[i].place + Vec3{0.0f, 1.0f, 0.0f};
@@ -662,7 +1192,7 @@ void Battle::explode(const WorldMap& world, int by, Vec3 place, const BattleInpu
     const bool friendly = !bodies_.empty() && by > 0 && bodies_[static_cast<std::size_t>(by)].team == bodies_[0].team;
     if (own > 0.0f && !friendly && !practice_) {
         lastHurtBy_ = by;
-        lastHurt_ = {by, 0, own, false, from, Weapon::kRifle, true};
+        lastHurt_ = {by, 0, own, false, from, gun, true};
         hurtPlayer(by == 0 ? own : own * botDamage_, cues);
     }
     for (std::size_t i = 1; i < bodies_.size(); ++i) {
@@ -673,7 +1203,7 @@ void Battle::explode(const WorldMap& world, int by, Vec3 place, const BattleInpu
         }
         const Vec3 middle = mix(body.feet, body.head, 0.5f);
         if (const float damage = damageAt(middle); damage > 0.0f) {
-            hitBody({by, static_cast<int>(i), damage, false, body.head, Weapon::kRifle, true}, cues);
+            hitBody({by, static_cast<int>(i), damage, false, body.head, gun, true}, cues);
         }
     }
 
@@ -711,6 +1241,7 @@ void Battle::age(float step) {
     }
     for (Streak& streak : streaks_) {
         streak.flown += kStreakSpeed * step;
+        streak.age += step;
     }
     for (Puff& puff : puffs_) {
         puff.age += step;
@@ -733,7 +1264,7 @@ void Battle::age(float step) {
     const auto drop = [](auto& list, const auto& over) {
         list.erase(std::remove_if(list.begin(), list.end(), over), list.end());
     };
-    drop(streaks_, [](const Streak& s) { return s.flown > s.length + kStreakLength; });
+    drop(streaks_, [](const Streak& s) { return s.beam ? s.age > 0.09f : s.flown > s.length + kStreakLength; });
     drop(puffs_, [](const Puff& p) { return p.age >= p.life; });
     drop(numbers_, [](const Number& n) { return n.age > 0.8f; });
     drop(flying_, [](const Flying& f) { return f.age > kFlySeconds; });
@@ -753,7 +1284,7 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
     if (bag_.justHealed()) {
         cues.push_back({Sound::kHeal, 0.9f, false, {}});
     }
-    if (input.select >= 0 && bag_.select(static_cast<Weapon>(input.select))) {
+    if (input.select >= 0 && bag_.select(static_cast<Slot>(input.select))) {
         bag_.stopHealing();
         cues.push_back({Sound::kSwitch, 0.7f, false, {}});
     }
@@ -770,8 +1301,13 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
 
     bloom_ = std::max(0.0f, bloom_ - stepSeconds * (input.fire ? 0.6f : 3.0f));
     const float moving = std::min(1.0f, input.speed / 7.0f);
-    spread_ = (bag_.data().spread + (input.aiming ? 0.0f : 0.012f) + moving * 0.022f + bloom_ * 0.016f) *
+    // The tripod only helps when it stands on the ground.
+    const float loose = bag_.gun() == kTripodId && input.steady >= 1.0f ? 0.05f : 0.0f;
+    spread_ = (bag_.data().spread + (input.aiming ? 0.0f : 0.012f) + moving * 0.022f + bloom_ * 0.016f + loose) *
               (input.aiming ? 0.55f : 1.0f) * input.steady;
+    if (bag_.data().shot == Shot::kBeam) {
+        spread_ = 0.0f;
+    }
 
     if (input.handsFree) {
         // The row that was touched belongs to the list of the last frame.
@@ -782,12 +1318,9 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
     } else {
         nearby_.clear();
     }
-    if (input.fire && input.handsFree) {
-        if (input.fireNew) {
-            bag_.stopHealing();
-        }
-        fire(world, input, cues);
-    }
+    useGun(world, input, stepSeconds, cues);
+    moveProjectiles(world, input, stepSeconds, cues);
+    updateFields(world, stepSeconds, cues);
 
     arc_.clear();
     if (input.handsFree && bag_.grenades() > 0 && (input.holdGrenade || input.throwGrenade)) {
@@ -824,7 +1357,7 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
         grenade.spin += length(grenade.velocity) * stepSeconds * 1.4f;
         grenade.fuse -= stepSeconds;
         if (grenade.fuse <= 0.0f) {
-            explode(world, grenade.by, grenade.place, input, cues);
+            explode(world, grenade.by, 0, grenade.place, input, kBlast, kBlastDamage, cues);
         }
     }
     grenades_.erase(std::remove_if(grenades_.begin(), grenades_.end(),
@@ -842,10 +1375,10 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
         }
         const auto kind = static_cast<std::size_t>(item.loot);
         const float own = static_cast<float>(i) * 1.7f;
-        const bool weapon = item.loot == Loot::kRifle || item.loot == Loot::kPistol;
+        const bool weapon = isGun(item.loot);
         const float lift = (weapon || item.loot == Loot::kGrenade ? 0.42f : 0.22f) +
                            std::sin(seconds * 2.0f + own) * 0.04f;
-        const Mesh& model = modelOf(models, item.loot, item.amount, packDesign);
+        const Mesh& model = modelOf(models, item.loot, item.amount, item.gun, packDesign);
         renderer.mesh(model,
                       Mat4::translation(item.place + Vec3{0.0f, lift, 0.0f}) *
                           Mat4::rotationY(seconds * 0.9f + own) *
@@ -867,6 +1400,25 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
         renderer.mesh(models.post, place, 0.010f);
         renderer.mesh(models.board, place * Mat4::translation({0.0f, 0.42f, 0.0f}) * Mat4::rotationX(lean), 0.012f);
     }
+    for (const Projectile& thing : projectiles_) {
+        const Gun& gun = gunOf(thing.gun);
+        const Mat4 at = Mat4::translation(thing.place) * along(normalize(thing.velocity, {0.0f, 0.0f, 1.0f}));
+        switch (gun.shot) {
+            case Shot::kArrow: renderer.mesh(models.gear[Gear::kArrow], at); break;
+            case Shot::kKnife:
+                renderer.mesh(models.gear[Gear::kKnife], at * Mat4::rotationX(thing.stuck ? 0.0f : thing.age * 26.0f) * evenly(1.3f));
+                break;
+            case Shot::kRocket:
+            case Shot::kFirework: renderer.mesh(models.gear[Gear::kRocket], at); break;
+            case Shot::kShell:
+            case Shot::kLob:
+            case Shot::kMist: renderer.mesh(models.gear[Gear::kGrenade], at * Mat4::rotationX(thing.age * 9.0f) * evenly(1.2f)); break;
+            case Shot::kSticky:
+                renderer.mesh(models.gear.gun(thing.gun), at * Mat4::rotationX(thing.stuck ? 0.0f : thing.age * 12.0f) * evenly(1.6f));
+                break;
+            default: break;  // drawn as light
+        }
+    }
     for (const Grenade& grenade : grenades_) {
         renderer.mesh(models.gear[Gear::kGrenade],
                       Mat4::translation(grenade.place) * Mat4::rotationY(grenade.spin * 0.7f) *
@@ -883,7 +1435,7 @@ void Battle::drawFlying(SceneRenderer& renderer, const BattleModels& models, Vec
         const float way = t * t * (3.0f - 2.0f * t);
         const Vec3 at = mix(thing.from + Vec3{0.0f, 0.3f, 0.0f}, chest, way) +
                         Vec3{0.0f, 0.55f * std::sin(t * kPi), 0.0f};
-        renderer.mesh(modelOf(models, thing.loot, thing.amount, packDesign),
+        renderer.mesh(modelOf(models, thing.loot, thing.amount, thing.gun, packDesign),
                       Mat4::translation(at) * Mat4::rotationY(thing.age * 11.0f) *
                           evenly(kSizes[static_cast<std::size_t>(thing.loot)] * (1.0f - 0.72f * way)),
                       0.006f);
@@ -900,7 +1452,7 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
         if (item.taken || length(item.place - eye) > 60.0f || !renderer.sees(item.place, 0.5f)) {
             continue;
         }
-        const bool ammo = item.loot == Loot::kRifleAmmo || item.loot == Loot::kPistolAmmo;
+            const bool ammo = ammoOf(item.loot) != Ammo::kNone;
         const bool help = item.loot == Loot::kMedkit || item.loot == Loot::kDrink ||
                           item.loot == Loot::kBackpack || item.loot == Loot::kScope;
         const Mesh& ring = ammo ? models.ringAmmo : help ? models.ringHelp : models.ringWeapon;
@@ -908,6 +1460,13 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
               0.50f + 0.25f * std::sin(seconds * 3.0f + static_cast<float>(i) * 1.7f));
     }
     for (const Streak& streak : streaks_) {
+        if (streak.beam) {
+            const float left = 1.0f - streak.age / 0.09f;
+            const float thick = (0.022f + 0.0011f * length(streak.from - eye)) * left;
+            clear(models.streaks[static_cast<std::size_t>(streak.tint)], Mat4::translation(streak.from) * along(streak.direction) *
+                                                                              Mat4::scaling({thick, thick, streak.length}), 0.9f);
+            continue;
+        }
         const float start = std::max(0.0f, streak.flown - kStreakLength);
         const float end = std::min(streak.length, streak.flown);
         if (end - start < 0.05f) {
@@ -916,8 +1475,44 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
         const Vec3 at = streak.from + streak.direction * start;
         // Stays visible far away.
         const float thick = 0.012f + 0.0009f * length(at - eye);
-        clear(models.streak, Mat4::translation(at) * along(streak.direction) *
+        clear(models.streaks[static_cast<std::size_t>(streak.tint)], Mat4::translation(at) * along(streak.direction) *
                                               Mat4::scaling({thick, thick, end - start}), 0.85f);
+    }
+    for (const Projectile& thing : projectiles_) {
+        const Gun& gun = gunOf(thing.gun);
+        const Mesh& light = models.glows[static_cast<std::size_t>(gun.tint)];
+        const Mat4 at = Mat4::translation(thing.place) * along(normalize(thing.velocity, {0.0f, 0.0f, 1.0f}));
+        if (gun.shot == Shot::kPlasma || gun.shot == Shot::kGravity) {
+            clear(light, at * evenly(0.13f + 0.02f * std::sin(thing.age * 40.0f)), 0.95f);
+            clear(light, at * evenly(0.26f), 0.35f);
+        } else if (gun.shot == Shot::kDisc) {
+            clear(light, at * Mat4::scaling({0.20f, 0.035f, 0.20f}), 0.95f);
+        } else if (gun.shot == Shot::kSpirit) {
+            const float wave = std::sin(thing.age * 16.0f) * 0.12f;
+            clear(light, at * Mat4::translation({wave, 0.0f, 0.0f}) * Mat4::rotationZ(thing.age * 8.0f) *
+                             Mat4::scaling(gun.blast > 0.0f ? Vec3{0.10f, 0.10f, 0.34f} : Vec3{0.10f, 0.025f, 0.14f}), 0.95f);
+        } else if (gun.shot == Shot::kSticky && thing.stuck) {
+            clear(light, at * evenly(0.16f + 0.10f * std::fabs(std::sin(thing.age * 18.0f))), 0.5f);
+        }
+    }
+    for (const Field& field : fields_) {
+        const Gun& gun = gunOf(field.gun);
+        const float grow = std::min({1.0f, (kFieldSeconds - field.left) * 4.0f, field.left * 3.0f});
+        if (field.heals) {
+            for (int i = 0; i < 5; ++i) {
+                const float a = static_cast<float>(i) * 1.257f + seconds * 0.35f;
+                clear(models.mist, Mat4::translation(field.place + Vec3{std::cos(a) * gun.blast * 0.45f, 0.35f, std::sin(a) * gun.blast * 0.45f}) *
+                                       Mat4::rotationY(a * 2.0f) * evenly(gun.blast * 0.42f * grow), 0.20f);
+            }
+            continue;
+        }
+        renderer.mesh(models.hole, Mat4::translation(field.place) * evenly(0.34f * grow));
+        for (int i = 0; i < 4; ++i) {
+            // Rings of light that fall into the middle.
+            const float t = std::fmod(seconds * 1.4f + static_cast<float>(i) * 0.25f, 1.0f);
+            clear(models.glows[static_cast<std::size_t>(gun.tint)], Mat4::translation(field.place) * Mat4::rotationY(seconds * 3.0f + static_cast<float>(i)) *
+                      Mat4::rotationX(0.5f) * Mat4::scaling({gun.blast * 0.42f * (1.0f - t) * grow, 0.03f, gun.blast * 0.42f * (1.0f - t) * grow}), 0.10f + 0.25f * t);
+        }
     }
     for (std::size_t i = 0; i < arc_.size(); ++i) {
         const bool last = i + 1 == arc_.size();
@@ -935,6 +1530,9 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
             case Puff::Kind::kFlash:
                 clear(models.flash, at * along(puff.velocity) * Mat4::rotationZ(puff.turn) *
                                                      evenly(puff.size * (1.0f - 0.4f * t)), 1.0f - 0.5f * t);
+                break;
+            case Puff::Kind::kGlow:
+                clear(models.glows[static_cast<std::size_t>(puff.tint)], at * evenly(puff.size * (1.0f - t * t)), 0.80f * (1.0f - 0.5f * t));
                 break;
             case Puff::Kind::kSpark:
                 renderer.mesh(models.spark, at * evenly(puff.size * (1.0f - t)));

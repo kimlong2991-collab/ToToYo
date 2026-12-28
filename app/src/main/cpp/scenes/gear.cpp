@@ -1,5 +1,7 @@
 #include "scenes/gear.h"
 
+#include "scenes/guns.h"
+
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -67,16 +69,6 @@ void rifleMagazine(MeshBuilder& b) {
     b.box({0.0f, 0.030f, 0.090f}, {0.012f, 0.014f, 0.055f});
 }
 
-void pistolMagazine(MeshBuilder& b) {
-    b.material(Material::kMetal);
-    b.paint(rgb(0x2C313C));
-    sidePlate(b, {{-0.046f, 0.006f}, {0.000f, 0.006f}, {-0.020f, -0.094f}, {-0.064f, -0.090f}}, 0.022f);
-    b.paint(kRed);
-    sidePlate(b, {{-0.074f, -0.088f}, {-0.010f, -0.094f}, {-0.012f, -0.106f}, {-0.076f, -0.100f}}, 0.032f);
-    b.paint(rgb(0xE2B04A));
-    b.box({0.0f, 0.012f, -0.022f}, {0.010f, 0.012f, 0.036f});
-}
-
 // Small sight with a glowing lens.
 void redDot(MeshBuilder& b) {
     b.material(Material::kMetal);
@@ -119,21 +111,6 @@ void rifle(MeshBuilder& b) {
     rifleBody(b);
     rifleMagazine(b);
     redDot(b);
-}
-
-void pistol(MeshBuilder& b) {
-    b.material(Material::kMetal);
-    b.paint(kSteel);
-    sidePlate(b, {{-0.052f, 0.030f}, {0.150f, 0.030f}, {0.150f, 0.066f}, {-0.040f, 0.070f}}, 0.030f);
-    b.paint(kDark);
-    sidePlate(b, {{-0.050f, 0.008f}, {0.140f, 0.012f}, {0.140f, 0.032f}, {-0.050f, 0.032f}}, 0.027f);
-    sidePlate(b, {{-0.052f, 0.012f}, {0.008f, 0.012f}, {-0.012f, -0.092f}, {-0.070f, -0.088f}}, 0.031f);
-    sidePlate(b, {{0.004f, 0.010f}, {0.052f, 0.010f}, {0.046f, -0.022f}, {0.010f, -0.022f}}, 0.009f);
-    b.paint(kSteel);
-    barrel(b, {0.0f, 0.050f, 0.14f}, 0.035f, 0.0095f);
-    b.paint(kRed);
-    b.box({0.0f, 0.048f, -0.028f}, {0.033f, 0.022f, 0.012f});
-    b.box({0.0f, 0.074f, 0.138f}, {0.006f, 0.010f, 0.010f});
 }
 
 void grenade(MeshBuilder& b) {
@@ -493,21 +470,134 @@ void packShape(MeshBuilder& b, const Item& item, int level) {
 
 }  // namespace
 
+Vec3 GearModels::muzzleOf(int id) {
+    const Gun& gun = gunOf(id);
+    return {0.0f, gun.shot == Shot::kRocket ? 0.085f : gun.slot == Slot::kSide ? 0.050f : 0.055f, gun.muzzle};
+}
+
 void GearModels::build() {
     const auto make = [this](Gear gear, const auto& shape) {
         MeshBuilder builder;
         shape(builder);
         meshes_[static_cast<std::size_t>(gear)].upload(builder);
     };
-    make(Gear::kRifle, rifle);
-    make(Gear::kRifleBody, rifleBody);
-    make(Gear::kRifleMagazine, rifleMagazine);
-    make(Gear::kPistolMagazine, pistolMagazine);
+    const auto box = [&](Gear gear, Color color, bool large, Color mark) {
+        make(gear, [=](MeshBuilder& b) {
+            ammoBox(b, color, large);
+            b.material(Material::kPlain);
+            b.paint(mark, 0.5f);
+            b.box({0.0f, 0.105f, 0.066f}, {0.20f, 0.028f, 0.008f});
+        });
+    };
+    box(Gear::kShellAmmo, rgb(0xA8322C), true, rgb(0xFFD0A0));
+    box(Gear::kHeavyAmmo, rgb(0x4A4F5C), true, rgb(0xE8F0FF));
+    box(Gear::kCellAmmo, rgb(0x25405E), false, rgb(0x6FD0FF));
+    make(Gear::kArrow, [](MeshBuilder& b) { arrowModel(b); });
+    make(Gear::kKnife, knifeModel);
+    make(Gear::kRocket, [](MeshBuilder& b) { rocketModel(b); });
+    make(Gear::kArrowAmmo, [](MeshBuilder& b) {
+        // A quiver.
+        b.material(Material::kWood);
+        b.paint(rgb(0x7A4A2A));
+        b.cylinder({0.0f, 0.0f, 0.0f}, 0.22f, 0.050f, 0.060f, 14);
+        b.paint(rgb(0xE2B04A));
+        b.cylinder({0.0f, 0.18f, 0.0f}, 0.02f, 0.062f, 0.063f, 14);
+        for (int i = 0; i < 4; ++i) {
+            const float x = -0.026f + 0.052f * static_cast<float>(i % 2);
+            const float z = -0.026f + 0.052f * static_cast<float>(i / 2);
+            b.paint(rgb(0xD9B783));
+            b.cylinder({x, 0.12f, z}, 0.18f, 0.006f, 0.006f, 6);
+            b.paint(i % 2 == 0 ? rgb(0xD9202C) : rgb(0xF4F1EA));
+            b.box({x, 0.30f, z}, {0.030f, 0.06f, 0.004f});
+            b.box({x, 0.30f, z}, {0.004f, 0.06f, 0.030f});
+        }
+    });
+    make(Gear::kRocketAmmo, [](MeshBuilder& b) {
+        for (int i = 0; i < 2; ++i) {
+            const float x = -0.055f + 0.11f * static_cast<float>(i);
+            b.material(Material::kMetal);
+            b.paint(rgb(0x5E6E42));
+            b.cylinder({x, 0.0f, 0.0f}, 0.18f, 0.040f, 0.040f, 12);
+            b.paint(rgb(0xD9202C));
+            b.cylinder({x, 0.18f, 0.0f}, 0.10f, 0.050f, 0.004f, 12);
+        }
+    });
+    make(Gear::kCrate, [](MeshBuilder& b) {
+        // Wooden crate with a red cover, belts and metal edges. Stands on y = 0.
+        b.material(Material::kWood);
+        for (int i = 0; i < 7; ++i) {
+            const float x = -0.60f + 0.20f * static_cast<float>(i);
+            b.paint(i % 2 == 0 ? rgb(0x8C8A80) : rgb(0x7A776C));
+            b.box({x, 0.62f, 0.0f}, {0.185f, 1.08f, 1.36f});
+            b.box({0.0f, 0.62f, x}, {1.36f, 1.08f, 0.185f});
+        }
+        b.material(Material::kMetal);
+        b.paint(rgb(0x4A4A44));
+        for (const float x : {-0.68f, 0.68f}) {
+            for (const float z : {-0.68f, 0.68f}) {
+                b.box({x, 0.62f, z}, {0.10f, 1.20f, 0.10f});
+            }
+        }
+        for (const float y : {0.07f, 1.14f}) {
+            b.box({0.0f, y, 0.0f}, {1.48f, 0.10f, 1.48f});
+        }
+        b.material(Material::kPlaster);
+        b.paint(rgb(0xC22A2E));
+        b.box({0.0f, 1.24f, 0.0f}, {1.56f, 0.12f, 1.56f}, 0.94f, 0.94f);
+        for (int i = 0; i < 6; ++i) {
+            // The cover hangs down in points.
+            const float x = -0.65f + 0.26f * static_cast<float>(i);
+            for (const float s : {-1.0f, 1.0f}) {
+                b.box({x, 1.10f, 0.765f * s}, {0.25f, i % 2 == 0 ? 0.30f : 0.20f, 0.025f});
+                b.box({0.765f * s, 1.10f, x}, {0.025f, i % 2 == 0 ? 0.30f : 0.20f, 0.25f});
+            }
+        }
+        b.paint(rgb(0x2E2A26));
+        for (const float x : {-0.38f, 0.38f}) {
+            b.box({x, 0.68f, 0.0f}, {0.09f, 1.27f, 1.60f});
+            b.box({0.0f, 0.68f, x}, {1.60f, 1.27f, 0.09f});
+        }
+        // A golden star on every side.
+        b.paint(rgb(0xFFC93C), 0.6f);
+        for (int side = 0; side < 4; ++side) {
+            for (int k = 0; k < 5; ++k) {
+                const float a = static_cast<float>(k) * 1.2566f;
+                const auto at = [](float turn, float r) { return Point2{std::sin(turn) * r, std::cos(turn) * r}; };
+                b.place(Mat4::rotationY(static_cast<float>(side) * 1.5708f) * Mat4::translation({0.0f, 0.62f, 0.80f}));
+                b.plate({{0.0f, 0.0f}, at(a + 0.628f, 0.10f), at(a, 0.24f), at(a - 0.628f, 0.10f)}, 0.03f);
+            }
+        }
+        b.place(Mat4::identity());
+    });
+    const auto shape = [](Mesh& mesh, const auto& build) {
+        MeshBuilder builder;
+        build(builder);
+        if (!builder.indices().empty()) {
+            mesh.upload(builder);
+        }
+    };
+    for (std::size_t i = 1; i < kGunCount; ++i) {
+        const int id = static_cast<int>(i);
+        const bool first = id == kDragonId;
+        shape(whole_[i], [=](MeshBuilder& b) {
+            if (first) {
+                rifle(b);
+            } else {
+                buildGunBody(b, id);
+                buildGunMagazine(b, id);
+            }
+        });
+        // Only guns with a magazine come apart.
+        const Gun& gun = gunOf(id);
+        if (gun.magazine > 0 && gun.ammo != Ammo::kNone) {
+            shape(bodies_[i], [=](MeshBuilder& b) { first ? rifleBody(b) : buildGunBody(b, id); });
+            shape(magazines_[i], [=](MeshBuilder& b) { first ? rifleMagazine(b) : buildGunMagazine(b, id); });
+        }
+    }
     make(Gear::kRedDot, redDot);
     make(Gear::kScope2, [](MeshBuilder& b) { scope(b, 1); });
     make(Gear::kScope4, [](MeshBuilder& b) { scope(b, 2); });
     make(Gear::kScope6, [](MeshBuilder& b) { scope(b, 3); });
-    make(Gear::kPistol, pistol);
     make(Gear::kGrenade, grenade);
     make(Gear::kMedkit, medkit);
     make(Gear::kRifleAmmo, [](MeshBuilder& b) { ammoBox(b, rgb(0x4F6B45), true); });

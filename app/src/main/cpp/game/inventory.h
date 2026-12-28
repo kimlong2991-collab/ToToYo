@@ -1,40 +1,65 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 
+#include "game/weapons.h"
+
 namespace totoyo {
 
-enum class Weapon { kRifle, kPistol, kFists };
-constexpr std::size_t kWeaponCount = 3;
-
-struct WeaponData {
-    const char* name;
-    float damage;
-    float secondsPerShot;
-    int magazine;          // 0: needs no ammo
-    float reloadSeconds;
-    float range;           // meters
-    float spread;          // radians, aimed and standing still
-    float kickUp;          // radians per shot
-    float kickSide;
+enum class Loot {
+    kMainGun, kSideGun, kRifleAmmo, kPistolAmmo, kGrenade, kMedkit, kDrink, kBackpack, kScope,
+    kMeleeGun, kShellAmmo, kHeavyAmmo, kArrowAmmo, kCellAmmo, kRocketAmmo
 };
+constexpr std::size_t kLootCount = 15;
 
-constexpr std::array<WeaponData, kWeaponCount> kWeapons{{
-    {"Dragon AR", 27.0f, 0.105f, 30, 2.1f, 320.0f, 0.0035f, 0.0125f, 0.0060f},
-    {"Viper Pistol", 23.0f, 0.190f, 12, 1.4f, 130.0f, 0.0060f, 0.0170f, 0.0070f},
-    {"Fists", 18.0f, 0.480f, 0, 0.0f, 1.9f, 0.0f, 0.0f, 0.0f},
-}};
-constexpr float kHeadshot = 2.2f;
+constexpr bool isGun(Loot loot) { return loot == Loot::kMainGun || loot == Loot::kSideGun || loot == Loot::kMeleeGun; }
+constexpr Slot slotOf(Loot loot) {
+    return loot == Loot::kSideGun ? Slot::kSide : loot == Loot::kMeleeGun ? Slot::kMelee : Slot::kMain;
+}
+constexpr Loot lootOf(Slot slot) {
+    return slot == Slot::kMain ? Loot::kMainGun : slot == Slot::kSide ? Loot::kSideGun : Loot::kMeleeGun;
+}
+// The gun that is meant when nobody says which one.
+constexpr int firstGunOf(Loot loot) { return loot == Loot::kSideGun ? kViperId : loot == Loot::kMeleeGun ? 20 : kDragonId; }
 
-enum class Loot { kRifle, kPistol, kRifleAmmo, kPistolAmmo, kGrenade, kMedkit, kDrink, kBackpack, kScope };
-constexpr std::size_t kLootCount = 9;
+constexpr Loot lootOf(Ammo ammo) {
+    switch (ammo) {
+        case Ammo::kLight: return Loot::kPistolAmmo;
+        case Ammo::kShell: return Loot::kShellAmmo;
+        case Ammo::kHeavy: return Loot::kHeavyAmmo;
+        case Ammo::kArrow: return Loot::kArrowAmmo;
+        case Ammo::kCell: return Loot::kCellAmmo;
+        case Ammo::kRocket: return Loot::kRocketAmmo;
+        default: return Loot::kRifleAmmo;
+    }
+}
+constexpr Ammo ammoOf(Loot loot) {
+    switch (loot) {
+        case Loot::kRifleAmmo: return Ammo::kRifle;
+        case Loot::kPistolAmmo: return Ammo::kLight;
+        case Loot::kShellAmmo: return Ammo::kShell;
+        case Loot::kHeavyAmmo: return Ammo::kHeavy;
+        case Loot::kArrowAmmo: return Ammo::kArrow;
+        case Loot::kCellAmmo: return Ammo::kCell;
+        case Loot::kRocketAmmo: return Ammo::kRocket;
+        default: return Ammo::kNone;
+    }
+}
+// How many lie together on the ground.
+constexpr int kAmmoPiles[kAmmoCount] = {30, 30, 12, 10, 10, 40, 4};
 
 // Space that one piece needs in the backpack. Weapons are carried in the hands and need none.
 constexpr int spaceOf(Loot loot) {
     switch (loot) {
         case Loot::kRifleAmmo:
-        case Loot::kPistolAmmo: return 1;
+        case Loot::kPistolAmmo:
+        case Loot::kCellAmmo: return 1;
+        case Loot::kShellAmmo:
+        case Loot::kHeavyAmmo:
+        case Loot::kArrowAmmo: return 2;
+        case Loot::kRocketAmmo: return 8;
         case Loot::kGrenade: return 10;
         case Loot::kMedkit: return 15;
         case Loot::kDrink: return 5;
@@ -58,19 +83,30 @@ public:
     static constexpr float kZooms[] = {1.0f, 2.0f, 4.0f, 6.0f};
     static constexpr int kBestScope = 3;
 
-    bool owns(Weapon weapon) const { return owned_[index(weapon)]; }
-    Weapon current() const { return current_; }
-    const WeaponData& data() const { return kWeapons[index(current_)]; }
-    int loaded(Weapon weapon) const { return loaded_[index(weapon)]; }
-    int spare(Weapon weapon) const { return spare_[index(weapon)]; }
+    // Fists are always there.
+    bool owns(Slot slot) const { return owned_[index(slot)]; }
+    Slot current() const { return current_; }
+    // Which gun is in a slot, a place in kGuns.
+    int gun(Slot slot) const { return gun_[index(slot)]; }
+    int gun() const { return gun(current_); }
+    const Gun& data() const { return gunOf(gun()); }
+    bool fists() const { return gun() == kFistsId; }
+    int loaded(Slot slot) const { return loaded_[index(slot)]; }
+    // Rounds in the bag that fit the gun in this slot.
+    int spare(Slot slot) const { return spareOf(gunOf(gun(slot)).ammo); }
+    int spareOf(Ammo ammo) const { return ammo == Ammo::kNone ? 0 : spare_[static_cast<std::size_t>(ammo)]; }
+    // There is something left to shoot with it.
+    bool hasRounds(Slot slot) const { return owns(slot) && (gunOf(gun(slot)).recharge > 0.0f || loaded(slot) + spare(slot) > 0); }
+    // On the waiting island the rounds never run out.
+    void setEndless(bool on) { endless_ = on; }
     int grenades() const { return grenades_; }
     int medkits() const { return medkits_; }
     int drinks() const { return drinks_; }
     int packLevel() const { return pack_; }
     int scopeLevel() const { return scope_; }  // the best one that was found
     // The sight in use, a place in kZooms. Everything up to the scope that was found is possible.
-    int sight() const { return sight_; }
-    void nextSight() { sight_ = sight_ >= scope_ ? 0 : sight_ + 1; }
+    int sight() const { return current_ == Slot::kMain && sight_ <= bestSight() ? sight_ : 0; }
+    void nextSight() { sight_ = sight_ >= bestSight() ? 0 : sight_ + 1; }
     // How many of something are carried. For weapons 1 or 0, for the backpack its level.
     int count(Loot loot) const;
     int space() const { return kSpace[pack_]; }
@@ -80,15 +116,18 @@ public:
 
     // How many pieces could be picked up. Weapons and backpacks: 1 or 0.
     // For a backpack, amount is its level. Only a better one is of use.
-    int room(Loot loot, int amount) const;
+    int room(Loot loot, int amount, int gun = -1) const;
     // Takes as much as fits and returns how much that was, at least 1 if anything was taken.
     // For a weapon, amount is what is loaded.
-    int take(Loot loot, int amount);
+    // gun is a place in kGuns. A gun takes the place of the one that was in its slot.
+    int take(Loot loot, int amount, int gun = -1);
     // Gives away up to this many and returns how many. For weapons it returns what was loaded,
     // or -1 if there was no such weapon.
     int drop(Loot loot, int amount);
 
-    bool select(Weapon weapon);
+    bool select(Slot slot);
+    // The best sight that is possible now, from the scope that was found or built into the gun.
+    int bestSight() const;
 
     // Steps timers. Returns true when a reload has just finished.
     bool update(float stepSeconds);
@@ -114,17 +153,24 @@ public:
     bool justHealed() const { return justHealed_; }
 
     void hurt(float damage);
+    void heal(float health) { health_ = std::min(kFullHealth, health_ + health); }
+    // The gun can shoot now.
+    bool ready() const { return wait_ <= 0.0f && !reloading() && !healing(); }
+    void pause(float seconds) { wait_ += seconds; }
     // Uses energy while sprinting. Returns false when there is none left.
     bool spendEnergy(float amount);
     void restEnergy(float amount);
 
 private:
-    static std::size_t index(Weapon weapon) { return static_cast<std::size_t>(weapon); }
+    static std::size_t index(Slot slot) { return static_cast<std::size_t>(slot); }
 
-    std::array<bool, kWeaponCount> owned_{false, false, true};
-    std::array<int, kWeaponCount> loaded_{};
-    std::array<int, kWeaponCount> spare_{};
-    Weapon current_ = Weapon::kFists;
+    std::array<bool, kSlotCount> owned_{false, false, true};
+    std::array<int, kSlotCount> gun_{kDragonId, kViperId, kFistsId};
+    std::array<int, kSlotCount> loaded_{};
+    std::array<int, kAmmoCount> spare_{};
+    Slot current_ = Slot::kMelee;
+    float recharge_ = 0.0f;
+    bool endless_ = false;
     int grenades_ = 0;
     int medkits_ = 0;
     int drinks_ = 0;

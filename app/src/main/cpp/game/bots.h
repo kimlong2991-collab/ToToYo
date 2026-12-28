@@ -45,7 +45,9 @@ struct Bot {
     }
     // Fired a moment ago, so others can hear where it is.
     bool loud() const { return sinceShot < 1.8f; }
-    bool armed() const { return bag.owns(Weapon::kRifle) || bag.owns(Weapon::kPistol); }
+    bool armed() const { return bag.owns(Slot::kMain) || bag.owns(Slot::kSide); }
+    // Runs so that others can hear the steps.
+    bool loudSteps() const { return body.travel() == Travel::kGround && body.speed() > 3.2f && body.stance() == Stance::kStand; }
 
 private:
     friend class Bots;

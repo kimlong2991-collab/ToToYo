@@ -134,6 +134,12 @@ void MatchModels::build() {
         b.box({}, {1.0f, 0.34f, 0.30f});
         b.box({}, {0.34f, 1.0f, 0.30f});
     });
+    make(redSmoke, [](MeshBuilder& b) {
+        b.paint(rgb(0xD8323A), 0.80f);
+        b.ball({}, {1.0f, 0.92f, 1.0f}, 22, 16, true, [](Vec3 p) {
+            return p * (1.0f + 0.10f * std::sin(p.x * 4.0f + 1.0f) + 0.09f * std::sin(p.y * 5.0f + p.z * 2.0f) + 0.07f * std::sin(p.z * 6.0f));
+        });
+    });
     make(wall, [](MeshBuilder& b) {
         b.paintGlowing(rgb(0x4FA8FF));
         constexpr int kSides = 72;
@@ -241,6 +247,9 @@ void Match::parkVehicles() {
     vehicles_.clear();
     driving_ = nearVehicle_ = -1;
     blips_.clear();
+    noises_.fill({});
+    airdrops_.start(seed_);
+    newsShown_ = 0.0f;
     lag_ = {};
     dip_ = 0.0f;
     const auto& places = here().parkingPlaces();
@@ -344,6 +353,28 @@ void Match::updateVehicles(float stepSeconds) {
             }
         }
     }
+    // Crates that fell from the sky are hard too.
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        if (!drop.landed() || phase_ != Phase::kPlaying) {
+            continue;
+        }
+        shields.push_back({drop.place + Vec3{0.0f, 0.65f, 0.0f}, {0.62f, 0.62f, 0.62f}, -drop.place.x * 0.7f});
+        const auto keepAway = [&](Player& body) {
+            const Vec3 gap = body.position() - drop.place;
+            const float far = std::hypot(gap.x, gap.z);
+            constexpr float kNear = 1.12f;
+            if (far < kNear && std::fabs(gap.y) < 1.3f && (body.travel() == Travel::kGround || body.travel() == Travel::kAir)) {
+                const Vec3 out = far > 0.01f ? Vec3{gap.x / far, 0.0f, gap.z / far} : Vec3{1.0f, 0.0f, 0.0f};
+                body.pushTo(here().pushOut(drop.place + Vec3{out.x * kNear, gap.y, out.z * kNear}, Player::kRadius, body.height(), 0.42f));
+            }
+        };
+        keepAway(player_);
+        for (Bot& bot : bots_.list()) {
+            if (bot.alive && bot.there) {
+                keepAway(bot.body);
+            }
+        }
+    }
     for (float& wait : runOver_) {
         wait = std::max(0.0f, wait - stepSeconds);
     }
@@ -393,6 +424,75 @@ void Match::updateVehicles(float stepSeconds) {
     }
 }
 
+void Match::updateAirdrops(float stepSeconds) {
+    newsShown_ = std::max(0.0f, newsShown_ - stepSeconds);
+    std::size_t which = 0;
+    const Vec3 hero = finished() || player_.travel() == Travel::kPlane ? Vec3{0.0f, 9000.0f, 0.0f} : player_.position();
+    const Airdrops::News news = airdrops_.update(island_, zone_, hero, battle_, stepSeconds, cues_, &which);
+    // Sparks along the way of falling stars.
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        if (!drop.landed() && length(drop.position() - camera_.eye) < 420.0f && random() < stepSeconds * 40.0f) {
+            const Vec3 at = drop.position();
+            motes_.push_back({Mote::Kind::kStar, 0, at + Vec3{random() * 3.0f - 1.5f, random() * 3.0f, random() * 3.0f - 1.5f}, drop.way * 6.0f,
+                              0.35f + 0.45f * random(), 0.0f, 1.2f + 0.8f * random(), random() * 6.0f});
+        }
+    }
+    if (news == Airdrops::News::kNone) {
+        return;
+    }
+    const Vec3 at = airdrops_.list()[which].place;
+    if (news == Airdrops::News::kStarted) {
+        news_ = "A star is falling! Follow the red sign.";
+        newsShown_ = 5.0f;
+        return;
+    }
+    const bool landed = news == Airdrops::News::kLanded;
+    burst(at + Vec3{0.0f, 0.8f, 0.0f}, 0, landed ? 70 : 30, landed ? 15.0f : 6.0f);
+    burst(at + Vec3{0.0f, 0.8f, 0.0f}, 3, landed ? 24 : 0, 10.0f);
+    for (int i = 0; i < (landed ? 3 : 1); ++i) {
+        const float delay = 0.16f * static_cast<float>(i);
+        motes_.push_back({Mote::Kind::kWave, 0, at + Vec3{0.0f, 0.15f + 0.05f * static_cast<float>(i), 0.0f}, {}, landed ? 13.0f - 3.0f * static_cast<float>(i) : 4.0f, -delay,
+                          0.95f, 0.0f});
+    }
+    if (landed) {
+        news_ = "The star has landed. Go and open it!";
+        newsShown_ = 4.0f;
+        if (length(at - camera_.eye) < 60.0f) {
+            dip_ = 1.0f;
+            flash_ = std::max(flash_, 0.35f * (1.0f - length(at - camera_.eye) / 60.0f));
+        }
+    }
+}
+
+void Match::updateNoises(float stepSeconds) {
+    const Vec3 at = player_.position();
+    const auto& list = bots_.list();
+    for (std::size_t i = 0; i < list.size() && i < noises_.size(); ++i) {
+        const Bot& bot = list[i];
+        Noise& noise = noises_[i];
+        noise.shot += stepSeconds;
+        noise.step += stepSeconds;
+        if (!bot.alive || !bot.there || bot.team == 0 || player_.travel() == Travel::kPlane) {
+            continue;
+        }
+        const float far = length(bot.body.position() - at);
+        if (bot.loud() && far < 170.0f) {
+            noise.shot = std::min(noise.shot, 0.0f);
+            noise.place = bot.body.position();
+        }
+        if (bot.loudSteps() && far < 38.0f) {
+            noise.step = 0.0f;
+            noise.place = bot.body.position();
+        }
+    }
+}
+
+std::size_t Match::compassMarks() const {
+    return static_cast<std::size_t>(std::count_if(noises_.begin(), noises_.end(), [](const Noise& n) {
+        return n.shot < kNoiseSeconds || n.step < kNoiseSeconds;
+    }));
+}
+
 void Match::updateRadar(float stepSeconds) {
     for (Blip& blip : blips_) {
         blip.age += stepSeconds;
@@ -413,7 +513,7 @@ void Match::updateRadar(float stepSeconds) {
         const Vec3 gap = bot.body.position() - at;
         const float far = std::hypot(gap.x, gap.z);
         const bool shot = bot.loud() && far < 170.0f;
-        const bool steps = far < 48.0f && bot.body.speed() > 3.2f && bot.body.stance() == Stance::kStand;
+        const bool steps = far < 48.0f && bot.loudSteps();
         const float angle = std::fmod(std::atan2(gap.x, -gap.z) + 2.0f * kPi, 2.0f * kPi);
         if ((shot || steps) && std::fmod(angle - before + 4.0f * kPi, 2.0f * kPi) < turned) {
             blips_.push_back({bot.body.position(), shot, 0.0f});
@@ -422,7 +522,7 @@ void Match::updateRadar(float stepSeconds) {
 }
 
 bool Match::scoped() const {
-    return aimOn_ && aim_ > 0.55f && battle_.bag().current() == Weapon::kRifle && battle_.bag().sight() > 0;
+    return aimOn_ && aim_ > 0.55f && battle_.bag().sight() > 0;
 }
 
 float Match::zoom() const {
@@ -473,9 +573,11 @@ void Match::applyHits() {
         cues_.push_back({Sound::kTargetDown, 1.0f, true, place});
         const Icon icon = hit.vehicle                          ? Icon::kCar
                           : hit.grenade                        ? Icon::kGrenade
-                          : hit.weapon == Weapon::kRifle       ? Icon::kRifle
-                          : hit.weapon == Weapon::kPistol      ? Icon::kPistol
-                                                               : Icon::kFist;
+                          : hit.gun == kFistsId                ? Icon::kFist
+                          : gunOf(hit.gun).section == Section::kMelee  ? Icon::kSword
+                          : gunOf(hit.gun).section == Section::kPistol ? Icon::kPistol
+                          : gunOf(hit.gun).section == Section::kSpecial || gunOf(hit.gun).section == Section::kThrow ? Icon::kStar
+                                                                       : Icon::kRifle;
         feed_.push_back({nameOf(hit.by), victim.name, icon, hit.by == 0 ? 1 : 0, 0.0f});
     }
     while (feed_.size() > 4) {
@@ -501,6 +603,25 @@ void Match::updateFighters(float stepSeconds) {
         const Bot& bot = list[i];
         bodies[i + 1] = {bot.body.position(), bot.eye() + Vec3{0.0f, 0.05f, 0.0f}, bot.team,
                          bot.alive && bot.there && bot.body.travel() != Travel::kPlane};
+    }
+    // Fields of strange weapons.
+    for (const Battle::Field& field : battle_.fields()) {
+        const float reach = gunOf(field.gun).blast;
+        const int team = bodies[static_cast<std::size_t>(field.by)].team;
+        for (Bot& bot : bots_.list()) {
+            const Vec3 gap = field.place - bot.body.position();
+            const float far = std::hypot(gap.x, gap.z);
+            if (field.heals || !bot.alive || !bot.there || bot.team == team || far > reach || far < 0.5f || std::fabs(gap.y) > reach ||
+                (bot.body.travel() != Travel::kGround && bot.body.travel() != Travel::kAir)) {
+                continue;
+            }
+            const float way = std::min(far, 5.2f * stepSeconds);
+            const Vec3 to = bot.body.position() + Vec3{gap.x / far * way, 0.0f, gap.z / far * way};
+            bot.body.pushTo(here().pushOut(to, Player::kRadius, bot.body.height(), 0.42f));
+        }
+    }
+    for (const auto& [who, health] : battle_.takeHeals()) {
+        bots_.list()[static_cast<std::size_t>(who - 1)].bag.heal(health);
     }
     bots_.update(scene(), stepSeconds, cues_);
 }
@@ -618,6 +739,10 @@ bool Match::onFeet() const {
     return player_.travel() == Travel::kGround || player_.travel() == Travel::kAir;
 }
 
+bool Match::armsFree() const {
+    return onFeet() || (player_.travel() == Travel::kSwimming && battle_.bag().gun() == kHarpoonId);
+}
+
 float Match::windVolume() const {
     switch (player_.travel()) {
         case Travel::kFalling: return 1.0f;
@@ -672,14 +797,14 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         if (nearVehicle_ >= 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kDrive));
         }
-        if (aimOn_ && bag.current() == Weapon::kRifle && bag.scopeLevel() > 0) {
+        if (aimOn_ && bag.current() == Slot::kMain && bag.bestSight() > 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kZoom));
         }
         if (bag.grenades() > 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kGrenade));
         }
         constexpr MatchButton kSlots[] = {MatchButton::kRifle, MatchButton::kPistol, MatchButton::kFists};
-        for (std::size_t i = 0; i < kWeaponCount; ++i) {
+        for (std::size_t i = 0; i < kSlotCount; ++i) {
             const Rect box = weaponBox(ui, i);
             buttons.push_back({kSlots[i], box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
         }
@@ -688,6 +813,14 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
             buttons.push_back({static_cast<MatchButton>(static_cast<int>(MatchButton::kPick0) + static_cast<int>(i)),
                                row.centerX(), row.centerY(), row.h * 0.5f + 3.0f, row.w * 0.5f});
         }
+    } else if (player_.travel() == Travel::kSwimming) {
+        // The harpoon also works in the water, and it can be chosen there.
+        if (armsFree()) {
+            buttons.push_back(layout_.place(ui, MatchButton::kFire));
+            buttons.push_back(layout_.place(ui, MatchButton::kReload));
+        }
+        const Rect box = weaponBox(ui, 0);
+        buttons.push_back({MatchButton::kRifle, box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
     }
     controls_.layout(std::move(buttons), layout_.place(ui, MatchButton::kStick));
     cues_.clear();
@@ -707,6 +840,8 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         }
     } else {
         updateZone(stepSeconds);
+        updateAirdrops(stepSeconds);
+        updateNoises(stepSeconds);
     }
     updateMotes(stepSeconds);
     updateFighters(stepSeconds);
@@ -784,7 +919,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         aimOn_ = !aimOn_;
         sprintOn_ = false;
     }
-    aimOn_ = aimOn_ && onFeet() && bag.current() != Weapon::kFists && !bag.healing();
+    aimOn_ = aimOn_ && onFeet() && bag.current() != Slot::kMelee && !bag.healing();
     input.sprint = (sprintOn_ || controls_.wantsSprint()) && !tired_ && !firing && !aimOn_ && !bag.healing();
     input.face = firing || aimOn_ || throwing_ || sinceShot_ < 0.7f;
     // Leaning ends with everything that needs both feet.
@@ -793,12 +928,30 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
     lean_ += (static_cast<float>(leanTo_) - lean_) * std::min(1.0f, stepSeconds * 13.0f);
     input.face = input.face || leanTo_ != 0;
-    input.slow = bag.healing() ? 0.40f : aimOn_ || leanTo_ != 0 ? 0.62f : 1.0f;
+    input.slow = (bag.healing() ? 0.40f : aimOn_ || leanTo_ != 0 ? 0.62f : 1.0f) * bag.data().walk;
+    if (battle_.charge() > 0.0f) {
+        input.slow *= 0.75f;
+        input.face = true;
+    }
+    const bool wasOnGround = player_.travel() == Travel::kGround;
     const bool slid = player_.sliding() > 0.0f;
     if (driving_ < 0) {
         player_.update(here(), input, stepSeconds);
     }
     updateVehicles(stepSeconds);
+    // Steps and small stones move the feet up and down at once. What is seen follows softly, and
+    // still stays exactly on a long slope.
+    const float feetY = player_.position().y;
+    if (wasOnGround && player_.travel() == Travel::kGround && std::fabs(feetY - shownY_) < 0.6f) {
+        const float t = std::exp(-stepSeconds * 20.0f);
+        const float guess = shownY_ + shownRise_ * stepSeconds;
+        const float off = feetY - guess;
+        shownY_ = guess + off * (1.0f - t * t);
+        shownRise_ = std::clamp(shownRise_ + off * (1.0f - t) * (1.0f - t) / std::max(stepSeconds, 0.001f), -5.0f, 5.0f);
+    } else {
+        shownY_ = feetY;
+        shownRise_ = 0.0f;
+    }
     if (!slid && player_.sliding() > 0.0f) {
         cues_.push_back({Sound::kSlide, 0.9f, false, {}});
     }
@@ -843,11 +996,15 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     applyHits();
 
     HeroMotion::Hands hands;
-    hands.held = bag.current() == Weapon::kRifle    ? HeroPose::Held::kRifle
-                 : bag.current() == Weapon::kPistol ? HeroPose::Held::kPistol
+    hands.held = bag.current() == Slot::kMain    ? HeroPose::Held::kRifle
+                 : bag.current() == Slot::kSide ? HeroPose::Held::kPistol
                                                     : HeroPose::Held::kNothing;
     hands.aiming = hands.held != HeroPose::Held::kNothing && !player_.sprinting() &&
-                   (firing || aimOn_ || sinceShot_ < 0.7f);
+                   (firing || aimOn_ || sinceShot_ < 0.7f || battle_.charge() > 0.0f);
+    hands.gun = bag.gun();
+    hands.melee = bag.gun(Slot::kMelee);
+    hands.backGun = bag.gun(Slot::kMain);
+    hands.draw = battle_.charge();
     hands.pitch = pitch_;
     hands.reload = bag.reloadProgress();
     hands.reloadStyle = reloadStyle_;
@@ -856,7 +1013,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         hands.driving = vehicle->kind() == Vehicle::Kind::kCar ? 1 : 2;
         hands.steer = vehicle->steer();
     }
-    hands.rifleOnBack = bag.owns(Weapon::kRifle) && bag.current() != Weapon::kRifle;
+    hands.rifleOnBack = bag.owns(Slot::kMain) && bag.current() != Slot::kMain;
     hands.pack = bag.packLevel();
     hands.packDesign = packDesign_;
     hands.strafe = input.face;
@@ -887,7 +1044,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
                 ++bots_.list()[static_cast<std::size_t>(by - 1)].kills;
             }
             feed_.push_back({endedBy_.empty() ? "Fall" : endedBy_ == "the zone" ? "Zone" : endedBy_, "You",
-                             battle_.lastHurt().grenade ? Icon::kGrenade : Icon::kRifle, 2, 0.0f});
+                             battle_.lastHurt().grenade ? Icon::kGrenade : gunOf(battle_.lastHurt().gun).section == Section::kMelee ? Icon::kSword : Icon::kRifle, 2, 0.0f});
             finish(false);
         } else if (bots_.teamsAlive(true) == 1) {
             finish(true);
@@ -944,7 +1101,7 @@ void Match::updateBattle(float stepSeconds) {
             input.pick = i;
         }
     }
-    input.handsFree = onFeet() && alive;
+    input.handsFree = armsFree() && alive;
     input.feet = player_.position();
     const float shoulder = player_.stance() == Stance::kStand    ? 1.42f
                            : player_.stance() == Stance::kCrouch ? 1.00f
@@ -1017,7 +1174,7 @@ void Match::updateCamera(float stepSeconds) {
                                                                                           : 58.0f;
     const bool through = scoped();
     const float zoomed = through ? 2.0f * std::atan(std::tan(27.0f * kPi / 180.0f) / zoom()) * 180.0f / kPi
-                         : battle_.bag().current() == Weapon::kRifle ? 32.0f
+                         : battle_.bag().current() == Slot::kMain ? 32.0f
                                                                      : 40.0f;
     camera_.verticalDegrees += (wide + (zoomed - wide) * aim_ - camera_.verticalDegrees) *
                                (through ? 1.0f - std::exp(-stepSeconds * 22.0f) : aimOn_ ? ease : ease * 0.6f);
@@ -1032,7 +1189,7 @@ void Match::updateCamera(float stepSeconds) {
 
     const Vec3 look = lookDirection(yaw_, pitch_);
     const Vec3 side{std::cos(yaw_), 0.0f, std::sin(yaw_)};
-    const Vec3 feet = player_.position();
+    const Vec3 feet = onFeet() ? Vec3{player_.position().x, shownY_, player_.position().z} : player_.position();
     if (through) {
         // The eye is at the scope.
         const float eye = player_.stance() == Stance::kStand ? 1.60f : player_.stance() == Stance::kCrouch ? 1.12f : 0.46f;
@@ -1045,19 +1202,13 @@ void Match::updateCamera(float stepSeconds) {
         return;
     }
 
-    // The body starts and stops before the camera does. Landing pushes it down, running shakes it a little.
+    // The body starts and stops a little before the camera does. Only landing moves it down: running
+    // stays calm.
     const bool walks = onFeet();
-    const Vec3 behind = walks ? Vec3{player_.velocity().x, 0.0f, player_.velocity().z} * (-0.042f * (1.0f - aim_)) : Vec3{};
-    lag_ = lag_ + (behind - lag_) * (1.0f - std::exp(-stepSeconds * 7.0f));
+    const Vec3 behind = walks ? Vec3{player_.velocity().x, 0.0f, player_.velocity().z} * (-0.030f * (1.0f - aim_)) : Vec3{};
+    lag_ = lag_ + (behind - lag_) * (1.0f - std::exp(-stepSeconds * 5.0f));
     dip_ *= std::exp(-stepSeconds * 7.5f);
-    float shake = -0.13f * dip_;
-    float sway = 0.0f;
-    if (player_.sprinting() && player_.travel() == Travel::kGround) {
-        const float phase = player_.walked() * 2.0f * kPi / 3.4f;
-        shake += 0.020f * std::sin(phase * 2.0f);
-        sway = 0.016f * std::sin(phase);
-    }
-    Vec3 pivot = feet + Vec3{0.0f, pivotHeight_ + shake, 0.0f} + side * sway;
+    Vec3 pivot = feet + Vec3{0.0f, pivotHeight_ - 0.11f * dip_, 0.0f};
     constexpr float kBall = 0.20f;
     const bool nearThings = player_.travel() != Travel::kPlane;
     if (walks) {
@@ -1112,6 +1263,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     const WorldView& view = phase_ == Phase::kWaiting ? models.waiting : models.world;
     const auto drawOthers = [&] {
         drawFighters(renderer, models, seconds);
+        drawAirdrops(renderer, models, true);
         for (const Vehicle& vehicle : vehicles_) {
             const float far = length(vehicle.position() - camera_.eye) / zoom();
             if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.sees(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
@@ -1172,6 +1324,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         }
     }
     if (phase_ == Phase::kPlaying) {
+        drawAirdrops(renderer, models, false);
         drawZone(renderer, models, seconds);
     }
     battle_.drawEffects(renderer, models.battle, camera_.eye, seconds);
@@ -1249,6 +1402,71 @@ void Match::drawComet(SceneRenderer& renderer, const MatchModels& models, const 
     }
 }
 
+void Match::drawAirdrops(SceneRenderer& renderer, const MatchModels& models, bool solid) const {
+    if (phase_ != Phase::kPlaying) {
+        return;
+    }
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        const Vec3 at = drop.position();
+        const float far = length(at - camera_.eye);
+        const float turn = drop.place.x * 0.7f;
+        if (solid) {
+            if (drop.landed() && far < 260.0f && renderer.sees(at + Vec3{0.0f, 0.8f, 0.0f}, 1.5f)) {
+                // Sinks a little into the ground, and shakes when it opens.
+                const float since = drop.opened() ? drop.clock - drop.openedAt : 1.0f;
+                const float shake = since < 0.35f ? std::sin(since * 60.0f) * 0.05f * (1.0f - since / 0.35f) : 0.0f;
+                renderer.mesh(models.battle.gear[Gear::kCrate], Mat4::translation(at + Vec3{0.0f, -0.08f, 0.0f}) * Mat4::rotationY(turn) * Mat4::rotationZ(0.06f + shake), 0.010f);
+            }
+            continue;
+        }
+        const Mesh& light = models.battle.glows[static_cast<std::size_t>(Tint::kGold)];
+        if (!drop.landed()) {
+            // A big star with a long tail that can be seen from the whole island.
+            const float grow = 1.0f + far * 0.012f;
+            const Mat4 along = Mat4::translation(at) * Mat4::rotationY(std::atan2(drop.way.x, drop.way.z)) *
+                               Mat4::rotationX(-std::asin(std::clamp(drop.way.y, -1.0f, 1.0f)));
+            for (int i = 0; i < 7; ++i) {
+                const float t = static_cast<float>(i) / 6.0f;
+                const float width = (1.9f - 1.6f * t) * grow;
+                renderer.clearMesh(models.comets[i % 2 == 0 ? 0 : 3], along * Mat4::scaling({width, width, (7.0f + 34.0f * t * t) * grow}), 0.16f + 0.20f * t, false);
+            }
+            const float beat = 1.0f + 0.12f * std::sin(drop.clock * 22.0f);
+            renderer.clearMesh(light, Mat4::translation(at) * Mat4::scaling({1.3f * grow * beat, 1.3f * grow * beat, 1.3f * grow * beat}), 0.45f, false);
+            renderer.clearMesh(models.stars[0], Mat4::translation(at) * facing(yaw_ + kPi) * Mat4::rotationX(pitch_) * Mat4::rotationZ(drop.clock * 4.0f) *
+                                                    Mat4::scaling({2.2f * grow, 2.2f * grow, 2.2f * grow}), 1.0f, false);
+            // The place where it will land.
+            const float ring = 2.0f + 1.2f * std::fmod(drop.clock * 1.5f, 1.0f);
+            renderer.clearMesh(models.waves[0], Mat4::translation(drop.place + Vec3{0.0f, 0.12f, 0.0f}) * Mat4::scaling({ring, 1.0f, ring}), 0.7f, false);
+            continue;
+        }
+        const float since = drop.clock - Airdrops::kFallSeconds;
+        if (far < 420.0f) {
+            // A pillar of light that gets thinner with time.
+            const float width = 0.35f + 1.6f * std::exp(-since * 0.5f);
+            renderer.clearMesh(light, Mat4::translation(at + Vec3{0.0f, 30.0f, 0.0f}) * Mat4::scaling({width, 32.0f, width}), 0.10f + 0.30f * std::exp(-since * 0.4f), false);
+        }
+        const float smoke = drop.opened() ? std::max(0.0f, 1.0f - (drop.clock - drop.openedAt) / 40.0f) : 1.0f;
+        for (int i = 0; i < 20 && smoke > 0.0f && far < 420.0f; ++i) {
+            const float own = static_cast<float>(i) / 20.0f;
+            const float t = std::fmod(drop.clock * 0.15f + own, 1.0f);
+            if (since < t / 0.15f) {
+                continue;  // has not started yet
+            }
+            const float size = (0.45f + 2.3f * t) * (0.85f + 0.3f * std::sin(static_cast<float>(i) * 2.4f));
+            const Vec3 up{2.2f * std::sin(static_cast<float>(i) * 1.9f) * t + 6.0f * t * t, 1.3f + 13.5f * t, 2.2f * std::cos(static_cast<float>(i) * 2.7f) * t - 2.0f * t * t};
+            // Four lumps beside each other look soft at the edge.
+            for (int k = 0; k < 4; ++k) {
+                const float a = static_cast<float>(i) * 2.1f + static_cast<float>(k) * 1.7f;
+                const float part = 1.0f - 0.16f * static_cast<float>(k);
+                const Vec3 aside = Vec3{std::sin(a), 0.6f * std::cos(a * 1.7f), std::cos(a)} * (size * 0.17f * static_cast<float>(k));
+                renderer.clearMesh(models.redSmoke, Mat4::translation(at + up + aside) * Mat4::rotationY(a + t * 2.0f) * Mat4::rotationX(a) *
+                                                        Mat4::scaling({size * part, size * part, size * part}),
+                                   0.13f * std::min(1.0f, t * 9.0f + 0.3f) * (1.0f - t * t) * smoke, false);
+            }
+        }
+    }
+}
+
 void Match::drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const {
     (void)seconds;
     for (const Mote& mote : motes_) {
@@ -1290,7 +1508,7 @@ void Match::drop(Loot loot, int amount) {
 }
 
 Mat4 Match::playerPlace() const {
-    const Vec3 at = player_.position();
+    const Vec3 at = onFeet() ? Vec3{player_.position().x, shownY_, player_.position().z} : player_.position();
     if (const Vehicle* vehicle = driving(); vehicle != nullptr && !eliminated_) {
         return vehicle->matrix() * Mat4::translation(vehicle->data().seat);
     }
@@ -1338,8 +1556,110 @@ void Match::drawCompass(Ui& ui) const {
         ui.label(named ? kNames[mark / 3] : number, x, 48.0f, named ? 28.0f : 19.0f,
                  color.withAlpha(alpha), Align::kCenter);
     }
+    // Falling stars and their crates. At the edge the sign tells which way to turn.
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        if (phase_ != Phase::kPlaying || (drop.opened() && drop.clock - drop.openedAt > 25.0f)) {
+            continue;
+        }
+        const Vec3 way = drop.position() - player_.position();
+        const float gap = std::remainder(std::atan2(way.x, -way.z) - yaw_, 2.0f * kPi) * 180.0f / kPi;
+        const float x = middle + std::clamp(gap * kUnitsPerDegree, -kHalf + 22.0f, kHalf - 22.0f);
+        const float size = drop.landed() ? 30.0f : 34.0f + 6.0f * std::sin(drop.clock * 9.0f);
+        ui.draw().panel({x - 20.0f, 23.0f, 40.0f, 40.0f}, {rgb(0xC22A2E), rgb(0x8E1620), colors::kGold, 2.0f, 20.0f, 0.0f});
+        ui.draw().icon(drop.landed() ? Icon::kAirdrop : Icon::kStar, x, 43.0f, size * 0.85f, drop.landed() ? colors::kWhite : colors::kGoldLight);
+    }
     ui.draw().polygon({{middle - 9.0f, 4.0f}, {middle + 9.0f, 4.0f}, {middle, 18.0f}},
                       colors::kGoldLight);
+}
+
+void Match::drawNoises(Ui& ui) const {
+    if (phase_ != Phase::kPlaying || !(onFeet() || driving_ >= 0 || player_.travel() == Travel::kSwimming)) {
+        return;
+    }
+    UiRenderer& draw = ui.draw();
+    const float middle = ui.width() * 0.5f;
+    const float half = compassHalf(ui);
+    constexpr float kUnitsPerDegree = 6.2f;
+    const Vec3 at = player_.position();
+    // One mark for each direction, the newest wins.
+    struct Mark {
+        float x = 0.0f;
+        bool shot = false;
+        float age = 0.0f;
+        int behind = 0;  // -1 left rear, 1 right rear
+    };
+    std::vector<Mark> marks;
+    for (const Noise& noise : noises_) {
+        for (const bool shot : {true, false}) {
+            const float age = shot ? noise.shot : noise.step;
+            if (age >= kNoiseSeconds) {
+                continue;
+            }
+            const float angle = std::atan2(noise.place.x - at.x, -(noise.place.z - at.z));
+            const float gap = std::remainder(angle - yaw_, 2.0f * kPi) * 180.0f / kPi;
+            Mark mark;
+            mark.behind = std::fabs(gap) * kUnitsPerDegree > half - 24.0f ? (gap < 0.0f ? -1 : 1) : 0;
+            mark.x = middle + (mark.behind != 0 ? static_cast<float>(mark.behind) * (half - 24.0f) : gap * kUnitsPerDegree);
+            mark.shot = shot;
+            mark.age = age;
+            const auto same = std::find_if(marks.begin(), marks.end(), [&](const Mark& m) { return std::fabs(m.x - mark.x) < 48.0f; });
+            if (same == marks.end()) {
+                marks.push_back(mark);
+            } else if (mark.shot && !same->shot) {
+                *same = mark;
+            } else if (mark.shot == same->shot) {
+                same->age = std::min(same->age, mark.age);
+            }
+        }
+    }
+    for (const int side : {-1, 1}) {
+        const bool heard = std::any_of(marks.begin(), marks.end(), [side](const Mark& m) { return m.behind == side; });
+        const Rect box{middle + static_cast<float>(side) * (half + 76.0f) - 70.0f, 78.0f, 140.0f, 32.0f};
+        const Color back = heard ? Color{232, 130, 26, 235} : Color{9, 16, 44, 110};
+        draw.panel(box, {back, back, {}, 0.0f, 5.0f, 0.0f});
+        ui.label(side < 0 ? "LEFT REAR" : "RIGHT REAR", box.centerX(), box.centerY(), 20.0f, colors::kWhite.withAlpha(heard ? 1.0f : 0.55f), Align::kCenter, Face::kTitle);
+    }
+    for (const Mark& mark : marks) {
+        const float alpha = std::min(1.0f, (kNoiseSeconds - mark.age) * 2.2f);
+        const float pop = 1.0f + 0.10f * std::sin(played_ * 14.0f) * (mark.shot ? 1.0f : 0.5f);
+        const float w = 27.0f * pop;
+        const Rect box{mark.x - w, 95.0f - 20.0f * pop, w * 2.0f, 40.0f * pop};
+        const Color fill = (mark.shot ? rgb(0xE5402B) : rgb(0xF0921E)).withAlpha(alpha);
+        draw.polygon({{mark.x - 7.0f, 77.0f}, {mark.x, 70.0f}, {mark.x + 7.0f, 77.0f}}, fill);
+        draw.panel(box, {fill, fill, colors::kWhite.withAlpha(alpha * 0.8f), 1.5f, 4.0f, 0.0f});
+        draw.icon(mark.shot ? Icon::kRifle : Icon::kFootsteps, box.centerX(), box.centerY(), mark.shot ? 44.0f : 33.0f, colors::kWhite.withAlpha(alpha));
+    }
+}
+
+void Match::drawDropMarks(Ui& ui, const SceneRenderer& renderer) const {
+    if (phase_ != Phase::kPlaying) {
+        return;
+    }
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        if (drop.opened() && drop.clock - drop.openedAt > 25.0f) {
+            continue;
+        }
+        float x = 0.0f;
+        float y = 0.0f;
+        const Vec3 at = drop.position() + Vec3{0.0f, 2.4f, 0.0f};
+        const float far = length(drop.place - player_.position());
+        if (far < 6.0f || !renderer.project(at, &x, &y) || x < 0.02f || x > 0.98f || y < 0.0f || y > 1.0f) {
+            continue;
+        }
+        const float px = x * ui.width();
+        const float py = std::max(250.0f, y * ui.height());
+        ui.draw().icon(Icon::kAirdrop, px, py, 40.0f, colors::kGoldLight);
+        ui.title(std::to_string(static_cast<int>(far)) + " m", px, py + 32.0f, 22.0f, colors::kWhite);
+    }
+    if (newsShown_ > 0.0f && !finished()) {
+        const float alpha = std::min(1.0f, newsShown_ * 2.0f);
+        const float width = ui.font().measure(Face::kTitle, 30.0f, news_) + 110.0f;
+        const Rect box{ui.width() * 0.5f - width * 0.5f, 246.0f, width, 54.0f};
+        const Color back = Color{70, 44, 6, 255}.withAlpha(alpha * 0.80f);
+        ui.draw().panel(box, {back, back, colors::kGold.withAlpha(alpha), 2.5f, 10.0f, 0.0f});
+        ui.draw().icon(Icon::kStar, box.x + 38.0f, box.centerY(), 38.0f, colors::kGoldLight.withAlpha(alpha));
+        ui.label(news_, box.x + 70.0f, box.centerY(), 30.0f, colors::kWhite.withAlpha(alpha), Align::kLeft, Face::kTitle);
+    }
 }
 
 void Match::drawMiniMap(Ui& ui, GLuint mapPicture) const {
@@ -1410,6 +1730,16 @@ void Match::drawRadar(Ui& ui, float x, float y, float radius, float reach) const
         if (static_cast<int>(i) != driving_ && std::hypot(dx, dy) < radius - 13.0f) {
             draw.icon(vehicles_[i].kind() == Vehicle::Kind::kCar ? Icon::kCar : Icon::kMotorcycle, x + dx, y + dy, 21.0f, colors::kWhite);
         }
+    }
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        if (phase_ != Phase::kPlaying || (drop.opened() && drop.clock - drop.openedAt > 40.0f)) {
+            continue;
+        }
+        const Vec3 gap = drop.place - at;
+        const float far = std::min(radius - 14.0f, std::hypot(gap.x, gap.z) / reach * radius);
+        const Point2 p = on(std::atan2(gap.x, -gap.z), far);
+        draw.panel({p.x - 13.0f, p.y - 13.0f, 26.0f, 26.0f}, {rgb(0xC22A2E), rgb(0xC22A2E), colors::kGold, 2.0f, 13.0f, 0.0f});
+        draw.icon(Icon::kAirdrop, p.x, p.y, 18.0f, colors::kWhite);
     }
     for (const Blip& blip : blips_) {
         const float left = 1.0f - blip.age / kBlipSeconds;
@@ -1530,6 +1860,13 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
             ui.draw().icon(vehicles_[i].kind() == Vehicle::Kind::kCar ? Icon::kCar : Icon::kMotorcycle, q.x, q.y, 24.0f, colors::kWhite);
         }
     }
+    for (const Airdrops::Drop& drop : airdrops_.list()) {
+        if (!waiting && (!drop.opened() || drop.clock - drop.openedAt < 40.0f)) {
+            const Point2 q = on(drop.place.x, drop.place.z);
+            ui.draw().panel({q.x - 19.0f, q.y - 19.0f, 38.0f, 38.0f}, {rgb(0xC22A2E), rgb(0xC22A2E), colors::kGold, 2.5f, 19.0f, 0.0f});
+            ui.draw().icon(Icon::kAirdrop, q.x, q.y, 26.0f, colors::kWhite);
+        }
+    }
     for (const Blip& blip : blips_) {
         const Point2 q = on(blip.place.x, blip.place.z);
         const Color red = rgb(0xFF4030).withAlpha(1.0f - blip.age / kBlipSeconds);
@@ -1551,7 +1888,7 @@ void Match::drawCrosshair(Ui& ui) const {
     };
     if (scoped()) {
         // The scope has its own cross.
-    } else if (bag.current() == Weapon::kFists) {
+    } else if (bag.current() == Slot::kMelee) {
         draw.panel({x - 4.0f, y - 4.0f, 8.0f, 8.0f},
                    {colors::kWhite, colors::kWhite, colors::kInk.withAlpha(0.6f), 1.5f, 4.0f, 0.0f});
     } else {
@@ -1564,6 +1901,17 @@ void Match::drawCrosshair(Ui& ui) const {
         line({x - 1.5f, y - gap - 16.0f, 3.0f, 16.0f}, color);
         line({x - 1.5f, y + gap, 3.0f, 16.0f}, color);
         line({x - 1.5f, y - 1.5f, 3.0f, 3.0f}, rgb(0xFF5A4A));
+    }
+    if (const float charge = battle_.charge(); charge > 0.0f) {
+        const Color color = charge >= 1.0f ? colors::kGold : colors::kWhite;
+        const int parts = static_cast<int>(charge * 36.0f);
+        for (int i = 0; i < parts; ++i) {
+            const auto point = [&](int k, float radius) {
+                const float a = static_cast<float>(k) / 36.0f * 2.0f * kPi;
+                return Point2{x + std::sin(a) * radius, y - std::cos(a) * radius};
+            };
+            draw.polygon({point(i, 40.0f), point(i, 46.0f), point(i + 1, 46.0f), point(i + 1, 40.0f)}, color);
+        }
     }
     // Four strokes for a hit, red when the target goes down.
     if (const float left = 1.0f - battle_.sinceHit() / 0.24f; left > 0.0f) {
@@ -1611,7 +1959,8 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
     for (auto note = battle_.notes().rbegin(); note != battle_.notes().rend(); ++note) {
         const float alpha = std::min(1.0f, (2.6f - note->age) * 2.5f);
         constexpr Icon kIcons[kLootCount] = {Icon::kRifle, Icon::kPistol, Icon::kBullet, Icon::kBullet,
-                                             Icon::kGrenade, Icon::kMedkit, Icon::kCan, Icon::kBag, Icon::kScope};
+                                             Icon::kGrenade, Icon::kMedkit, Icon::kCan, Icon::kBag, Icon::kScope,
+                                             Icon::kSword, Icon::kBullet, Icon::kBullet, Icon::kBullet, Icon::kBullet, Icon::kBullet};
         const float width = ui.font().measure(Face::kBody, 25.0f, note->text) + 74.0f;
         const Rect box{ui.width() * 0.5f - width * 0.5f, y - 20.0f, width, 40.0f};
         const Color back = Color{9, 16, 44, 255}.withAlpha(alpha * 0.62f);
@@ -1623,14 +1972,13 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
     }
 }
 
-void Match::drawWeapons(Ui& ui) const {
+void Match::drawWeapons(Ui& ui, const Thumbnails& pictures) const {
     const Inventory& bag = battle_.bag();
     UiRenderer& draw = ui.draw();
-    for (std::size_t i = 0; i < kWeaponCount; ++i) {
-        const auto weapon = static_cast<Weapon>(i);
+    for (std::size_t i = 0; i < kSlotCount; ++i) {
+        const auto slot = static_cast<Slot>(i);
         const Rect box = weaponBox(ui, i);
-        const bool on = bag.current() == weapon;
-        const bool owned = bag.owns(weapon);
+        const bool on = bag.current() == slot;
         if (on) {
             draw.glow(box, colors::kLine.withAlpha(0.55f), 12.0f, 6.0f);
         }
@@ -1638,51 +1986,71 @@ void Match::drawWeapons(Ui& ui) const {
                          on ? Color{14, 30, 78, 225} : Color{9, 16, 44, 175},
                          on ? colors::kLine.withAlpha(1.0f) : colors::kWhite.withAlpha(0.22f), on ? 3.0f : 2.0f,
                          6.0f, 0.0f});
-        // Cut corner.
-        draw.polygon({{box.right() - 22.0f, box.y}, {box.right(), box.y}, {box.right(), box.y + 22.0f}},
-                     on ? colors::kLine.withAlpha(1.0f) : colors::kWhite.withAlpha(0.30f));
-        const Color ink = owned ? colors::kWhite : colors::kWhite.withAlpha(0.25f);
+        // The corner shows how rare it is.
+        constexpr Color kGrades[] = {rgb(0xC9D4E8), rgb(0x4FB4FF), rgb(0xD25CFF), rgb(0xFFB52E)};
+        const Color corner = bag.owns(slot) ? kGrades[static_cast<int>(gunOf(bag.gun(slot)).grade)] : colors::kWhite.withAlpha(0.30f);
+        draw.polygon({{box.right() - 22.0f, box.y}, {box.right(), box.y}, {box.right(), box.y + 22.0f}}, corner);
+    }
+    // All pictures together, because every change between pictures and boxes costs time.
+    for (std::size_t i = 0; i < kSlotCount; ++i) {
+        const auto slot = static_cast<Slot>(i);
+        const Rect box = weaponBox(ui, i);
+        if (bag.owns(slot) && bag.gun(slot) != kFistsId) {
+            const bool bow = gunOf(bag.gun(slot)).shot == Shot::kArrow && gunOf(bag.gun(slot)).fire == Fire::kCharge;
+            const float size = slot != Slot::kMain ? 92.0f : bow ? 104.0f : 176.0f;
+            const Rect square{slot == Slot::kMain ? box.right() - size - (bow ? 44.0f : 8.0f) : box.centerX() - size * 0.5f,
+                              slot == Slot::kMain ? box.y + 46.0f - size * 0.5f : box.y + 38.0f - size * 0.5f, size, size};
+            pictures.drawGun(draw, square, bag.gun(slot));
+        }
+    }
+    for (std::size_t i = 0; i < kSlotCount; ++i) {
+        const auto slot = static_cast<Slot>(i);
+        const Rect box = weaponBox(ui, i);
+        const bool on = bag.current() == slot;
+        const Color faint = colors::kWhite.withAlpha(0.25f);
+        if (!bag.owns(slot)) {
+            draw.icon(slot == Slot::kMain ? Icon::kRifle : Icon::kPistol, slot == Slot::kMain ? box.right() - 100.0f : box.x + 80.0f,
+                      slot == Slot::kMain ? box.y + 46.0f : box.y + 37.0f, slot == Slot::kMain ? 172.0f : 66.0f, faint);
+            ui.label("Empty", slot == Slot::kMain ? box.x + 54.0f : box.centerX(), slot == Slot::kMain ? box.y + 46.0f : box.bottom() - 24.0f,
+                     slot == Slot::kMain ? 30.0f : 24.0f, faint, Align::kCenter);
+            continue;
+        }
+        const Gun& gun = gunOf(bag.gun(slot));
+        if (gun.magazine == 0) {
+            if (bag.gun(slot) == kFistsId) {
+                draw.icon(Icon::kFist, box.centerX() + 10.0f, box.y + 45.0f, 72.0f, colors::kWhite);
+                draw.icon(Icon::kInfinity, box.x + 30.0f, box.bottom() - 24.0f, 34.0f, colors::kWhite);
+            } else {
+                ui.label(gun.name, box.centerX(), box.bottom() - 20.0f, 20.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+            }
+            continue;
+        }
         const auto rounds = [&](float x, float y, float size, float spareSize) {
-            const std::string loaded = std::to_string(bag.loaded(weapon));
-            const bool few = bag.loaded(weapon) <= kWeapons[i].magazine / 5;
+            const std::string loaded = std::to_string(bag.loaded(slot));
+            const bool few = bag.loaded(slot) <= gun.magazine / 5;
             ui.label(loaded, x, y, size, few ? rgb(0xFF7A6A) : colors::kWhite, Align::kLeft, Face::kTitle);
-            ui.label("/" + std::to_string(bag.spare(weapon)),
-                     x + ui.font().measure(Face::kTitle, size, loaded) + 7.0f, y + size * 0.13f, spareSize,
-                     colors::kWhite, Align::kLeft, Face::kTitle);
+            if (gun.ammo != Ammo::kNone) {
+                ui.label("/" + std::to_string(bag.spare(slot)), x + ui.font().measure(Face::kTitle, size, loaded) + 7.0f, y + size * 0.13f, spareSize,
+                         colors::kWhite, Align::kLeft, Face::kTitle);
+            }
         };
         const auto bar = [&](Rect rect) {
-            const float part = kWeapons[i].magazine > 0 ? static_cast<float>(bag.loaded(weapon)) /
-                                                              static_cast<float>(kWeapons[i].magazine)
-                                                        : 0.0f;
+            const float part = static_cast<float>(bag.loaded(slot)) / static_cast<float>(gun.magazine);
             const Color back = colors::kWhite.withAlpha(0.22f);
             draw.panel(rect, {back, back, {}, 0.0f, 2.0f, 0.0f});
             if (part > 0.0f) {
-                draw.panel({rect.x, rect.y, rect.w * std::min(1.0f, part), rect.h},
-                           {colors::kWhite, colors::kWhite, {}, 0.0f, 2.0f, 0.0f});
+                draw.panel({rect.x, rect.y, rect.w * std::min(1.0f, part), rect.h}, {colors::kWhite, colors::kWhite, {}, 0.0f, 2.0f, 0.0f});
             }
         };
-        if (weapon == Weapon::kRifle) {
-            draw.icon(Icon::kRifle, box.right() - 100.0f, box.y + 46.0f, 172.0f, ink);
-            if (!owned) {
-                ui.label("Empty", box.x + 18.0f, box.y + 46.0f, 30.0f, ink);
-                continue;
-            }
+        if (slot == Slot::kMain) {
             rounds(box.x + 16.0f, box.y + 40.0f, 52.0f, 27.0f);
             const bool quick = on && bag.canReload();
-            ui.label(quick ? "Quick Reload" : bag.reloading() && on ? "Reloading..." : kWeapons[i].name, box.x + 17.0f,
-                     box.y + 86.0f, 24.0f, quick ? colors::kGoldLight : colors::kWhite, Align::kLeft, Face::kTitle);
+            ui.label(quick ? "Quick Reload" : bag.reloading() && on ? "Reloading..." : gun.name, box.x + 17.0f, box.y + 88.0f, 24.0f,
+                     quick ? colors::kGoldLight : colors::kWhite, Align::kLeft, Face::kTitle);
             bar({box.x + 14.0f, box.bottom() - 20.0f, box.w - 28.0f, 9.0f});
-        } else if (weapon == Weapon::kPistol) {
-            draw.icon(Icon::kPistol, box.x + 80.0f, box.y + 37.0f, 66.0f, ink);
-            if (!owned) {
-                ui.label("Empty", box.centerX(), box.bottom() - 24.0f, 24.0f, ink, Align::kCenter);
-                continue;
-            }
-            rounds(box.x + 14.0f, box.y + 80.0f, 31.0f, 22.0f);
-            bar({box.x + 12.0f, box.bottom() - 13.0f, box.w - 24.0f, 5.0f});
         } else {
-            draw.icon(Icon::kFist, box.centerX() + 10.0f, box.y + 45.0f, 72.0f, ink);
-            draw.icon(Icon::kInfinity, box.x + 30.0f, box.bottom() - 24.0f, 34.0f, ink);
+            rounds(box.x + 14.0f, box.y + 86.0f, 29.0f, 21.0f);
+            bar({box.x + 12.0f, box.bottom() - 11.0f, box.w - 24.0f, 5.0f});
         }
     }
 }
@@ -1699,7 +2067,7 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const LootItem& item = battle_.loot()[nearby[i]];
         const Rect row = nearbyRow(ui, static_cast<int>(i));
         const bool held = controls_.held(static_cast<MatchButton>(static_cast<int>(MatchButton::kPick0) + static_cast<int>(i)));
-        const bool fits = bag.room(item.loot, item.amount) > 0;
+        const bool fits = bag.room(item.loot, item.amount, item.gun) > 0;
         const Color fill = held ? Color{70, 110, 190, 230} : Color{12, 22, 58, 200};
         ui.draw().panel(row, {fill, fill, fits ? colors::kLine.withAlpha(0.65f) : colors::kWhite.withAlpha(0.18f),
                               2.0f, 7.0f, 0.0f});
@@ -1709,9 +2077,11 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const LootItem& item = battle_.loot()[nearby[i]];
         const Rect row = nearbyRow(ui, static_cast<int>(i));
         const Rect square{row.x + 4.0f, row.y + 1.0f, 54.0f, 54.0f};
-        const float opacity = bag.room(item.loot, item.amount) > 0 ? 1.0f : 0.45f;
+        const float opacity = bag.room(item.loot, item.amount, item.gun) > 0 ? 1.0f : 0.45f;
         if (item.loot == Loot::kBackpack) {
             pictures.drawPack(ui.draw(), square, packDesign_, item.amount, opacity);
+        } else if (isGun(item.loot)) {
+            pictures.drawGun(ui.draw(), square, item.gun < 0 ? firstGunOf(item.loot) : item.gun, opacity);
         } else if (item.loot == Loot::kScope) {
             pictures.drawScope(ui.draw(), square, item.amount, opacity);
         } else {
@@ -1721,10 +2091,10 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
     for (std::size_t i = 0; i < nearby.size(); ++i) {
         const LootItem& item = battle_.loot()[nearby[i]];
         const Rect row = nearbyRow(ui, static_cast<int>(i));
-        const bool weapon = item.loot == Loot::kRifle || item.loot == Loot::kPistol;
+        const bool weapon = isGun(item.loot);
         const bool scope = item.loot == Loot::kScope;
         const bool pack = item.loot == Loot::kBackpack;
-        const bool fits = bag.room(item.loot, item.amount) > 0;
+        const bool fits = bag.room(item.loot, item.amount, item.gun) > 0;
         const Color ink = fits ? colors::kWhite : colors::kSoft.withAlpha(0.65f);
         std::string right;
         if (!fits) {
@@ -1742,8 +2112,8 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
                      Align::kRight);
             free -= ui.font().measure(Face::kBody, 23.0f, right) + 14.0f;
         }
-        const float width = ui.font().measure(Face::kBody, 24.0f, lootName(item.loot));
-        ui.label(lootName(item.loot), row.x + 64.0f, row.centerY(), 24.0f * std::min(1.0f, free / width), ink);
+        const float width = ui.font().measure(Face::kBody, 24.0f, lootName(item.loot, item.gun));
+        ui.label(lootName(item.loot, item.gun), row.x + 64.0f, row.centerY(), 24.0f * std::min(1.0f, free / width), ink);
     }
 }
 
@@ -1849,13 +2219,15 @@ void Match::drawStatus(Ui& ui) const {
     const Color color = zone_.shrinking() ? rgb(0xFF8A70) : colors::kWhite;
     const float width = ui.font().measure(Face::kBody, 23.0f, text) + 40.0f;
     if (!zone_.finished()) {
-        draw.panel({middle - width * 0.5f, 78.0f, width, 36.0f}, {Color{9, 16, 44, 150}, Color{9, 16, 44, 150}, {}, 0.0f, 6.0f, 0.0f});
-        ui.label(text, middle, 96.0f, 23.0f, color, Align::kCenter);
+        // Marks for noises are right below the compass.
+        const float top = onFeet() || driving_ >= 0 ? 122.0f : 78.0f;
+        draw.panel({middle - width * 0.5f, top, width, 36.0f}, {Color{9, 16, 44, 150}, Color{9, 16, 44, 150}, {}, 0.0f, 6.0f, 0.0f});
+        ui.label(text, middle, top + 18.0f, 23.0f, color, Align::kCenter);
     }
     if (!inZone_ && onFeet()) {
         const float far = zone_.now().outside(player_.position());
         std::snprintf(text, sizeof(text), "You are outside! %d m to the zone", static_cast<int>(far + 1.0f));
-        ui.title(text, middle, 236.0f, 34.0f, rgb(0xFF7A6A));
+        ui.title(text, middle, 326.0f, 34.0f, rgb(0xFF7A6A));
     }
 }
 
@@ -1907,10 +2279,10 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     }
     drawTeam(ui, renderer);
     drawStatus(ui);
-    if (onFeet()) {
+    if (armsFree()) {
         drawCrosshair(ui);
         drawHits(ui, renderer);
-        drawWeapons(ui);
+        drawWeapons(ui, models.pictures);
         drawNearby(ui, models.pictures);
     }
     if (driving_ >= 0) {
@@ -1921,6 +2293,8 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         drawHealth(ui);
     }
     drawCompass(ui);
+    drawNoises(ui);
+    drawDropMarks(ui, renderer);
     drawMiniMap(ui, (phase_ == Phase::kWaiting ? models.waiting : models.world).mapPicture());
     UiRenderer& draw = ui.draw();
 
@@ -1985,13 +2359,13 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kPick5: continue;  // drawn as a list
             case MatchButton::kFire:
             case MatchButton::kFireLeft:
-                icon = bag.current() == Weapon::kFists ? Icon::kFist : Icon::kBullet;
+                icon = bag.fists() ? Icon::kFist : bag.current() == Slot::kMelee ? Icon::kSword : Icon::kBullet;
                 iconSize = 1.0f;
                 break;
             case MatchButton::kAim:
                 icon = Icon::kAim;
                 on = aimOn_;
-                useful = bag.current() != Weapon::kFists;
+                useful = bag.current() != Slot::kMelee;
                 break;
             case MatchButton::kReload:
                 icon = Icon::kReload;
@@ -2080,7 +2454,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         style.color = colors::kWhite.withAlpha(alpha);
         style.outline = colors::kInk.withAlpha(alpha);
         style.outlineWidth = 5.0f;
-        draw.text(placeName_, middle, 174.0f, style);
+        draw.text(placeName_, middle, 204.0f, style);
     }
 }
 

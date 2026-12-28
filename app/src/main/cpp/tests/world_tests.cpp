@@ -47,7 +47,7 @@ void groundHasNoSteps(const WorldMap& world) {
 
 void buildingsStandWell(const WorldMap& world) {
     CHECK(world.buildings().size() > 40);
-    CHECK(world.places().size() == 7);
+    CHECK(world.places().size() == 8);
     const auto& buildings = world.buildings();
     for (std::size_t i = 0; i < buildings.size(); ++i) {
         const Building& a = buildings[i];

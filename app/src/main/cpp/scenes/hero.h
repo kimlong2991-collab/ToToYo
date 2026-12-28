@@ -42,6 +42,8 @@ struct HeroPose {
     // Weapon in both hands. The arms then follow the weapon.
     enum class Held { kNothing, kRifle, kPistol };
     Held held = Held::kNothing;
+    int gun = kDragonId;     // which one, a place in kGuns
+    int melee = kFistsId;    // close combat weapon in the right hand
     float ready = 0.0f;     // 0 carried in front of the body, 1 aimed
     float aimPitch = 0.0f;  // up is positive
     float kick = 0.0f;      // recoil, 0 to 1
@@ -52,6 +54,8 @@ struct HeroPose {
     bool gripping = false;
     Vec3 grip[2];
     bool rifleOnBack = false;
+    int backGun = kDragonId;
+    float draw = 0.0f;       // a bow or railgun that is charged, 0 to 1
     int pack = 0;            // level of the backpack, 0: none
     std::size_t packDesign = 0;
 };
@@ -72,11 +76,13 @@ public:
 
 private:
     enum Part { kHips, kChest, kHead, kUpperArmLeft, kUpperArmRight, kForearmLeft, kForearmRight,
-                kThighLeft, kThighRight, kShinLeft, kShinRight, kFootLeft, kFootRight, kScarf, kHilt, kEdge, kPartCount };
+                kThighLeft, kThighRight, kShinLeft, kShinRight, kFootLeft, kFootRight, kTailFrontLeft, kTailFrontRight,
+                kTailBackLeft, kTailBackRight, kScarf, kHilt, kEdge, kPartCount };
 
     std::array<Mesh, kPartCount> parts_;
     Vec3 bladeLight_;
     bool far_ = false;
+    bool coat_ = false;  // a long coat instead of a jacket with a hood
 };
 
 }  // namespace totoyo

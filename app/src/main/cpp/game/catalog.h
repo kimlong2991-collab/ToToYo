@@ -20,13 +20,14 @@ struct Item {
     bool needsGameData = false;
 };
 
-constexpr std::array<Item, 6> kOutfits{{
+constexpr std::array<Item, 7> kOutfits{{
     {"crimson", "Crimson Drake", 0, rgb(0x23232E), rgb(0xD9202C)},
     {"azure", "Azure Storm", 600, rgb(0x1D2C52), rgb(0x2FA8FF)},
     {"jade", "Jade Ranger", 600, rgb(0x1F3A32), rgb(0x3FD08A)},
     {"ink", "Shadow Ink", 800, rgb(0x16161C), rgb(0x8A5CF0)},
     {"sakura", "Sakura Bloom", 900, rgb(0xF2F0F6), rgb(0xF4709E)},
     {"gold", "Golden Dawn", 1200, rgb(0x3A2B22), rgb(0xFFB91E)},
+    {"captain", "White Captain", 0, rgb(0xECEDF5), rgb(0x4A4390)},
 }};
 
 constexpr std::array<Item, 3> kBlades{{

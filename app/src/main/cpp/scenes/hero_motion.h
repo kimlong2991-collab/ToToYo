@@ -11,6 +11,10 @@ public:
     void reset() { *this = HeroMotion(); }
     struct Hands {
         HeroPose::Held held = HeroPose::Held::kNothing;
+        int gun = kDragonId;      // which one is held
+        int melee = kFistsId;     // in the hand when no gun is held
+        int backGun = kDragonId;  // on the back with rifleOnBack
+        float draw = 0.0f;        // a bow that is pulled
         bool aiming = false;      // weapon at the shoulder
         float pitch = 0.0f;
         float reload = 0.0f;

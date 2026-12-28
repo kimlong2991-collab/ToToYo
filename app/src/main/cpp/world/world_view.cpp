@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "scenes/khmer.h"
 #include "scenes/props.h"
 
 namespace totoyo {
@@ -213,6 +214,36 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 props::lighthouse(things, at, 1.0f);
                 props::lighthouse(simple, at, 1.0f);
                 highest = std::max(highest, d.place.y + 30.0f);
+                break;
+            case Decoration::Kind::kKhmerRoof: {
+                props::khmerRoof(things, at, false);
+                props::khmerRoof(simple, at, true);
+                simple.material(Material::kPlain);
+                simple.paint(rgb(0xB5713C));
+                simple.place(at);
+                simple.box({0.0f, -1.35f, -1.15f}, {9.2f, 2.65f, 5.2f});
+                simple.paint(rgb(0x8E4E2C));
+                for (const float x : {-4.35f, 4.35f}) {
+                    for (const float z : {-3.5f, 3.55f}) {
+                        simple.box({x, -3.7f, z}, {0.28f, 2.6f, 0.28f});
+                    }
+                }
+                highest = std::max(highest, d.place.y + 4.0f);
+                break;
+            }
+            case Decoration::Kind::kSugarPalm:
+                props::sugarPalm(things, at, d.size, d.seed);
+                props::sugarPalmFar(simple, at, d.size);
+                highest = std::max(highest, d.place.y + d.size + 3.0f);
+                break;
+            case Decoration::Kind::kBanana:
+                props::bananaPlant(things, at, d.size, d.seed);
+                far(0.55f, 0.32f, rgb(0x6FAF3E));
+                break;
+            case Decoration::Kind::kJar: props::waterJar(things, at, d.size, d.seed); break;
+            case Decoration::Kind::kHay:
+                props::hayStack(things, at, d.size);
+                props::hayStack(simple, at, d.size);
                 break;
             case Decoration::Kind::kMast:
                 props::mast(things, at);

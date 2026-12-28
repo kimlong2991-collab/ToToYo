@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 5 of 6.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 5 of 6, version 0.7.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -15,6 +15,14 @@ fit on the rifle. Crouching during a sprint slides.
 Things on the ground are picked up from a list. Without a backpack there is space for 80, with
 level 1, 2 and 3 for 130, 180 and 250. A round needs 1, a drink 5, a grenade 10 and a medkit 15.
 Backpacks come in eight designs, chosen in the lobby or on the backpack screen.
+
+There are 40 weapons, one for each category, in the sections AR, SMG, SR, DMR, SG, LMG, Pistol,
+Melee, Special and Throw. The ARMORY in the lobby shows all of them. Every one lies on tables on the
+waiting island to try. Weapons with a gold corner only come with falling stars.
+
+About every 70 seconds a star falls from the sky and leaves a crate with red smoke. Go near it to
+open it. Marks under the compass show enemies: orange feet for running, a red gun for shots.
+Khmer Phum, a village with stilt houses and sugar palms, is in the south west of the island.
 
 | Phase | Content |
 | --- | --- |

@@ -23,7 +23,7 @@ constexpr Road kRoads[] = {
     {20, 40, -70, -20},    {-70, -20, -150, 40},  {-150, 40, -222, 118}, {20, 40, 50, 115},
     {50, 115, 78, 176},    {20, 40, 120, 40},     {120, 40, 215, 70},    {215, 70, 262, 70},
     {120, 40, 160, -70},   {160, -70, 150, -150}, {-70, -20, -120, -90}, {-120, -90, -165, -165},
-    {-70, -20, -45, -75},
+    {-70, -20, -45, -75}, {-150, 40, -152, 112}, {-152, 112, -118, 172},
 };
 
 float smoothStep(float from, float to, float x) {
@@ -89,6 +89,8 @@ public:
                                  {std::max(a.x, b.x), b.y, std::max(a.z, b.z)}, rgb(0x9FD4F0), Material::kPlain});
     }
 
+    Vec3 at(Vec3 place) const { return turned(place); }
+
     void loot(Vec3 place) const { world_.lootSpots_.push_back(turned(place)); }
 
     struct Opening {
@@ -96,7 +98,7 @@ public:
     };
     // A wall along x (or z) with doors and windows cut out. Openings go from low to high.
     void wall(bool alongX, float across, float from, float to, float bottom, float top,
-              const std::vector<Opening>& openings, Color color) const {
+              const std::vector<Opening>& openings, Color color, bool shutters = false) const {
         constexpr float kHalf = 0.11f;
         const auto piece = [&](float a, float b, float y0, float y1) {
             if (b - a < 0.02f || y1 - y0 < 0.02f) {
@@ -116,7 +118,7 @@ public:
             at = o.to;
             // Wooden frame that stands out a little on both sides.
             const auto frame = [&](float a, float b, float y0, float y1, float deep) {
-                const Color paint = rgb(0xF3EEE4);
+                const Color paint = shutters ? rgb(0x6E3A22) : rgb(0xF3EEE4);
                 if (alongX) {
                     trim({a, y0, across - deep}, {b, y1, across + deep}, paint, Material::kWood);
                 } else {
@@ -127,7 +129,22 @@ public:
             frame(o.from - kEdge, o.from, bottom + o.bottom, bottom + o.top + kEdge, 0.16f);
             frame(o.to, o.to + kEdge, bottom + o.bottom, bottom + o.top + kEdge, 0.16f);
             frame(o.from, o.to, bottom + o.top, bottom + o.top + kEdge, 0.16f);
-            if (o.bottom > 0.0f) {
+            if (o.bottom > 0.0f && shutters) {
+                // Two wooden shutters stand open beside the window.
+                frame(o.from, o.to, bottom + o.bottom - 0.07f, bottom + o.bottom, 0.18f);
+                const float half = (o.to - o.from) * 0.5f;
+                const float out = across > 0.0f ? 0.17f : -0.17f;
+                for (const float at : {o.from - half - 0.05f, o.to + 0.05f}) {
+                    const Vec3 a = alongX ? Vec3{at, bottom + o.bottom, across + out - 0.025f} : Vec3{across + out - 0.025f, bottom + o.bottom, at};
+                    const Vec3 b = alongX ? Vec3{at + half, bottom + o.top, across + out + 0.025f} : Vec3{across + out + 0.025f, bottom + o.top, at + half};
+                    trim(a, b, rgb(0x8E4E2C), Material::kWood);
+                    for (int i = 0; i < 6; ++i) {
+                        const float y = bottom + o.bottom + (o.top - o.bottom) * (static_cast<float>(i) + 0.5f) / 6.0f;
+                        const Vec3 grow = alongX ? Vec3{-0.05f, 0.0f, 0.012f} : Vec3{0.012f, 0.0f, -0.05f};
+                        trim({a.x - grow.x, y - 0.03f, a.z - grow.z}, {b.x + grow.x, y + 0.03f, b.z + grow.z}, rgb(0x6E3A22), Material::kWood);
+                    }
+                }
+            } else if (o.bottom > 0.0f) {
                 frame(o.from - 0.15f, o.to + 0.15f, bottom + o.bottom - 0.08f, bottom + o.bottom, 0.22f);
                 // A window: glass behind a cross of thin wood. Wide ones have more upright bars.
                 const int parts = std::max(2, static_cast<int>((o.to - o.from) / 0.85f + 0.5f));
@@ -1133,6 +1150,246 @@ void WorldMap::scatterNature() {
     }
 }
 
+void WorldMap::fence(float x0, float z0, float x1, float z1) {
+    // Bamboo rails between posts, along x or along z.
+    const bool alongX = std::fabs(x1 - x0) > std::fabs(z1 - z0);
+    const float length = alongX ? x1 - x0 : z1 - z0;
+    const int parts = std::max(1, static_cast<int>(std::fabs(length) / 2.0f + 0.5f));
+    material_ = Material::kWood;
+    for (int i = 0; i <= parts; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(parts);
+        const float x = x0 + (x1 - x0) * t;
+        const float z = z0 + (z1 - z0) * t;
+        const float ground = groundAt(x, z);
+        addBlock({x - 0.075f, ground - 0.4f, z - 0.075f}, {x + 0.075f, ground + 1.0f, z + 0.075f}, rgb(0x8A5A34));
+        if (i == parts) {
+            break;
+        }
+        const float u = (static_cast<float>(i) + 0.5f) / static_cast<float>(parts);
+        const float mx = x0 + (x1 - x0) * u;
+        const float mz = z0 + (z1 - z0) * u;
+        const float half = std::fabs(length) / static_cast<float>(parts) * 0.5f;
+        const float base = groundAt(mx, mz);
+        for (int k = 0; k < 3; ++k) {
+            const float y = base + 0.28f + 0.29f * static_cast<float>(k);
+            addBlock({mx - (alongX ? half : 0.035f), y, mz - (alongX ? 0.035f : half)}, {mx + (alongX ? half : 0.035f), y + 0.07f, mz + (alongX ? 0.035f : half)},
+                     k % 2 == 0 ? rgb(0xB98A52) : rgb(0xA87A46));
+        }
+    }
+    reserve((x0 + x1) * 0.5f, (z0 + z1) * 0.5f, std::fabs(x1 - x0) * 0.5f + 0.2f, std::fabs(z1 - z0) * 0.5f + 0.2f);
+}
+
+void WorldMap::khmerHouse(float x, float z, int quarterTurns) {
+    using Opening = BuildingPlan::Opening;
+    constexpr float kFloor = 2.35f;   // room to walk below the house
+    constexpr float kHigh = 2.55f;    // of the rooms
+    constexpr float hx = 4.6f;
+    constexpr float kBack = -3.7f;
+    constexpr float kFront = 1.5f;    // wall between the room and the porch
+    constexpr float kPorch = 3.8f;
+    const Color wood = rgb(0xB5713C);
+    const Color post = rgb(0x8E4E2C);
+    const Color dark = rgb(0x6E3A22);
+    const float ground = groundAt(x, z);
+    const BuildingPlan plan(*this, {x, ground, z}, quarterTurns);
+    for (const float px : {-4.35f, -1.45f, 1.45f, 4.35f}) {
+        for (const float pz : {-3.45f, -1.0f, 1.45f, 3.60f}) {
+            material_ = Material::kStone;
+            plan.block({px - 0.26f, -0.6f, pz - 0.26f}, {px + 0.26f, 0.30f, pz + 0.26f}, rgb(0x8C8A92));
+            material_ = Material::kWood;
+            // The posts of the porch go up to the roof.
+            const bool high = pz > 3.0f;
+            plan.block({px - 0.13f, 0.30f, pz - 0.13f}, {px + 0.13f, high ? kFloor + kHigh : kFloor - 0.2f, pz + 0.13f}, post);
+        }
+    }
+    material_ = Material::kWood;
+    plan.block({-hx, kFloor - 0.20f, kBack}, {hx, kFloor, kPorch}, rgb(0x9C6236));
+    plan.trim({-hx - 0.05f, kFloor - 0.26f, kBack - 0.05f}, {hx + 0.05f, kFloor - 0.06f, kPorch + 0.05f}, dark, Material::kWood);
+    const auto window = [](float middle) { return Opening{middle - 0.55f, middle + 0.55f, 0.85f, 2.0f}; };
+    const float top = kFloor + kHigh;
+    plan.wall(true, kFront, -hx, hx, kFloor, top, {window(-2.9f), {0.35f, 1.65f, 0.0f, 2.15f}, window(3.3f)}, wood, true);
+    plan.wall(true, kBack, -hx, hx, kFloor, top, {window(-2.4f), window(2.4f)}, wood, true);
+    plan.wall(false, -hx, kBack, kFront, kFloor, top, {window(-1.1f)}, wood, true);
+    plan.wall(false, hx, kBack, kFront, kFloor, top, {window(-1.1f)}, wood, true);
+    // Upright boards on the outside.
+    for (float at = -hx + 0.35f; at < hx; at += 0.46f) {
+        for (const float wall : {kBack - 0.115f, kFront + 0.115f}) {
+            const bool open = wall > 0.0f ? (at > 0.2f && at < 1.8f) || std::fabs(at + 2.9f) < 1.3f || std::fabs(at - 3.3f) < 1.3f
+                                          : std::fabs(std::fabs(at) - 2.4f) < 1.3f;
+            if (!open) {
+                plan.trim({at - 0.014f, kFloor, wall - 0.012f}, {at + 0.014f, top, wall + 0.012f}, dark, Material::kWood);
+            }
+        }
+    }
+    for (float at = kBack + 0.35f; at < kFront; at += 0.46f) {
+        for (const float wall : {-hx - 0.115f, hx + 0.115f}) {
+            if (std::fabs(at + 1.1f) > 1.3f) {
+                plan.trim({wall - 0.012f, kFloor, at - 0.014f}, {wall + 0.012f, top, at + 0.014f}, dark, Material::kWood);
+            }
+        }
+    }
+    // Orange curtains tied to both sides of the door.
+    for (const float side : {-1.0f, 1.0f}) {
+        const float at = 1.0f + 0.50f * side;
+        plan.trim({at - 0.13f, kFloor + 0.05f, kFront + 0.12f}, {at + 0.13f, kFloor + 2.10f, kFront + 0.17f}, rgb(0xE8602C), Material::kCloth);
+    }
+    plan.trim({0.38f, kFloor + 1.95f, kFront + 0.12f}, {1.62f, kFloor + 2.15f, kFront + 0.19f}, rgb(0xF2B53C), Material::kCloth);
+    // Porch rail with a gap for the stairs.
+    const auto rail = [&](float x0, float z0, float x1, float z1) {
+        const bool alongX = std::fabs(x1 - x0) > std::fabs(z1 - z0);
+        plan.block({std::min(x0, x1) - 0.05f, kFloor + 0.82f, std::min(z0, z1) - 0.05f}, {std::max(x0, x1) + 0.05f, kFloor + 0.92f, std::max(z0, z1) + 0.05f}, post);
+        const float length = alongX ? std::fabs(x1 - x0) : std::fabs(z1 - z0);
+        const int bars = static_cast<int>(length / 0.30f);
+        for (int i = 0; i <= bars; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(bars);
+            const float bx = x0 + (x1 - x0) * t;
+            const float bz = z0 + (z1 - z0) * t;
+            plan.trim({bx - 0.03f, kFloor, bz - 0.03f}, {bx + 0.03f, kFloor + 0.84f, bz + 0.03f}, post, Material::kWood);
+        }
+        // Solid below, so nobody falls through between the bars.
+        plan.block({std::min(x0, x1) - 0.03f, kFloor + 0.10f, std::min(z0, z1) - 0.03f}, {std::max(x0, x1) + 0.03f, kFloor + 0.18f, std::max(z0, z1) + 0.03f}, post);
+    };
+    const float edge = kPorch - 0.12f;
+    rail(-hx + 0.1f, edge, -3.45f, edge);
+    rail(-1.55f, edge, hx - 0.1f, edge);
+    rail(-hx + 0.1f, kFront + 0.15f, -hx + 0.1f, edge);
+    rail(hx - 0.1f, kFront + 0.15f, hx - 0.1f, edge);
+    // Stairs with a stone at the bottom.
+    constexpr int kSteps = 9;
+    constexpr float kTread = 0.32f;
+    material_ = Material::kStone;
+    plan.block({-3.55f, -0.6f, kPorch + kTread * (kSteps - 1)}, {-1.45f, 0.14f, kPorch + kTread * kSteps + 0.7f}, rgb(0x9A98A0));
+    material_ = Material::kWood;
+    for (int i = 0; i < kSteps - 1; ++i) {
+        const float height = kFloor * static_cast<float>(kSteps - 1 - i) / kSteps;
+        const float at = kPorch + kTread * static_cast<float>(i);
+        plan.block({-3.35f, std::max(-0.3f, height - 0.42f), at}, {-1.65f, height, at + kTread}, i % 2 == 0 ? rgb(0xA8683A) : rgb(0x9C6034));
+    }
+    for (const float side : {-3.42f, -1.58f}) {
+        plan.trim({side - 0.07f, 0.14f, kPorch + kTread * kSteps - 0.35f}, {side + 0.07f, 1.10f, kPorch + kTread * kSteps - 0.21f}, post, Material::kWood);
+        for (int i = 0; i < kSteps; ++i) {
+            const float height = kFloor * static_cast<float>(kSteps - i) / kSteps;
+            const float at = kPorch + kTread * static_cast<float>(i);
+            plan.trim({side - 0.045f, height + 0.62f, at}, {side + 0.045f, height + 0.86f, at + kTread + 0.02f}, post, Material::kWood);
+            plan.trim({side - 0.045f, height - 0.52f, at}, {side + 0.045f, height - 0.16f, at + kTread + 0.02f}, dark, Material::kWood);
+        }
+    }
+    // A low bed, a chest and a mat.
+    plan.block({-4.3f, kFloor, -3.45f}, {-2.3f, kFloor + 0.38f, -2.05f}, rgb(0x8E4E2C));
+    plan.trim({-4.25f, kFloor + 0.38f, -3.40f}, {-2.35f, kFloor + 0.45f, -2.10f}, rgb(0xE9D9A6), Material::kCloth);
+    plan.block({3.4f, kFloor, -3.45f}, {4.35f, kFloor + 0.75f, -2.75f}, rgb(0x7A4226));
+    plan.trim({-0.9f, kFloor, -1.9f}, {1.5f, kFloor + 0.02f, -0.3f}, rgb(0xC23A3A), Material::kCloth);
+    plan.loot({-1.6f, kFloor, -0.4f});
+    plan.loot({2.6f, kFloor, -0.6f});
+    plan.loot({3.2f, kFloor, 2.6f});
+    plan.loot({0.2f, 0.0f, -2.2f});
+    // Ceiling, and steps inside the roof that make it solid.
+    const Color tiles = rgb(0xC94E28);
+    material_ = Material::kPlaster;
+    plan.block({-hx - 0.35f, top, kBack - 0.35f}, {hx + 0.35f, top + 0.10f, kPorch + 0.35f}, rgb(0x9C6236));
+    for (int i = 0; i < 5; ++i) {
+        const float t = static_cast<float>(i) / 5.0f;
+        const float half = 3.75f * (1.0f - t) * (i == 0 ? 1.0f : 0.86f);
+        plan.block({-5.0f, top + 0.10f + 2.2f * t, 0.05f - half}, {5.0f, top + 0.10f + 2.2f * (t + 0.2f), 0.05f + half}, tiles);
+    }
+    const Vec3 middle = plan.at({0.0f, top + 0.12f, 0.05f});
+    const float turn = static_cast<float>(quarterTurns & 3) * kPi * 0.5f;
+    decorations_.push_back({Decoration::Kind::kKhmerRoof, middle, 3.0f, turn, 0});
+    // Jars beside the stairs, a banana plant at the corner.
+    const Vec3 jar = plan.at({5.6f, 0.0f, 2.8f});
+    const Vec3 second = plan.at({5.7f, 0.0f, 1.4f});
+    for (const auto& [at, size] : {std::pair{jar, 1.15f}, std::pair{second, 0.85f}}) {
+        decorations_.push_back({Decoration::Kind::kJar, {at.x, groundAt(at.x, at.z), at.z}, size, 0.0f, static_cast<int>(decorations_.size())});
+        addPillar({at.x, at.z, 0.50f * size, ground - 0.5f, groundAt(at.x, at.z) + 1.04f * size});
+    }
+    const Vec3 banana = plan.at({-6.3f, 0.0f, 0.6f});
+    decorations_.push_back({Decoration::Kind::kBanana, {banana.x, groundAt(banana.x, banana.z), banana.z}, 4.6f, random() * 6.0f, static_cast<int>(random() * 90.0f)});
+    addPillar({banana.x, banana.z, 0.22f, ground - 0.5f, ground + 2.2f});
+    const bool sideways = (quarterTurns & 1) != 0;
+    reserve(x, z, sideways ? 7.4f : 6.6f, sideways ? 6.6f : 7.4f);
+}
+
+void WorldMap::buildKhmerPhum(const Place& place) {
+    // Houses in a loose ring, stairs towards the middle.
+    struct Yard {
+        float x, z;
+        int turns;
+    };
+    // Turn 0 looks south (+z), 1 east, 2 north, 3 west.
+    const Yard yards[] = {{-13.0f, -27.0f, 0}, {8.0f, -29.0f, 0}, {29.0f, -14.0f, 3}, {30.0f, 9.0f, 3},
+                          {13.0f, 29.0f, 2},   {-9.0f, 30.0f, 2}, {-31.0f, 15.0f, 1}, {-32.0f, -8.0f, 1}};
+    for (const Yard& yard : yards) {
+        khmerHouse(place.x + yard.x, place.z + yard.z, yard.turns);
+    }
+    // Fences between the yards, open towards the paths.
+    const float x = place.x;
+    const float z = place.z;
+    fence(x - 2.5f, z - 36.0f, x - 2.5f, z - 24.0f);
+    fence(x - 22.0f, z - 36.5f, x - 4.0f, z - 36.5f);
+    fence(x + 18.5f, z - 38.0f, x + 18.5f, z - 26.0f);
+    fence(x + 38.5f, z - 3.0f, x + 25.0f, z - 3.0f);
+    fence(x + 2.5f, z + 37.0f, x + 2.5f, z + 25.0f);
+    fence(x - 26.0f, z + 38.5f, x - 4.0f, z + 38.5f);
+    fence(x - 40.0f, z + 3.5f, x - 27.0f, z + 3.5f);
+    // A well in the middle, hay, and a table below the trees.
+    material_ = Material::kStone;
+    const float ground = groundAt(x, z);
+    for (const auto& [a, b, c, d] : {std::array{-1.1f, -1.1f, 1.1f, -0.8f}, std::array{-1.1f, 0.8f, 1.1f, 1.1f}, std::array{-1.1f, -0.8f, -0.8f, 0.8f}, std::array{0.8f, -0.8f, 1.1f, 0.8f}}) {
+        addBlock({x + a, ground - 0.4f, z + b}, {x + c, ground + 0.85f, z + d}, rgb(0x9A98A0));
+    }
+    addBlock({x - 0.8f, ground - 0.4f, z - 0.8f}, {x + 0.8f, ground + 0.30f, z + 0.8f}, rgb(0x3E8FC4));
+    material_ = Material::kWood;
+    addBlock({x - 1.05f, ground + 0.85f, z - 0.08f}, {x - 0.89f, ground + 2.3f, z + 0.08f}, rgb(0x7A4226));
+    addBlock({x + 0.89f, ground + 0.85f, z - 0.08f}, {x + 1.05f, ground + 2.3f, z + 0.08f}, rgb(0x7A4226));
+    addBlock({x - 1.3f, ground + 2.3f, z - 0.12f}, {x + 1.3f, ground + 2.46f, z + 0.12f}, rgb(0x7A4226));
+    reserve(x, z, 2.2f, 2.2f);
+    lootSpots_.push_back({x + 2.6f, ground, z + 1.0f});
+    const auto put = [&](Decoration::Kind kind, float px, float pz, float size, float radius, float solid) {
+        if (!isFree(px, pz, radius, radius, 0.3f) || roadDistance(px, pz) < 3.0f || groundAt(px, pz) < 2.2f) {
+            return false;
+        }
+        const float base = groundAt(px, pz);
+        decorations_.push_back({kind, {px, base - 0.05f, pz}, size, random() * 2.0f * kPi, static_cast<int>(random() * 900.0f)});
+        addPillar({px, pz, solid, base - 0.5f, base + size * (kind == Decoration::Kind::kHay ? 1.5f : 0.9f)});
+        reserve(px, pz, radius, radius);
+        return true;
+    };
+    for (int tries = 0, left = 4; tries < 200 && left > 0; ++tries) {
+        const float a = random() * 2.0f * kPi;
+        const float r = 9.0f + 10.0f * random();
+        left -= put(Decoration::Kind::kHay, x + std::cos(a) * r, z + std::sin(a) * r, 1.5f + 0.5f * random(), 1.6f, 1.35f) ? 1 : 0;
+    }
+    for (int tries = 0, left = 12; tries < 400 && left > 0; ++tries) {
+        const float a = random() * 2.0f * kPi;
+        const float r = 8.0f + 36.0f * random();
+        left -= put(Decoration::Kind::kBanana, x + std::cos(a) * r, z + std::sin(a) * r, 3.4f + 1.6f * random(), 0.8f, 0.2f) ? 1 : 0;
+    }
+    // Sugar palms in the village and far out in the fields.
+    for (int tries = 0, left = 64; tries < 3000 && left > 0; ++tries) {
+        const float a = random() * 2.0f * kPi;
+        const float r = 6.0f + 95.0f * std::sqrt(random());
+        left -= put(Decoration::Kind::kSugarPalm, x + std::cos(a) * r, z + std::sin(a) * r, 9.0f + 5.5f * random(), 0.6f, 0.30f) ? 1 : 0;
+    }
+    // Rice fields with low walls of earth around them.
+    material_ = Material::kGround;
+    for (int row = 0; row < 2; ++row) {
+        for (int column = 0; column < 4; ++column) {
+            const float fx = x + 52.0f + 13.0f * static_cast<float>(column % 2) + (column > 1 ? -118.0f : 0.0f);
+            const float fz = z - 20.0f + 15.0f * static_cast<float>(row) + (column > 1 ? 4.0f : 0.0f);
+            const float base = groundAt(fx, fz);
+            if (base < 2.0f || groundNormalAt(fx, fz).y < 0.985f || !isFree(fx, fz, 6.0f, 6.6f, 0.4f)) {
+                continue;
+            }
+            for (int k = 0; k < 9; ++k) {
+                const float at = fz - 5.6f + 1.4f * static_cast<float>(k);
+                const float here = groundAt(fx, at);
+                addBlock({fx - 5.4f, here - 0.5f, at - 0.45f}, {fx + 5.4f, here + 0.24f, at + 0.45f}, k % 2 == 0 ? rgb(0x8CC63C) : rgb(0xA6D24E));
+            }
+            reserve(fx, fz, 6.0f, 6.6f);
+        }
+    }
+}
+
 void WorldMap::buildWaitingIsland(const Place& place) {
     // Two houses, a shooting range with a table of weapons, crates and containers to climb on.
     const float ground = groundAt(0.0f, -18.0f);
@@ -1148,6 +1405,14 @@ void WorldMap::buildWaitingIsland(const Place& place) {
         lootSpots_.push_back({x + 0.9f, ground, -13.4f});
     }
     reserve(0.0f, -15.0f, 13.0f, 3.0f);
+    // All weapons in four rows, sorted like the armory.
+    weaponStands_.clear();
+    for (int i = 0; i < 40; ++i) {
+        const float x = -10.8f + 2.4f * static_cast<float>(i % 10);
+        const float z = -11.4f + 2.3f * static_cast<float>(i / 10);
+        weaponStands_.push_back({x, groundAt(x, z), z});
+    }
+    reserve(0.0f, -8.0f, 13.0f, 4.6f);
     house(place.x - 35.0f, place.z - 6.0f, 12.4f, 10.0f, 2, 1);
     house(place.x + 37.0f, place.z - 8.0f, 12.4f, 10.0f, 1, 3);
     // Targets at 12, 24 and 36 meters. They look at the tables.
@@ -1192,12 +1457,13 @@ void WorldMap::generate(Kind kind) {
     footprints_.clear();
     lootSpots_.clear();
     stands_.clear();
+    weaponStands_.clear();
     buckets_.assign(static_cast<std::size_t>(kBuckets * kBuckets), {});
     places_ = {
         {"Market Town", 20.0f, 40.0f, 62.0f, 7.0f},     {"Blue Harbor", -243.0f, 125.0f, 40.0f, 2.2f},
         {"Old Temple", 150.0f, -185.0f, 34.0f, 17.0f},  {"Pine Camp", -175.0f, -180.0f, 28.0f, 12.0f},
         {"Sunny Farm", 82.0f, 196.0f, 36.0f, 6.0f},    {"Lighthouse Point", 268.0f, 70.0f, 24.0f, 13.0f},
-        {"Signal Hill", -42.0f, -98.0f, 18.0f, 44.0f},
+        {"Signal Hill", -42.0f, -98.0f, 18.0f, 44.0f},   {"Khmer Phum", -106.0f, 208.0f, 47.0f, 5.0f},
     };
 
     if (kind == Kind::kWaiting) {
@@ -1224,6 +1490,7 @@ void WorldMap::generate(Kind kind) {
     buildFarm(places_[4]);
     buildLighthouse(places_[5]);
     buildSignalHill(places_[6]);
+    buildKhmerPhum(places_[7]);
     scatterHouses();
     choosePlacesToPark();
     scatterNature();

@@ -1,6 +1,7 @@
 #include "scenes/hero.h"
 
 #include <cmath>
+#include <string_view>
 #include <utility>
 
 namespace totoyo {
@@ -68,7 +69,7 @@ Vec3 headShape(Vec3 p) {
     return p;
 }
 
-void buildHead(MeshBuilder& b, Color accent, Color hair) {
+void buildHead(MeshBuilder& b, Color accent, Color hair, bool mask) {
     const Color shade = mix(hair, rgb(0x5A6AA8), 0.30f);
     // The joint is at the base of the neck.
     b.material(Material::kSkin);
@@ -114,18 +115,30 @@ void buildHead(MeshBuilder& b, Color accent, Color hair) {
                  {-0.030f, 0.037f}},
                 0.005f);
     }
-    // Black half mask: a slightly larger copy of the face, hidden inside the head elsewhere.
     b.place(Mat4::identity());
+    if (!mask) {
+        // A small nose and a calm smile.
+        b.material(Material::kSkin);
+        b.paint(kSkin, 0.10f);
+        b.ball({0.0f, 0.158f, 0.139f}, {0.008f, 0.013f, 0.011f}, 8, 6);
+        b.material(Material::kPlain);
+        b.paint(rgb(0x9C4F4A), 0.5f);
+        b.tube({{-0.017f, 0.1165f, 0.1295f}, {0.0f, 0.1135f, 0.1345f}, {0.020f, 0.1185f, 0.1290f}}, [](float v) { return 0.0022f + 0.0012f * std::sin(v * 3.14f); }, 5);
+    }
+    // Black half mask: a slightly larger copy of the face, hidden inside the head elsewhere.
     b.material(Material::kCloth);
     b.paint(rgb(0x22222B));
-    b.ball(middle, radii, 40, 34, true, [](Vec3 p) {
+    const auto cover = [](Vec3 p) {
         const float edge = -0.10f + 0.16f * std::fmax(0.0f, p.z) - 0.10f * std::fabs(p.x);
         const bool covers = p.y < edge && p.z > -0.35f;
         const float nose = std::exp(-(p.x * p.x * 26.0f + (p.y + 0.18f) * (p.y + 0.18f) * 30.0f));
         p = headShape(p) * (covers ? 1.035f : 0.93f);
         p.z += covers ? nose * 0.075f : 0.0f;
         return p;
-    });
+    };
+    if (mask) {
+        b.ball(middle, radii, 40, 34, true, cover);
+    }
 
     // Hair: a cap, then layers of locks that lie on the head and flick out at the tips.
     b.material(Material::kHair);
@@ -239,6 +252,180 @@ void buildChest(MeshBuilder& b, Color cloth, Color accent) {
     }
 }
 
+const Color kTrim = rgb(0xE0B24A);
+
+// Upper part of a long coat: open at the neck, two rows of buttons, a collar that stands up.
+void buildCoatChest(MeshBuilder& b, Color cloth, Color accent) {
+    const Color deep = mix(accent, kInk, 0.45f);
+    b.place(Mat4::identity());
+    b.material(Material::kCloth);
+    b.paint(cloth);
+    const auto body = [](Vec3 p) {
+        const float across = std::sqrt(p.x * p.x + p.z * p.z);
+        const float y = p.y;
+        float wide = 0.86f + 0.17f * std::sin((y + 1.0f) * 1.15f);
+        if (y > 0.42f) {
+            wide -= (y - 0.42f) * (y - 0.42f) * 1.55f;
+        }
+        const float round = std::fmin(1.0f, across * 2.3f) / std::fmax(across, 0.001f);
+        return Vec3{p.x * wide * round, y, p.z * wide * round};
+    };
+    b.ball({0.0f, 0.225f, 0.0f}, {0.176f, 0.245f, 0.118f}, 30, 22, true, body);
+    // Black shirt with an open neck.
+    b.paint(rgb(0x1A1A22));
+    b.place(Mat4::translation({0.0f, 0.340f, 0.1015f}) * Mat4::rotationX(-0.20f));
+    b.plate({{-0.052f, 0.110f}, {0.0f, -0.075f}, {0.052f, 0.110f}}, 0.024f);
+    b.material(Material::kSkin);
+    b.paint(kSkin, 0.10f);
+    b.place(Mat4::translation({0.0f, 0.385f, 0.1005f}) * Mat4::rotationX(-0.24f));
+    b.plate({{-0.026f, 0.065f}, {0.0f, -0.035f}, {0.026f, 0.065f}}, 0.024f);
+    b.material(Material::kCloth);
+    for (const float side : {-1.0f, 1.0f}) {
+        // Wide lapels with a gold line.
+        const Mat4 place = Mat4::translation({0.052f * side, 0.335f, 0.1100f}) * Mat4::rotationY(0.34f * side) * Mat4::rotationX(-0.17f) *
+                           Mat4::scaling({side, 1.0f, 1.0f});
+        const auto lapel = [&](float grow, float depth, Color color) {
+            b.place(place * Mat4::translation({0.0f, 0.0f, depth}));
+            b.paint(color);
+            b.plate({{-0.022f - grow, 0.112f + grow}, {0.030f + grow, 0.100f + grow}, {0.062f + grow, 0.040f}, {0.034f + grow, 0.028f}, {0.044f + grow, 0.012f},
+                     {-0.050f - grow, -0.118f - grow}}, 0.012f);
+        };
+        lapel(0.0045f, -0.002f, kTrim);
+        lapel(0.0f, 0.002f, deep);
+        // Buttons.
+        b.material(Material::kMetal);
+        b.paint(kTrim);
+        for (int i = 0; i < 3; ++i) {
+            const float y = 0.205f - 0.055f * static_cast<float>(i);
+            b.place(Mat4::translation({(0.062f - 0.006f * static_cast<float>(i)) * side, y, 0.1085f}) * Mat4::rotationX(1.5707963f));
+            b.cylinder({0.0f, -0.004f, 0.0f}, 0.014f, 0.0105f, 0.0085f, 10);
+        }
+        b.material(Material::kCloth);
+    }
+    // Seam in the middle and a star on the back.
+    b.place(Mat4::translation({0.0f, 0.150f, 0.1145f}));
+    b.paint(mix(cloth, accent, 0.35f));
+    b.box({-0.012f, 0.0f, 0.0f}, {0.004f, 0.19f, 0.006f});
+    b.paint(kTrim);
+    for (int k = 0; k < 4; ++k) {
+        const float a = static_cast<float>(k) * 1.5707963f;
+        const auto at = [](float turn, float r) { return Point2{std::sin(turn) * r, std::cos(turn) * r}; };
+        b.place(Mat4::translation({0.0f, 0.285f, -0.1185f}) * Mat4::rotationY(3.14159f));
+        b.plate({{0.0f, 0.0f}, at(a + 0.7854f, 0.016f), at(a, k % 2 == 0 ? 0.072f : 0.046f), at(a - 0.7854f, 0.016f)}, 0.007f);
+    }
+    // Collar: high at the back, open in front.
+    b.place(Mat4::identity());
+    for (int layer = 0; layer < 2; ++layer) {
+        b.paint(layer == 0 ? deep : kTrim);
+        std::vector<Vec3> collar;
+        for (int i = 0; i <= 18; ++i) {
+            const float a = 0.62f + static_cast<float>(i) / 18.0f * (6.2831853f - 1.24f);
+            const float back = 0.5f - 0.5f * std::cos(a);
+            collar.push_back({std::sin(a) * (0.082f + 0.006f * static_cast<float>(layer)), 0.438f + back * 0.030f + 0.036f * static_cast<float>(layer),
+                              std::cos(a) * 0.080f - 0.006f});
+        }
+        b.tube(collar, [layer](float) { return layer == 0 ? 0.031f : 0.0065f; }, 10);
+    }
+}
+
+void buildCoatUpperArm(MeshBuilder& b, Color cloth, Color accent, const Mat4& mirror) {
+    b.material(Material::kCloth);
+    b.paint(cloth);
+    b.ball({0.0f, -0.105f, 0.0f}, {0.066f, 0.170f, 0.069f}, 18, 14, true, [](Vec3 p) {
+        const float across = std::sqrt(p.x * p.x + p.z * p.z);
+        const float wide = p.y > 0.3f ? std::sqrt(std::fmax(0.0f, 1.0f - (p.y - 0.3f) * (p.y - 0.3f) * 2.0f)) : 0.96f;
+        const float round = std::fmin(1.0f, across * 2.6f) / std::fmax(across, 0.001f);
+        return Vec3{p.x * wide * round, p.y, p.z * wide * round};
+    });
+    // Shoulder board with gold edges and short fringes.
+    b.material(Material::kMetal);
+    b.place(mirror * Mat4::translation({0.018f, 0.052f, 0.0f}) * Mat4::rotationZ(-0.42f));
+    b.paint(kTrim);
+    b.box({0.0f, 0.0f, 0.0f}, {0.112f, 0.016f, 0.100f}, 0.94f, 0.94f);
+    b.paint(mix(accent, kInk, 0.45f));
+    b.box({0.0f, 0.009f, 0.0f}, {0.090f, 0.012f, 0.076f});
+    b.paint(kTrim);
+    b.box({0.020f, 0.017f, 0.0f}, {0.026f, 0.010f, 0.026f});
+    for (int i = 0; i < 6; ++i) {
+        b.box({0.054f, -0.020f, -0.040f + 0.016f * static_cast<float>(i)}, {0.009f, 0.034f, 0.010f});
+    }
+    b.place(mirror);
+}
+
+void buildCoatForearm(MeshBuilder& b, Color cloth, Color accent) {
+    const Color deep = mix(accent, kInk, 0.45f);
+    b.material(Material::kCloth);
+    b.paint(cloth);
+    b.ball({0.0f, 0.0f, 0.0f}, {0.058f, 0.050f, 0.060f}, 14, 8);
+    b.cylinder({0.0f, -0.075f, 0.0f}, 0.085f, 0.061f, 0.057f, 16);
+    // Rolled sleeve with a gold line, then the bare arm.
+    b.paint(deep);
+    b.cylinder({0.0f, -0.118f, 0.0f}, 0.052f, 0.064f, 0.063f, 16);
+    b.paint(kTrim);
+    b.cylinder({0.0f, -0.074f, 0.0f}, 0.008f, 0.0655f, 0.0650f, 16);
+    b.material(Material::kSkin);
+    b.paint(kSkin, 0.10f);
+    b.cylinder({0.0f, -0.250f, 0.0f}, 0.150f, 0.029f, 0.040f, 14);
+    b.ball({0.0f, -0.268f, 0.004f}, {0.024f, 0.040f, 0.036f}, 12, 8);
+    for (int i = 0; i < 4; ++i) {
+        const float z = 0.030f - static_cast<float>(i) * 0.0175f;
+        const float low = i == 0 || i == 3 ? 0.004f : 0.0f;
+        b.tube({{0.004f, -0.292f + low, z}, {-0.006f, -0.318f + low, z}, {-0.026f, -0.316f + low, z}, {-0.030f, -0.296f + low, z}},
+               [](float v) { return 0.0088f - 0.0014f * v; }, 7);
+    }
+    b.tube({{-0.004f, -0.262f, 0.034f}, {-0.018f, -0.284f, 0.046f}, {-0.030f, -0.300f, 0.040f}},
+           [](float v) { return 0.0098f - 0.002f * v; }, 7);
+}
+
+// A quarter of the coat below the belt, from one angle to another. 0 is the front, positive is left.
+void buildCoatTail(MeshBuilder& b, float from, float to, float length, Color cloth, Color accent) {
+    constexpr int kAcross = 7;
+    constexpr int kDown = 8;
+    b.material(Material::kCloth);
+    const auto at = [&](int i, int k, float inside) {
+        const float u = static_cast<float>(i) / kAcross;
+        const float v = static_cast<float>(k) / kDown;
+        const float a = from + (to - from) * u;
+        const float fold = 0.010f * v * std::sin(u * 12.5f);
+        // Goes out over the hips at once, so the legs never come through.
+        const float wide = 1.0f + 0.50f * std::pow(v, 1.15f) + 0.24f * (1.0f - std::exp(-v * 16.0f));
+        // The hem is lowest at the outer corners.
+        const float low = length * (1.0f - 0.10f * std::fabs(u - 0.5f));
+        return Vec3{std::sin(a) * (0.171f * wide + fold - inside), 0.030f - low * v, std::cos(a) * (0.124f * wide + 0.02f * v + fold - inside)};
+    };
+    for (int k = 0; k < kDown; ++k) {
+        // White above, violet at the hem like the evening sky.
+        const float v = (static_cast<float>(k) + 0.5f) / kDown;
+        const Color outside = mix(cloth, accent, std::fmax(0.0f, v - 0.45f) * 1.35f);
+        for (int i = 0; i < kAcross; ++i) {
+            b.paint(outside);
+            b.quad(at(i, k, 0.0f), at(i, k + 1, 0.0f), at(i + 1, k + 1, 0.0f), at(i + 1, k, 0.0f));
+            b.paint(mix(accent, kInk, 0.55f));
+            b.quad(at(i + 1, k, 0.008f), at(i + 1, k + 1, 0.008f), at(i, k + 1, 0.008f), at(i, k, 0.008f));
+        }
+        for (const int i : {0, kAcross}) {
+            // Gold along the edges.
+            b.paint(kTrim);
+            const Vec3 a = at(i, k, -0.002f);
+            const Vec3 c = at(i, k + 1, -0.002f);
+            b.tube({a, c}, [](float) { return 0.0048f; }, 5);
+        }
+    }
+}
+
+void buildBoot(MeshBuilder& b, Color accent) {
+    b.material(Material::kCloth);
+    b.paint(rgb(0x1B1B23));
+    b.ball({0.0f, -0.060f, 0.0f}, {0.080f, 0.110f, 0.084f}, 18, 12);
+    b.cylinder({0.0f, -0.380f, 0.0f}, 0.270f, 0.054f, 0.070f, 18);
+    b.material(Material::kMetal);
+    b.paint(kTrim);
+    b.cylinder({0.0f, -0.128f, 0.0f}, 0.012f, 0.0730f, 0.0740f, 18);
+    b.box({0.0f, -0.108f, 0.072f}, {0.030f, 0.050f, 0.012f}, 0.5f, 1.0f);
+    b.paint(mix(accent, kInk, 0.3f));
+    b.cylinder({0.0f, -0.330f, 0.0f}, 0.020f, 0.0590f, 0.0600f, 16);
+}
+
 void buildUpperArm(MeshBuilder& b, Color cloth, Color accent) {
     b.material(Material::kCloth);
     b.paint(cloth);
@@ -292,7 +479,7 @@ void buildForearm(MeshBuilder& b, Color accent) {
            [](float v) { return 0.0098f - 0.002f * v; }, 7);
 }
 
-void buildThigh(MeshBuilder& b, Color cloth, Color accent) {
+void buildThigh(MeshBuilder& b, Color cloth, Color accent, bool pocket) {
     b.material(Material::kCloth);
     b.paint(cloth);
     // Loose trousers with folds that get deeper towards the knee.
@@ -304,6 +491,9 @@ void buildThigh(MeshBuilder& b, Color cloth, Color accent) {
         const float round = std::fmin(1.0f, across * 2.2f) / std::fmax(across, 0.001f);
         return Vec3{p.x * wide * round, p.y, p.z * wide * round};
     });
+    if (!pocket) {
+        return;
+    }
     // Cargo pocket with a flap, and a strap with a buckle.
     b.box({0.092f, -0.275f, 0.0f}, {0.040f, 0.140f, 0.112f}, 0.92f, 0.94f);
     b.paint(mix(cloth, rgb(0xFFFFFF), 0.10f));
@@ -444,9 +634,10 @@ void Hero::buildFar(const Item& outfit, Color hair) {
 
 void Hero::build(const Item& outfit, const Item& blade, Color hair) {
     far_ = false;
+    coat_ = std::string_view(outfit.id) == "captain";
     const Color cloth = outfit.main;
     const Color accent = outfit.accent;
-    const Color trousers = mix(cloth, rgb(0x14141C), 0.45f);
+    const Color trousers = coat_ ? rgb(0x1A1A22) : mix(cloth, rgb(0x14141C), 0.45f);
     bladeLight_ = blade.accent.toVec3();
 
     const auto make = [this](Part part, const auto& build) {
@@ -454,8 +645,14 @@ void Hero::build(const Item& outfit, const Item& blade, Color hair) {
         build(builder);
         parts_[part].upload(builder);
     };
-    make(kHead, [&](MeshBuilder& b) { buildHead(b, accent, hair); });
-    make(kChest, [&](MeshBuilder& b) { buildChest(b, cloth, accent); });
+    make(kHead, [&](MeshBuilder& b) { buildHead(b, accent, hair, !coat_); });
+    make(kChest, [&](MeshBuilder& b) {
+        if (coat_) {
+            buildCoatChest(b, cloth, accent);
+        } else {
+            buildChest(b, cloth, accent);
+        }
+    });
     make(kHips, [&](MeshBuilder& b) {
         b.material(Material::kCloth);
         b.paint(trousers);
@@ -484,11 +681,37 @@ void Hero::build(const Item& outfit, const Item& blade, Color hair) {
                 build(b);
             });
         };
-        pair(kUpperArmLeft, [&](MeshBuilder& b) { buildUpperArm(b, cloth, accent); });
-        pair(kForearmLeft, [&](MeshBuilder& b) { buildForearm(b, accent); });
-        pair(kThighLeft, [&](MeshBuilder& b) { buildThigh(b, trousers, accent); });
-        pair(kShinLeft, [&](MeshBuilder& b) { buildShin(b, trousers); });
-        pair(kFootLeft, [&](MeshBuilder& b) { buildFoot(b, accent, mirror); });
+        pair(kUpperArmLeft, [&](MeshBuilder& b) {
+            if (coat_) {
+                buildCoatUpperArm(b, cloth, accent, mirror);
+            } else {
+                buildUpperArm(b, cloth, accent);
+            }
+        });
+        pair(kForearmLeft, [&](MeshBuilder& b) {
+            if (coat_) {
+                buildCoatForearm(b, cloth, accent);
+            } else {
+                buildForearm(b, accent);
+            }
+        });
+        pair(kThighLeft, [&](MeshBuilder& b) { buildThigh(b, trousers, accent, !coat_); });
+        pair(kShinLeft, [&](MeshBuilder& b) {
+            if (coat_) {
+                buildBoot(b, accent);
+            } else {
+                buildShin(b, trousers);
+            }
+        });
+        pair(kFootLeft, [&](MeshBuilder& b) { buildFoot(b, coat_ ? rgb(0x2A2A34) : accent, mirror); });
+        if (coat_) {
+            const float s = side == 0 ? 1.0f : -1.0f;
+            const auto tail = [&](Part left, float from, float to, float length) {
+                make(static_cast<Part>(left + side), [&](MeshBuilder& b) { buildCoatTail(b, std::fmin(from * s, to * s), std::fmax(from * s, to * s), length, cloth, accent); });
+            };
+            tail(kTailFrontLeft, 0.42f, 1.62f, 0.60f);
+            tail(kTailBackLeft, 1.60f, 3.12f, 0.66f);
+        }
     }
     make(kScarf, [&](MeshBuilder& b) {
         // One tail of cloth. It is drawn twice and moves in the wind.
@@ -699,8 +922,7 @@ Vec3 Hero::muzzle(const Mat4& place, const HeroPose& pose) {
     HeroPose aimed = pose;
     aimed.ready = 1.0f;
     return weaponPlace(place, jointsOf(place, aimed), aimed)
-        .transformPoint(pose.held == HeroPose::Held::kRifle ? GearModels::kRifleMuzzle
-                                                            : GearModels::kPistolMuzzle);
+        .transformPoint(GearModels::muzzleOf(pose.gun));
 }
 
 void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
@@ -713,31 +935,52 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     part(kHips, hips);
     part(kChest, chest);
     part(kHead, joints.head);
+    if (coat_ && !far_) {
+        // The coat hangs down by itself. Legs push it, and running lets it fly behind.
+        const float upright = -pose.hipsLean * 0.75f;
+        const float wave = std::sin(pose.breath * 2.0f) * 0.02f;
+        for (int side = 0; side < 2; ++side) {
+            const float ahead = std::fmax(0.0f, pose.legSwing[side]);
+            const float behind = std::fmax(0.0f, std::fmax(-pose.legSwing[side], pose.knee[side] * 0.55f - ahead * 0.9f));
+            const float fly = std::fmin(0.55f, pose.spineLean * 1.1f + pose.knee[side] * 0.10f);
+            const float out = side == 0 ? 1.0f : -1.0f;
+            const Mat4 belt = hips * Mat4::rotationX(upright);
+            part(static_cast<Part>(kTailFrontLeft + side), belt * Mat4::rotationX(-std::fmin(1.5f, ahead * 1.08f + wave) + fly * 0.10f) * Mat4::rotationZ(0.05f * out));
+            part(static_cast<Part>(kTailBackLeft + side), belt * Mat4::rotationX(std::fmin(1.1f, behind * 0.75f + std::fmax(0.0f, fly)) + wave - std::fmax(0.0f, ahead - 1.0f) * 0.8f));
+        }
+    }
 
     const bool armed = gear != nullptr && pose.held != HeroPose::Held::kNothing;
     Mat4 weapon = Mat4::identity();
+    Mat4 second = Mat4::identity();
     Reload reload;
     if (armed) {
         const bool rifle = pose.held == HeroPose::Held::kRifle;
         weapon = weaponPlace(place, joints, pose);
         const float line = far_ ? 0.0f : 0.0045f;
-        if (far_) {
-            renderer.mesh((*gear)[rifle ? Gear::kRifle : Gear::kPistol], weapon);
+        const Gun& gun = gunOf(pose.gun);
+        const bool apart = gun.magazine > 0 && gun.ammo != Ammo::kNone;
+        if (far_ || !apart) {
+            renderer.mesh(gear->gun(pose.gun), weapon, line);
         } else {
             reload = reloadAt(pose);
-            renderer.mesh((*gear)[rifle ? Gear::kRifleBody : Gear::kPistol], weapon, line);
-            const Mesh& magazine = (*gear)[rifle ? Gear::kRifleMagazine : Gear::kPistolMagazine];
-            if (reload.magazine && (rifle || pose.reload > 0.0f)) {
+            renderer.mesh(gear->gunBody(pose.gun), weapon, line);
+            const Mesh& magazine = gear->gunMagazine(pose.gun);
+            if (reload.magazine) {
                 renderer.mesh(magazine, weapon * reload.magazinePlace, line);
             }
             if (reload.dropped) {
                 renderer.mesh(magazine, weapon * reload.droppedPlace, line);
             }
-            if (rifle) {
-                renderer.mesh((*gear)[pose.sight == 0 ? Gear::kRedDot
-                                                      : static_cast<Gear>(static_cast<int>(Gear::kScope2) + pose.sight - 1)],
-                              weapon, line);
-            }
+        }
+        if (rifle && !far_ && (pose.sight > 0 || pose.gun == kDragonId)) {
+            renderer.mesh((*gear)[pose.sight == 0 ? Gear::kRedDot
+                                                  : static_cast<Gear>(static_cast<int>(Gear::kScope2) + pose.sight - 1)],
+                          weapon, line);
+        }
+        if (pose.gun == kDualId) {
+            second = weapon * Mat4::translation({0.21f, 0.0f, 0.0f});
+            renderer.mesh(gear->gun(pose.gun), second, line);
         }
     }
 
@@ -756,7 +999,13 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
                 grip = far_ ? (rifle ? GearModels::kRifleFront : Vec3{0.026f, -0.045f, 0.004f}) : reload.hand;
             }
             const Vec3 out = turnOnly(place).transformDirection({0.75f * sign, -1.0f, -0.15f});
+            if (pose.draw > 0.0f && side == 1 && gunOf(pose.gun).shot == Shot::kArrow) {
+                grip.z -= 0.16f * pose.draw;  // pulls the string
+            }
             Vec3 target = weapon.transformPoint(grip);
+            if (side == 0 && pose.gun == kDualId) {
+                target = second.transformPoint({-0.012f, -0.035f, -0.015f});
+            }
             if (side == 0 && !far_) {
                 target = mix(target, chest.transformPoint({0.20f, -0.02f, 0.10f}), reload.belt);
             }
@@ -788,7 +1037,11 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
                           Mat4::translation({0.0f, -0.075f, 0.0f}),
                       outline);
     }
-    for (int i = 0; i < 2 && !far_; ++i) {
+    if (gear != nullptr && pose.melee != kFistsId && !armed && pose.inHand < 0) {
+        // Points forward when the arm hangs down, back when it is raised for a blow.
+        renderer.mesh(gear->gun(pose.melee), rightHand * Mat4::rotationX(1.15f), outline);
+    }
+    for (int i = 0; i < 2 && !far_ && !coat_; ++i) {
         const float flutter = std::sin(pose.breath * 2.0f + static_cast<float>(i) * 1.4f);
         part(kScarf, chest * Mat4::translation({-0.085f, 0.430f, -0.100f}) *
                          Mat4::rotationY(-2.25f + static_cast<float>(i) * 0.38f) *
@@ -807,12 +1060,12 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     }
     const float behind = pose.pack > 0 ? -0.165f - thick : -0.170f;
     if (gear != nullptr && pose.rifleOnBack) {
-        renderer.mesh((*gear)[Gear::kRifle],
+        renderer.mesh(gear->gun(pose.backGun),
                       chest * Mat4::translation({0.03f, 0.18f, behind}) * Mat4::rotationZ(-0.55f) *
                           Mat4::rotationX(-1.5707963f) * Mat4::rotationZ(1.5707963f),
                       outline);
     }
-    if (far_ || armed || pose.rifleOnBack || (pose.pack > 0 && !pose.bladeInHand)) {
+    if (far_ || armed || pose.rifleOnBack || pose.melee != kFistsId || (pose.pack > 0 && !pose.bladeInHand)) {
         return;  // guns take the place of the sword
     }
     const Mat4 blade =

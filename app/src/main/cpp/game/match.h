@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "audio/sounds.h"
+#include "game/airdrops.h"
 #include "game/battle.h"
 #include "game/bots.h"
 #include "render/scene_renderer.h"
@@ -42,6 +43,7 @@ struct MatchModels {
     std::array<Mesh, kDrops.size()> comets;
     std::array<Mesh, kDrops.size()> waves;
     Mesh plus;
+    Mesh redSmoke;
     Mesh wall;  // edge of the safe zone, 1 wide and 1 high
 
     void build();
@@ -117,6 +119,9 @@ public:
     // The vehicle that the player drives, or none.
     const Vehicle* driving() const { return driving_ < 0 ? nullptr : &vehicles_[static_cast<std::size_t>(driving_)]; }
     std::vector<Vehicle>& vehicles() { return vehicles_; }
+    Airdrops& airdrops() { return airdrops_; }
+    // Marks on the compass for enemies who shoot or run.
+    std::size_t compassMarks() const;
     // Volume and pitch of the engine.
     float engineVolume() const;
     float enginePitch() const;
@@ -165,6 +170,13 @@ private:
     void getOut();
     void updateVehicles(float stepSeconds);
     void updateRadar(float stepSeconds);
+    void updateAirdrops(float stepSeconds);
+    void updateNoises(float stepSeconds);
+    void drawAirdrops(SceneRenderer& renderer, const MatchModels& models, bool solid) const;
+    void drawNoises(Ui& ui) const;
+    void drawDropMarks(Ui& ui, const SceneRenderer& renderer) const;
+    // Weapons can be used: on the ground, and one of them while swimming.
+    bool armsFree() const;
     void drawScope(Ui& ui) const;
     void drawSpeed(Ui& ui) const;
     void drawRadar(Ui& ui, float x, float y, float radius, float reach) const;
@@ -195,7 +207,7 @@ private:
     bool canJumpOut() const;
     void drawCrosshair(Ui& ui) const;
     void drawHits(Ui& ui, const SceneRenderer& renderer) const;
-    void drawWeapons(Ui& ui) const;
+    void drawWeapons(Ui& ui, const Thumbnails& pictures) const;
     void drawNearby(Ui& ui, const Thumbnails& pictures) const;
     void drawHealth(Ui& ui) const;
     void drawCompass(Ui& ui) const;
@@ -237,6 +249,19 @@ private:
     int nearVehicle_ = -1;
     float sinceLook_ = 10.0f;  // seconds since the finger moved the camera
     std::array<float, Bots::kCount + 1> runOver_{};
+    // What was heard of each bot.
+    struct Noise {
+        Vec3 place;
+        float shot = 10.0f;  // seconds since then
+        float step = 10.0f;
+    };
+    static constexpr float kNoiseSeconds = 1.5f;
+    std::array<Noise, Bots::kCount> noises_{};
+    Airdrops airdrops_;
+    std::string news_;
+    float newsShown_ = 0.0f;
+    float shownY_ = 0.0f;      // height of the feet without the bumps of steps and stones
+    float shownRise_ = 0.0f;
     std::vector<Blip> blips_;
     float radarTurn_ = 0.0f;
     Vec3 lag_;                 // the camera follows a little behind the movement

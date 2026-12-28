@@ -95,6 +95,9 @@ void Game::openPopup(Popup popup) {
         bagTab_ = BagTab::kAll;
         bagChosen_ = {BagTile::Kind::kPack, Loot::kBackpack, save_.wornOn(Shelf::kPack), 1, true};
     }
+    if (popup == Popup::kArmory) {
+        armoryBack_ = popup_;
+    }
     popup_ = popup;
 }
 
@@ -249,6 +252,7 @@ void Game::handleBack() {
             go(Screen::kLobby);
         }
         popup_ = popup_ == Popup::kSettings   ? settingsBack_
+                 : popup_ == Popup::kArmory   ? armoryBack_
                  : popup_ == Popup::kControls ? Popup::kSettings
                                               : Popup::kNone;
     } else if (screen_ == Screen::kMatch) {
