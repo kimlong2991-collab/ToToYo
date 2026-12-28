@@ -60,6 +60,10 @@ public:
     // Soft light or shadow around a panel.
     void glow(Rect rect, Color color, float size, float radius = 0.0f, float slant = 0.0f);
     void polygon(const std::vector<Point2>& convexCorners, Color color);
+    // Four corners with their own colors, which run into each other.
+    void quad(const Point2 (&corners)[4], const Color (&colors)[4]);
+    // While on, everything adds light to what is behind it instead of covering it.
+    void setLight(bool light) { light_ = light; }
     // y is the middle of the capital letters.
     void text(std::string_view text, float x, float y, const TextStyle& style);
     void icon(Icon icon, float centerX, float centerY, float size, Color color);
@@ -95,6 +99,7 @@ private:
     GLuint indexBuffer_ = 0;
     GLuint atlas_ = 0;
     GLuint picture_ = 0;
+    bool light_ = false;
     std::vector<Vertex> vertices_;
     float pixelsPerUnit_ = 1.0f;
     float width_ = 1.0f;

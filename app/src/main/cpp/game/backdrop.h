@@ -19,6 +19,8 @@ public:
     // Takes the first of these PNG files that can be read. Does nothing if it is shown already.
     void show(const std::vector<std::string>& names, const Load& load);
     void destroy();
+    // Which part stays on screens of another shape: 0 left or top, 1 right or bottom.
+    void setFocus(float x, float y) { focusX_ = x; focusY_ = y; }
     bool ready() const { return texture_ != 0; }
     GLuint texture() const { return texture_; }
 
@@ -28,11 +30,13 @@ public:
     void drawIn(UiRenderer& ui, Rect rect, float opacity = 1.0f) const;
 
 private:
-    void part(UiRenderer& ui, Rect rect, float zoom, float moveX, float opacity) const;
+    void part(UiRenderer& ui, Rect rect, float zoom, float x, float y, float opacity) const;
 
     GLuint texture_ = 0;
     float shape_ = 2.0f;  // width by height
     std::string name_;
+    float focusX_ = 0.5f;
+    float focusY_ = 0.5f;
 };
 
 }  // namespace totoyo

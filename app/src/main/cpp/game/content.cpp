@@ -13,6 +13,7 @@
 #include "game/catalog.h"
 #include "game/finishes.h"
 #include "game/lucky.h"
+#include "game/rank.h"
 
 namespace totoyo {
 namespace {
@@ -100,6 +101,10 @@ bool addFinish(const Entry& e) {
     f.body = e.number("body", 0, 0, kGunBodies);
     f.drawOnly = e.number("draw_only", 0, 0, 1) == 1;
     // Something that costs nothing can always be owned.
+    f.diamonds = e.number("diamonds", 0, 0, 99999);
+    if (f.diamonds > 0) {
+        f.price = std::max(f.price, 1000);
+    }
     if (f.onlyDrawn()) {
         f.price = std::max(f.price, 1000);
     }
@@ -182,6 +187,7 @@ int Content::apply() {
         shelf->reset();
     }
     maps_ = {MapPlan::lighthouse()};
+    setSeasons({});
     int bad = 0;
     if (isOpen()) {
         // The large list first, then smaller ones like catalog-mine.txt. Later ones can change earlier things.
@@ -239,6 +245,7 @@ int Content::applyCatalog(const std::string& text) {
         }
     }
     int bad = 0;
+    std::vector<Season> seasons;
     // Finishes first: clothes may wear one of them.
     std::stable_partition(entries.begin(), entries.end(), [](const Entry& e) { return e.kind == "finish"; });
     for (const Entry& e : entries) {
@@ -254,6 +261,15 @@ int Content::applyCatalog(const std::string& text) {
             if (!addFinish(e)) {
                 refuse("needs a known pattern and quality");
             }
+            continue;
+        }
+        if (e.kind == "season") {
+            Season season{e.number("number", 0, 0, 9999), e.text("name", 24), dayOf(e.text("first")), dayOf(e.text("last"))};
+            if (season.number < 1 || season.first < 0 || season.last < season.first) {
+                refuse("needs number=, first= and last= like 2027-02-28");
+                continue;
+            }
+            seasons.push_back(std::move(season));
             continue;
         }
         Shelfful<Item>* shelf = e.kind == "clothes" ? &kOutfits : e.kind == "blade" ? &kBlades : e.kind == "pet" ? &kPets : e.kind == "sky" ? &kSkies
@@ -273,6 +289,10 @@ int Content::applyCatalog(const std::string& text) {
         item.like = base.id != nullptr && std::string(base.shape()) != item.id ? base.shape() : nullptr;
         item.main = e.color("main", base.main);
         item.accent = e.color("accent", base.accent);
+        item.diamonds = e.number("diamonds", 0, 0, 99999);
+        if (item.diamonds > 0) {
+            item.price = std::max(item.price, 1000);
+        }
         if (e.kind == "clothes") {
             const std::string body = e.text("body");
             item.woman = body.empty() ? base.woman : body == "woman";
@@ -304,6 +324,7 @@ int Content::applyCatalog(const std::string& text) {
             refuse("has no room any more");
         }
     }
+    setSeasons(std::move(seasons));
     return bad;
 }
 

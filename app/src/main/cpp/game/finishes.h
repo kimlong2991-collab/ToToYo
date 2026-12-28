@@ -30,10 +30,11 @@ struct Finish {
     int body = 0;
     // These cannot be bought. They are only in the Lucky Draw.
     bool drawOnly = false;
+    int diamonds = 0;  // above 0: costs diamonds. The price then only says how rare it is
     constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 
-constexpr std::array<Finish, 21> kFirstFinishes{{
+constexpr std::array<Finish, 25> kFirstFinishes{{
     {"plain", "Factory", Quality::kRare, 0, Pattern::kNone, {}, {}, {}, 1.0f, 0.0f},
     {"jungle", "Jungle Camo", Quality::kRare, 0, Pattern::kCamo, rgb(0x20281A), rgb(0x4C5A32), rgb(0x8A8458), 5.0f, 0.10f},
     {"desert", "Desert Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C4A34), rgb(0x9C8462), rgb(0xC9B48C), 5.0f, 0.10f},
@@ -55,6 +56,10 @@ constexpr std::array<Finish, 21> kFirstFinishes{{
     {"goldlight", "Gold Dragon Light", Quality::kMythic, 4000, Pattern::kScales, rgb(0x2A1406), rgb(0xA86A14), rgb(0xFFC83C), 24.0f, 0.85f, true},
     {"lotusqbz", "QBZ Moon Lotus", Quality::kMythic, 4500, Pattern::kPetals, rgb(0x2A1C54), rgb(0xE6E2F4), rgb(0xA06CF0), 16.0f, 0.45f, false, 1},
     {"nagaak", "AK-47 Golden Naga", Quality::kMythic, 4500, Pattern::kScales, rgb(0x04201A), rgb(0x0E6A50), rgb(0xF0C050), 24.0f, 0.80f, true, 2},
+    {"emberkbach", "Ember Kbach", Quality::kLegendary, 1500, Pattern::kCircuit, rgb(0x240A06), rgb(0x7A1C12), rgb(0xFFB03C), 11.0f, 0.60f, false, 0, false, 180},
+    {"moonsilk", "Moon Lotus Silk", Quality::kLegendary, 1500, Pattern::kPetals, rgb(0x101E4A), rgb(0xBFD0F4), rgb(0x7A8CFF), 12.0f, 0.55f, false, 0, false, 200},
+    {"sunroyal", "Royal Sun", Quality::kMythic, 3000, Pattern::kScales, rgb(0x6A2C04), rgb(0xE8A41C), rgb(0xFFF2A8), 18.0f, 0.90f, false, 0, false, 320},
+    {"voidnaga", "Void Naga", Quality::kMythic, 3000, Pattern::kGalaxy, rgb(0x0C0420), rgb(0x5A1CB4), rgb(0xE08CFF), 7.0f, 0.65f, false, 0, false, 320},
 }};
 // Downloads can add more, see game/content.h.
 inline Shelfful<Finish> kFinishes{kFirstFinishes};

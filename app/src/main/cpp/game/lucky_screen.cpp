@@ -4,66 +4,21 @@
 #include <cstdio>
 
 #include "game/game.h"
+#include "game/shine.h"
 #include "scenes/props.h"
 
 namespace totoyo {
+
+using namespace shine;
+
 namespace {
 
-constexpr float kTau = 6.2831853f;
 constexpr float kFallSeconds = 1.9f;
 constexpr float kFlashSeconds = 0.55f;
 constexpr float kBetweenCards = 0.17f;
 constexpr float kFlipSeconds = 0.42f;
 
 Color colorOf(Quality quality) { return kQualities[static_cast<std::size_t>(quality)].color; }
-
-float smooth(float t) {
-    t = std::clamp(t, 0.0f, 1.0f);
-    return t * t * (3.0f - 2.0f * t);
-}
-
-// A star with four long points.
-void sparkle(UiRenderer& draw, float x, float y, float size, Color color) {
-    draw.polygon({{x, y - size}, {x + size * 0.13f, y}, {x, y + size}, {x - size * 0.13f, y}}, color);
-    draw.polygon({{x - size, y}, {x, y - size * 0.13f}, {x + size, y}, {x, y + size * 0.13f}}, color);
-}
-
-void rays(UiRenderer& draw, float x, float y, float inner, float outer, int count, float turn, Color color) {
-    for (int i = 0; i < count; ++i) {
-        const float a = turn + static_cast<float>(i) / static_cast<float>(count) * kTau;
-        const float half = 0.30f / static_cast<float>(count) * kTau * (i % 2 == 0 ? 1.0f : 0.55f);
-        const auto at = [&](float angle, float r) { return Point2{x + std::cos(angle) * r, y + std::sin(angle) * r}; };
-        draw.polygon({at(a - half * 0.4f, inner), at(a - half, outer), at(a + half, outer), at(a + half * 0.4f, inner)}, color);
-    }
-}
-
-// Rings of light with marks on them, like a seal of a sword master.
-void seal(UiRenderer& draw, float x, float y, float radius, float turn, Color color) {
-    const auto ring = [&](float r, float width, Color c) {
-        draw.panel({x - r, y - r, r * 2.0f, r * 2.0f}, {c.withAlpha(0.0f), c.withAlpha(0.0f), c, width, r, 0.0f});
-    };
-    ring(radius, 3.0f, color);
-    ring(radius * 0.92f, 1.5f, color);
-    ring(radius * 0.66f, 2.5f, color);
-    for (int k = 0; k < 2; ++k) {
-        // Two squares make a star with eight corners.
-        for (int i = 0; i < 4; ++i) {
-            const float a = -turn * 0.7f + static_cast<float>(k) * kTau / 8.0f + static_cast<float>(i) * kTau / 4.0f;
-            const float b = a + kTau / 4.0f;
-            const Point2 p{x + std::cos(a) * radius * 0.92f, y + std::sin(a) * radius * 0.92f};
-            const Point2 q{x + std::cos(b) * radius * 0.92f, y + std::sin(b) * radius * 0.92f};
-            const float nx = std::cos((a + b) * 0.5f) * 1.6f;
-            const float ny = std::sin((a + b) * 0.5f) * 1.6f;
-            draw.polygon({{p.x - nx, p.y - ny}, {p.x + nx, p.y + ny}, {q.x + nx, q.y + ny}, {q.x - nx, q.y - ny}}, color.withAlpha(0.55f));
-        }
-    }
-    for (int i = 0; i < 24; ++i) {
-        const float a = turn + static_cast<float>(i) / 24.0f * kTau;
-        const float r = radius * 0.79f;
-        const float size = i % 3 == 0 ? 9.0f : 4.0f;
-        sparkle(draw, x + std::cos(a) * r, y + std::sin(a) * r, size, color);
-    }
-}
 
 }  // namespace
 
@@ -110,19 +65,20 @@ void Game::drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity) {
 
 void Game::startDraw(int count) {
     const int64_t today = host_.today();
-    const bool free = count == 1 && today > save_.lastFreeDraw;
-    const int cost = free ? 0 : count == 1 ? LuckyDraw::kOne : LuckyDraw::kTen;
-    if (save_.coins < cost) {
+    const bool free = !gemDraw_ && count == 1 && today > save_.lastFreeDraw;
+    const int cost = free ? 0 : gemDraw_ ? (count == 1 ? LuckyDraw::kGemOne : LuckyDraw::kGemTen) : count == 1 ? LuckyDraw::kOne : LuckyDraw::kTen;
+    int& purse = gemDraw_ ? save_.diamonds : save_.coins;
+    if (purse < cost) {
         mixer_.play(Sound::kError);
-        toast("You need " + std::to_string(cost - save_.coins) + " more coins. Win them in matches!");
+        toast("You need " + std::to_string(cost - purse) + (gemDraw_ ? " more diamonds. Go up in rank to get them!" : " more coins. Win them in matches!"));
         return;
     }
-    save_.coins -= cost;
+    purse -= cost;
     if (free) {
         save_.lastFreeDraw = today;
     }
     LuckyDraw box(host_.randomSeed() ^ (static_cast<uint32_t>(++draws_) * 2654435761u));
-    wins_ = box.draw(&save_, count);
+    wins_ = box.draw(&save_, count, gemDraw_);
     // Saved at once: a prize is never lost, whatever happens during the animation.
     store();
     luckyTime_ = 0.0f;
@@ -135,7 +91,7 @@ void Game::drawLucky(Ui& ui) {
     const float width = ui.width();
     const float high = ui.height();
     const Rect all{-10.0f, -10.0f, width + 20.0f, high + 20.0f};
-    draw.panel(all, {rgb(0x120A34), rgb(0x3A1A5E)});
+    draw.panel(all, {gemDraw_ ? rgb(0x061436) : rgb(0x120A34), gemDraw_ ? rgb(0x0E4A8A) : rgb(0x3A1A5E)});
     // A quiet night sky with drifting stars.
     for (int i = 0; i < 70; ++i) {
         const float x = std::fmod(props::chance(i * 3) * width + seconds_ * (3.0f + 9.0f * props::chance(i * 5)), width);
@@ -149,16 +105,23 @@ void Game::drawLucky(Ui& ui) {
         return;
     }
 
-    ui.title("LUCKY DRAW", ui.left() + 100.0f, 58.0f, 58.0f, colors::kGoldLight, Align::kLeft);
+    ui.title(gemDraw_ ? "DIAMOND DRAW" : "LUCKY DRAW", ui.left() + 100.0f, 58.0f, 58.0f, gemDraw_ ? rgb(0xA8ECFF) : colors::kGoldLight, Align::kLeft);
+    // The two draws. The one with diamonds has things that nothing else has.
+    const int now = ui.choices("draw kind", {"Coins", "Diamonds"}, gemDraw_ ? 1 : 0, {ui.right() - 560.0f, 28.0f, 300.0f, 60.0f});
+    gemDraw_ = now == 1;
     const Rect close{ui.left(), 26.0f, 72.0f, 64.0f};
     if (ui.iconButton("lucky close", Icon::kBack, close)) {
         popup_ = Popup::kNone;
         return;
     }
     const Rect money{ui.right() - 230.0f, 28.0f, 220.0f, 60.0f};
-    ui.glass(money, 10.0f, colors::kGold.withAlpha(0.7f));
-    draw.icon(Icon::kCoin, money.x + 38.0f, money.centerY(), 42.0f, colors::kGold);
-    ui.label(std::to_string(save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
+    ui.glass(money, 10.0f, (gemDraw_ ? rgb(0x58BCFF) : colors::kGold).withAlpha(0.7f));
+    if (gemDraw_) {
+        gem(draw, money.x + 38.0f, money.centerY(), 40.0f);
+    } else {
+        draw.icon(Icon::kCoin, money.x + 38.0f, money.centerY(), 42.0f, colors::kGold);
+    }
+    ui.label(std::to_string(gemDraw_ ? save_.diamonds : save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
 
     // The best prizes take turns in the middle of the seal.
     const float x = middle - 60.0f;
@@ -170,7 +133,7 @@ void Game::drawLucky(Ui& ui) {
     constexpr std::size_t kFinishShown[] = {20, 15, 19, 16, 12};
     const Finish& shown = kFinishes[kFinishShown[which]];
     const Color glow = shown.onlyDrawn() ? shown.light : colorOf(shown.quality);
-    rays(draw, x, y, 60.0f, 420.0f, 18, seconds_ * 0.10f, glow.withAlpha(0.10f));
+    rays(draw, x, y, 60.0f, 420.0f, 18, seconds_ * 0.10f, glow.withAlpha(0.34f));
     draw.glow({x - 120.0f, y - 120.0f, 240.0f, 240.0f}, glow.withAlpha(0.55f), 150.0f, 120.0f);
     seal(draw, x, y, 270.0f, seconds_ * 0.22f, mix(colors::kGoldLight, glow, 0.25f).withAlpha(0.85f));
     const float size = 400.0f + 30.0f * std::sin(seconds_ * 1.6f);
@@ -182,7 +145,7 @@ void Game::drawLucky(Ui& ui) {
     const std::vector<Prize>& prizes = LuckyDraw::prizes();
     std::vector<const Prize*> best;
     for (const Prize& prize : prizes) {
-        if (prize.quality >= Quality::kLegendary && prize.kind != Prize::Kind::kFinish) {
+        if (gemDraw_ ? prize.diamonds > 0 : prize.quality >= Quality::kLegendary && prize.kind != Prize::Kind::kFinish && prize.diamonds == 0) {
             best.push_back(&prize);
         }
     }
@@ -211,17 +174,19 @@ void Game::drawLucky(Ui& ui) {
         const QualityLook& look = kQualities[static_cast<std::size_t>(i)];
         draw.panel({rules.x + 24.0f, line - 13.0f, 26.0f, 26.0f}, {look.color, look.color, colors::kWhite, 2.0f, 6.0f, 0.0f});
         ui.label(look.name, rules.x + 64.0f, line, 25.0f);
-        ui.label(std::to_string(LuckyDraw::kChances[i]) + "%", rules.right() - 24.0f, line, 25.0f, colors::kWhite, Align::kRight, Face::kTitle);
+        ui.label(std::to_string(gemDraw_ ? LuckyDraw::kGemChances[i] : LuckyDraw::kChances[i]) + "%", rules.right() - 24.0f, line, 25.0f, colors::kWhite, Align::kRight, Face::kTitle);
         line += 42.0f;
     }
-    const int left = LuckyDraw::kSure - save_.drawsSinceBest;
+    const int sure = gemDraw_ ? LuckyDraw::kGemSure : LuckyDraw::kSure;
+    const int since = gemDraw_ ? save_.diamondDraws : save_.drawsSinceBest;
+    const int left = sure - since;
     ui.label("Legendary or better", rules.x + 24.0f, rules.y + 276.0f, 23.0f, colors::kSoft);
     ui.label(left <= 1 ? "in the next draw!" : "in " + std::to_string(left) + " draws or less", rules.x + 24.0f, rules.y + 306.0f, 23.0f, colors::kGoldLight);
-    ui.progressBar({rules.x + 24.0f, rules.y + 330.0f, rules.w - 48.0f, 18.0f}, static_cast<float>(save_.drawsSinceBest) / static_cast<float>(LuckyDraw::kSure));
+    ui.progressBar({rules.x + 24.0f, rules.y + 330.0f, rules.w - 48.0f, 18.0f}, static_cast<float>(since) / static_cast<float>(sure));
     ui.label("Got it already? Coins back.", rules.x + 24.0f, rules.y + 384.0f, 22.0f, colors::kSoft);
-    ui.label("Only game coins, no money.", rules.x + 24.0f, rules.y + 414.0f, 22.0f, colors::kSoft);
+    ui.label(gemDraw_ ? "Earned diamonds, no money." : "Only game coins, no money.", rules.x + 24.0f, rules.y + 414.0f, 22.0f, colors::kSoft);
 
-    const bool free = host_.today() > save_.lastFreeDraw;
+    const bool free = !gemDraw_ && host_.today() > save_.lastFreeDraw;
     const float pulse = 0.5f + 0.5f * std::sin(seconds_ * 3.4f);
     const Rect one{x - 350.0f, 734.0f, 330.0f, 112.0f};
     const Rect ten{x + 20.0f, 734.0f, 330.0f, 112.0f};
@@ -241,11 +206,15 @@ void Game::drawLucky(Ui& ui) {
             ui.label("FREE today", box.centerX(), box.y + 80.0f, 28.0f, colors::kGreen, Align::kCenter, Face::kTitle);
             return;
         }
-        draw.icon(Icon::kCoin, box.centerX() - 40.0f, box.y + 80.0f, 32.0f, colors::kGold);
-        ui.label(std::to_string(coins), box.centerX() - 16.0f, box.y + 80.0f, 28.0f, save_.coins >= coins ? colors::kGoldLight : rgb(0xFF8A7A), Align::kLeft, Face::kTitle);
+        if (gemDraw_) {
+            gem(draw, box.centerX() - 40.0f, box.y + 80.0f, 30.0f);
+        } else {
+            draw.icon(Icon::kCoin, box.centerX() - 40.0f, box.y + 80.0f, 32.0f, colors::kGold);
+        }
+        ui.label(std::to_string(coins), box.centerX() - 16.0f, box.y + 80.0f, 28.0f, (gemDraw_ ? save_.diamonds : save_.coins) >= coins ? colors::kGoldLight : rgb(0xFF8A7A), Align::kLeft, Face::kTitle);
     };
-    price(one, "DRAW 1", free ? 0 : LuckyDraw::kOne);
-    price(ten, "DRAW 10", LuckyDraw::kTen);
+    price(one, "DRAW 1", free ? 0 : gemDraw_ ? LuckyDraw::kGemOne : LuckyDraw::kOne);
+    price(ten, "DRAW 10", gemDraw_ ? LuckyDraw::kGemTen : LuckyDraw::kTen);
 }
 
 void Game::drawWins(Ui& ui) {
@@ -287,13 +256,13 @@ void Game::drawWins(Ui& ui) {
                          mix(light, colors::kWhite, k / 9.0f).withAlpha(0.13f));
         }
         draw.glow({px - size * 0.5f, py - size * 0.5f, size, size}, light.withAlpha(0.9f), size * 1.5f, size * 0.5f);
-        rays(draw, px, py, size * 0.3f, size * 2.6f, 10, luckyTime_ * 5.0f, light.withAlpha(0.35f));
+        rays(draw, px, py, size * 0.3f, size * 2.6f, 10, luckyTime_ * 5.0f, light.withAlpha(0.70f));
         draw.icon(Icon::kStar, px, py, size * (1.25f + 0.1f * std::sin(luckyTime_ * 30.0f)), colors::kWhite);
     } else {
         const float since = luckyTime_ - kFallSeconds;
         const float open = smooth(since * 1.6f);
         seal(draw, x, y, 180.0f + 200.0f * open, seconds_ * 0.3f, mix(light, colors::kWhite, 0.3f).withAlpha(0.45f));
-        rays(draw, x, y, 30.0f, 980.0f * open, 24, seconds_ * 0.08f, light.withAlpha(0.11f));
+        rays(draw, x, y, 30.0f, 980.0f * open, 24, seconds_ * 0.08f, light.withAlpha(0.36f));
         for (int i = 0; i < 60; ++i) {
             // Sparks that fly out from the break.
             const float a = props::chance(i * 3) * kTau;
@@ -335,7 +304,7 @@ void Game::drawWins(Ui& ui) {
         if (front) {
             const bool best = win.prize.quality >= Quality::kLegendary;
             if (best) {
-                rays(draw, cx, cy, w * 0.3f, w * 1.05f, 14, seconds_ * 0.5f, color.withAlpha(0.22f));
+                rays(draw, cx, cy, w * 0.3f, w * 1.05f, 14, seconds_ * 0.5f, color.withAlpha(0.60f));
             }
             draw.glow(card, color.withAlpha(best ? 0.75f + 0.2f * std::sin(seconds_ * 5.0f) : 0.45f), best ? 34.0f : 18.0f, 10.0f);
             draw.panel(card, {mix(color, rgb(0x120A34), 0.72f), mix(color, rgb(0x120A34), 0.18f), mix(color, colors::kWhite, 0.35f), 3.0f, 10.0f, 0.0f});
@@ -376,7 +345,7 @@ void Game::drawWins(Ui& ui) {
         refreshPictures();
         return;
     }
-    if (ui.button("lucky again", count == 1 ? "AGAIN  100" : "AGAIN  900", {x + 20.0f, high - 128.0f, 310.0f, 90.0f}, colors::kGold, 38.0f)) {
+    if (ui.button("lucky again", "AGAIN  " + std::to_string(gemDraw_ ? (count == 1 ? LuckyDraw::kGemOne : LuckyDraw::kGemTen) : count == 1 ? LuckyDraw::kOne : LuckyDraw::kTen), {x + 20.0f, high - 128.0f, 310.0f, 90.0f}, colors::kGold, 38.0f)) {
         startDraw(count);
     }
 }

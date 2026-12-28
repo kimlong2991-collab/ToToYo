@@ -49,12 +49,13 @@ public:
     void pauseDownload() override { status.state = DownloadStatus::State::kPaused; }
     bool connectionCostsMoney() const override { return true; }
     int fastestScreen() const override { return screenRate; }
-    int64_t today() const override { return 20000; }
+    int64_t today() const override { return day; }
     uint32_t randomSeed() const override { return 12345; }
     void quit() override { hasQuit = true; }
 
     DownloadStatus status{DownloadStatus::State::kIdle, 0, 9437376, 3};
     int screenRate = 144;
+    int64_t day = 20820;
     bool hasQuit = false;
 
 private:
@@ -329,7 +330,7 @@ int main(int argc, char** argv) {
 
     // Daily gift, once.
     const float left = 64.0f;
-    player.tap(left + 120.0f, 415.0f);
+    player.tap(left + 120.0f, 465.0f);
     CHECK(game.popup() == Popup::kGift);
     player.picture("05-gift");
     player.tap(middle, 610.0f);
@@ -346,7 +347,7 @@ int main(int argc, char** argv) {
     player.tap(left + 130.0f, 836.0f);
     player.wait(1.0f);
     // The clothes of the update come first, then the warrior.
-    item(3);
+    item(4);
     player.picture("06-character");
     player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
@@ -363,7 +364,7 @@ int main(int argc, char** argv) {
     player.tap(left + 85.0f, 200.0f);
     CHECK(!game.save().woman && game.save().wornOn(Shelf::kOutfit) == 1);
     // A finish for the outfit, bought and put on.
-    item(3);
+    item(4);
     finish(2);
     player.picture("32-outfit-finish");
     player.tap(-706.0f, 825.0f);
@@ -429,7 +430,7 @@ int main(int argc, char** argv) {
 
     // The first draw of a day is free, and the prize is kept.
     const int purse = game.save().coins;
-    player.tap(left + 120.0f, 493.0f);
+    player.tap(left + 120.0f, 535.0f);
     CHECK(game.popup() == Popup::kLucky);
     player.picture("25-lucky-draw");
     player.tap(middle - 245.0f, 790.0f);
@@ -448,12 +449,47 @@ int main(int argc, char** argv) {
     player.tap(left - 4.0f, 58.0f);
     CHECK(game.popup() == Popup::kNone);
 
+    // The rank: every badge can be looked at.
+    CHECK(game.save().season == 1 && game.save().points == 0);
+    player.tap(left + 160.0f, 166.0f);
+    CHECK(game.popup() == Popup::kRank);
+    player.picture("50-rank");
+    player.tap(-300.0f, 420.0f);
+    player.tap(-480.0f, 420.0f);
+    player.picture("51-rank-top");
+    back();
+    CHECK(game.popup() == Popup::kNone);
+    // The shop shows a thing on the hero, and diamonds pay for it.
+    player.tap(left + 120.0f, 255.0f);
+    CHECK(game.popup() == Popup::kShop);
+    player.picture("52-shop");
+    player.tap(left + 120.0f, 250.0f);
+    CHECK(game.popup() == Popup::kNone);
+    player.wait(0.8f);
+    player.picture("53-diamond-clothes");
+    const int gems = game.save().diamonds;
+    CHECK(gems == 100 + kDailyDiamonds);
+    player.tap(-706.0f, 825.0f);
+    CHECK(game.save().diamonds == gems);  // too expensive
+    back();
+    // One draw with diamonds.
+    player.tap(left + 120.0f, 255.0f);
+    player.tap(-150.0f, 676.0f);
+    CHECK(game.popup() == Popup::kLucky);
+    player.picture("54-diamond-draw");
+    player.tap(middle - 245.0f, 790.0f);
+    CHECK(game.save().diamonds == gems - LuckyDraw::kGemOne);
+    player.wait(5.0f);
+    player.tap(middle - 175.0f, 817.0f);
+    back();
+    CHECK(game.popup() == Popup::kNone && game.screen() == Screen::kLobby);
+
     // Drop styles. Skies are free once the data is there.
-    player.tap(left + 120.0f, 649.0f);
+    player.tap(left + 120.0f, 675.0f);
     player.wait(0.8f);
     player.picture("31-drop-style");
     back();
-    player.tap(left + 120.0f, 571.0f);
+    player.tap(left + 120.0f, 605.0f);
     player.wait(0.8f);
     player.tap(-385.0f, 707.0f);
     player.tap(-385.0f, 825.0f);
@@ -472,7 +508,7 @@ int main(int argc, char** argv) {
     CHECK(game.popup() == Popup::kNone);
 
     // The armory shows every section.
-    player.tap(left + 120.0f, 337.0f);
+    player.tap(left + 120.0f, 395.0f);
     CHECK(game.popup() == Popup::kArmory);
     for (int section = 0; section < 10; ++section) {
         player.tap(middle - std::min(1500.0f, player.width() - 60.0f) * 0.5f + 100.0f, 161.0f + 73.6f * static_cast<float>(section));
@@ -483,7 +519,7 @@ int main(int argc, char** argv) {
     CHECK(game.popup() == Popup::kNone && game.screen() == Screen::kLobby);
 
     // Settings.
-    player.tap(690.0f, 58.0f);
+    player.tap(906.0f, 58.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
     player.tap(middle - 83.0f, 204.0f);
@@ -827,7 +863,12 @@ int main(int argc, char** argv) {
     CHECK(!game.match().won() && game.match().rank() > 1);
     CHECK(game.save().coins > coins);
     player.picture("24-eliminated");
-    player.tap(middle + 168.0f, 684.0f);
+    player.tap(middle + 168.0f, 754.0f);
+    // The first match gives a title.
+    CHECK(game.popup() == Popup::kRankUp && game.save().hasTitle(0) && game.save().seasonMatches == 1);
+    player.wait(2.0f);
+    player.picture("55-title");
+    player.tap(middle, 812.0f);
     CHECK(game.popup() == Popup::kNone);
     for (float t = 0.0f; t < 10.0f && game.screen() != Screen::kMatch; t += 0.2f) {
         player.wait(0.2f);
@@ -849,8 +890,37 @@ int main(int argc, char** argv) {
     player.wait(3.0f);
     CHECK(game.popup() == Popup::kOut && game.save().wins == 1);
     player.picture("36-winner");
-    player.tap(middle - 168.0f, 684.0f);
+    CHECK(game.save().points >= 40 && game.save().seasonBest >= 1);
+    player.tap(middle - 168.0f, 754.0f);
+    CHECK(game.popup() == Popup::kRankUp);
+    player.wait(0.3f);
+    player.picture("56-rank-up");
+    player.tap(middle, 400.0f);
+    player.wait(2.0f);
+    player.picture("57-rank-up");
+    player.tap(middle, 812.0f);
     CHECK(game.screen() == Screen::kLobby);
+    CHECK(game.popup() == Popup::kNone);
+    // Leaving in the middle counts as well.
+    const int played = game.save().seasonMatches;
+    player.tap(-220.0f, 775.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {
+        player.wait(0.1f);
+    }
+    player.wait(0.5f);
+    player.tap(middle, 196.0f);
+    CHECK(game.match().phase() == Match::Phase::kPlaying);
+    game.backPressed();
+    player.wait(0.2f);
+    player.tap(middle, 598.0f);
+    player.wait(0.6f);
+    CHECK(game.screen() == Screen::kLobby && game.save().seasonMatches == played + 1);
+    // Two months later a new season begins.
+    host.day += 60;
+    player.wait(0.5f);
+    CHECK(game.popup() == Popup::kSeasonEnd && game.save().season == 2 && game.save().points == 0 && game.save().past.size() == 1);
+    player.picture("58-season");
+    player.tap(middle, 719.0f);
     CHECK(game.popup() == Popup::kNone);
 
     // A new start finds the saved choices.

@@ -8,7 +8,7 @@
 
 namespace totoyo {
 
-// The Lucky Draw. It costs only coins that are earned in the game, never real money.
+// The Lucky Draw. It costs only coins or diamonds that are earned in the game, never real money.
 struct Prize {
     enum class Kind { kCoins, kFinish, kCharm, kItem };
     Kind kind = Kind::kCoins;
@@ -16,6 +16,7 @@ struct Prize {
     std::size_t item = 0;
     int price = 0;                 // in the store. For coins: how many
     Quality quality = Quality::kRare;
+    int diamonds = 0;              // above 0: only the draw with diamonds has it
 
     const char* name() const;
     // What it is: "Outfit", "Finish"...
@@ -36,6 +37,11 @@ public:
     static constexpr int kChances[4] = {62, 28, 8, 2};
     // At the latest after so many draws comes a legendary or mythic prize.
     static constexpr int kSure = 50;
+    // The draw with diamonds: nothing rare, and things for diamonds are in it.
+    static constexpr int kGemOne = 40;
+    static constexpr int kGemTen = 360;
+    static constexpr int kGemChances[4] = {0, 60, 30, 10};
+    static constexpr int kGemSure = 10;
 
     static const std::vector<Prize>& prizes();
     // The lists of things have changed.
@@ -43,8 +49,8 @@ public:
     static Quality qualityOf(int price);
 
     explicit LuckyDraw(uint32_t seed) : state_(seed | 1u) {}
-    // Gives count prizes to the player. The coins must be paid before.
-    std::vector<Win> draw(SaveData* save, int count);
+    // Gives count prizes to the player. The price must be paid before.
+    std::vector<Win> draw(SaveData* save, int count, bool gems = false);
 
 private:
     float random();

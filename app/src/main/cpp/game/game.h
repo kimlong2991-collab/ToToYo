@@ -15,6 +15,7 @@
 #include "game/lucky.h"
 #include "game/match.h"
 #include "game/matchmaking.h"
+#include "game/rank.h"
 #include "game/save_data.h"
 #include "render/font.h"
 #include "render/scene_renderer.h"
@@ -51,7 +52,7 @@ public:
 
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
-                       kQuit };
+                       kRank, kRankUp, kSeasonEnd, kShop, kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -71,6 +72,7 @@ private:
         MatchModels match;
         GLuint sky = 0;
         Backdrop backdrop;
+        Backdrop badges;          // all ranks and titles on one sheet
         std::map<std::string, Backdrop> mapCards;  // by the id of the map
         bool sceneReady = false;  // false while only the picture can be drawn
         // Models that came from files, by name. nullptr: this file cannot be used.
@@ -142,6 +144,21 @@ private:
     void drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity);
     void startDraw(int count);
     void drawResult(Ui& ui, Rect box);
+    // In rank_screen.cpp.
+    void drawBadgePicture(Ui& ui, int cell, float x, float y, float wide, float high, float opacity);
+    void drawBadge(Ui& ui, int rank, float x, float y, float size, float opacity = 1.0f);
+    void drawRankPlate(Ui& ui);
+    void drawRank(Ui& ui);
+    void drawRankChange(Ui& ui, Rect box);
+    void drawRankUp(Ui& ui);
+    void drawSeasonEnd(Ui& ui, Rect box);
+    // Leaves the result of the match. A new rank is celebrated first.
+    void leaveResult(Screen next);
+    void stepSeason();
+    // In shop_screen.cpp.
+    void drawShop(Ui& ui);
+    void drawPrice(Ui& ui, int price, int diamonds, float right, float y, float size);
+    void lookAt(const Prize& thing);
     void drawArmory(Ui& ui);         // in armory.cpp
     void drawControlEditor(Ui& ui);  // in control_editor.cpp
     // Pays the coins for a match once.
@@ -196,6 +213,15 @@ private:
     WorldMap world_;
     WorldMap waitingWorld_;
     Match match_{world_, waitingWorld_};
+    RankResult rankResult_;
+    float rankTime_ = 0.0f;    // when its show began
+    bool rankFlash_ = false;
+    Screen afterRank_ = Screen::kLobby;
+    int rankShown_ = 0;
+    SeasonEnd seasonEnd_;
+    float shopScroll_ = 0.0f;
+    bool gemDraw_ = false;     // the Lucky Draw takes diamonds
+    bool ownLogo_ = true;      // false: the loading picture has one
     int reward_ = -1;          // coins of the last match, -1: not paid yet
     std::size_t editing_ = 1;  // the chosen control in the editor
     bool worldBuilt_ = false;

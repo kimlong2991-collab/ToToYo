@@ -27,11 +27,12 @@ struct Item {
     const char* like = nullptr;
     const char* dress = nullptr;  // clothes that always wear this finish, unless the player chose another
     const char* file = nullptr;   // the picture of a sky
+    int diamonds = 0;             // above 0: costs diamonds. The price then only says how rare it is
     // The shape is found by this.
     constexpr const char* shape() const { return like != nullptr ? like : id; }
 };
 
-constexpr std::array<Item, 14> kFirstOutfits{{
+constexpr std::array<Item, 16> kFirstOutfits{{
     {"crimson", "Black Dragon", 0, rgb(0x211C20), rgb(0xA8202A), false, nullptr, false,
      "Fire of the red dragon", {"Black silk with a dragon in", "gold thread. It feels warm,", "even in the coldest wind."}},
     {"azure", "Ice Guardian", 600, rgb(0xBFD0E4), rgb(0x2C6CB4), false, nullptr, false,
@@ -61,6 +62,11 @@ constexpr std::array<Item, 14> kFirstOutfits{{
      "Wings of the first snow", {"She came down with the", "first snow. Her ears hear", "every step in the grass."}, "snow"},
     {"firemage", "Fire Mage", 0, rgb(0x2A2024), rgb(0xD8401C), false, "mage", true,
      "Storm of living fire", {"Flames move in her robe.", "Her black staff brings the", "heat of a volcano."}, "phoenix"},
+    // For diamonds.
+    {"sunking", "Royal Sun King", 6000, rgb(0xE0A020), rgb(0xFFE27A), false, "angkor", false,
+     "Crown of a thousand suns", {"Every tower of the city", "shines when he walks by.", "His gold never gets dark."}, "angkor", "sunroyal", nullptr, 600},
+    {"voidmage", "Void Mage", 6000, rgb(0x3A1C7E), rgb(0xB06CFF), false, "mage", true,
+     "Fire between the stars", {"She walked into the night", "between two stars. Violet", "flames came back with her."}, "phoenix", "voidnaga", nullptr, 600},
 }};
 
 // What a new player wears. It is also the first one in the list.
@@ -92,7 +98,7 @@ constexpr std::array<Item, 4> kFirstSkies{{
 }};
 
 // Designs of the backpack. Each has a small, a medium and a large form for level 1, 2 and 3.
-constexpr std::array<Item, 8> kFirstPacks{{
+constexpr std::array<Item, 9> kFirstPacks{{
     {"dragon", "Red Dragon", 0, rgb(0x1D1D25), rgb(0xE0202C)},
     {"ranger", "Forest Ranger", 0, rgb(0x5E6E38), rgb(0xC9B36A)},
     {"frost", "Frost Armor", 500, rgb(0xC9DDF2), rgb(0x2C7BE8)},
@@ -101,6 +107,7 @@ constexpr std::array<Item, 8> kFirstPacks{{
     {"bunny", "Pink Bunny", 800, rgb(0xF27FB4), rgb(0xFFD3E6)},
     {"panda", "Little Panda", 800, rgb(0xF6F4F0), rgb(0x22222A)},
     {"cat", "Lucky Cat", 1000, rgb(0xF2A92E), rgb(0xD9202C)},
+    {"royal", "Royal Naga", 2500, rgb(0x3A1404), rgb(0xFFC83C), false, nullptr, false, "", {"", "", ""}, "dragon", nullptr, nullptr, 250},
 }};
 
 // What the way down from the plane looks like.

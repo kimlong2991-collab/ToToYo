@@ -15,6 +15,7 @@
 #include "game/content.h"
 #include "game/matchmaking.h"
 #include "game/lucky.h"
+#include "game/rank.h"
 #include "game/save_data.h"
 #include "render/font.h"
 #include "render/mesh.h"
@@ -250,6 +251,9 @@ void updatesAreReadWithCare(const std::string& folder) {
         "[clothes]\nid=Bad Id\nname=Bad\nlike=gold\n"
         "[clothes]\nid=frost\nname=Frost\nlike=firemage\n"
         "[hair]\nid=azure\nname=Azure\nmain=#0000FF\naccent=#8080FF\nprice=10\n"
+        "[season]\nid=s7\nname=Lucky Seven\nnumber=7\nfirst=2030-01-01\nlast=2030-02-01\n"
+        "[season]\nid=s8\nname=No Days\nnumber=8\n"
+        "[blade]\nid=gemblade\nname=Gem Blade\nmain=#112233\naccent=#445566\ndiamonds=50\n"
         "[sky]\nid=mars\nname=Mars\npicture=sky/none.png\n"
         "[rocket]\nid=x\nname=Not yet\n"
         "[blade]\nid=ember\nname=Better Blade\nmain=#112233\naccent=#445566\n";
@@ -260,7 +264,8 @@ void updatesAreReadWithCare(const std::string& folder) {
     std::ofstream(place + "/" + third + ".bin", std::ios::binary) << mine;
     std::ofstream(place + "/installed.txt", std::ios::binary) << head << "file=" << third << " " << mine.size() << " catalog-mine.txt\n" << "file=" << sum << " " << catalog.size() << " catalog.txt\nfile=" << other << " 45 maps/bad.txt\n";
     CHECK(content.open(place) && content.revision() == 7);
-    CHECK(content.apply() == 7);  // six entries and one map
+    CHECK(content.apply() == 8);  // seven entries and one map
+    CHECK(seasonOn(dayOf("2030-01-20")).name == "Lucky Seven" && kBlades[kBlades.find("gemblade")].diamonds == 50 && kBlades[kBlades.find("gemblade")].price > 0);
     const std::size_t knight = kOutfits.find("knight");
     CHECK(knight == kFirstOutfits.size() && !kOutfits[knight].woman && std::string(kOutfits[knight].shape()) == "gold");
     CHECK(kOutfits[knight].main.r == 0x10 && std::string(kOutfits[knight].lines[0]) == "One");
@@ -269,7 +274,7 @@ void updatesAreReadWithCare(const std::string& folder) {
     const std::size_t shine = kFinishes.find("shine");
     CHECK(kFinishes[shine].price > 0 && kFinishes[shine].onlyDrawn() && kFinishes[shine].size > 0.0f);
     CHECK(std::string(kFinishes[0].id) == "plain" && kFinishes[0].pattern == Pattern::kNone);
-    CHECK(kBlades.size() == kFirstBlades.size() && std::string(kBlades[0].name) == "Better Blade");
+    CHECK(kBlades.size() == kFirstBlades.size() + 1 && std::string(kBlades[0].name) == "Better Blade");
     CHECK(kHairs.find("azure") == kFirstHairs.size() && kHairs[kFirstHairs.size()].price == 20 && content.maps().size() == 1);
     CHECK(std::any_of(LuckyDraw::prizes().begin(), LuckyDraw::prizes().end(), [&](const Prize& p) { return p.kind == Prize::Kind::kFinish && p.item == shine; }));
 
@@ -342,6 +347,102 @@ void damagedFontIsRefused() {
 
 }  // namespace
 
+void ranksGoUpAndDown() {
+    CHECK(pointsFor(0) == 0 && levelFor(0) == 0 && rankName(0) == "Bronze I");
+    CHECK(rankName(8) == "Gold III" && rankName(20) == "Grand Master III" && rankName(21) == "Legendary" && rankName(22) == "Conqueror");
+    for (int level = 1; level < kLevels; ++level) {
+        CHECK(pointsFor(level) > pointsFor(level - 1));
+        CHECK(levelFor(pointsFor(level)) == level && levelFor(pointsFor(level) - 1) == level - 1);
+        CHECK(rankOf(level) >= rankOf(level - 1) && rankOf(level) < kRanks);
+    }
+    for (int rank = 0; rank < kRanks; ++rank) {
+        CHECK(rankOf(firstLevel(rank)) == rank && (rank == 0 || rankOf(firstLevel(rank) - 1) == rank - 1));
+    }
+    CHECK(matchPoints(0, 1, 32, 5, true, 1).total() == 85);
+    CHECK(matchPoints(0, 32, 32, 0, false, 1).total() == 0);
+    CHECK(matchPoints(20, 32, 32, 0, false, 1).total() < 0);
+    CHECK(matchPoints(0, 1, 32, 5, true, 2).total() > 85 && matchPoints(0, 1, 32, 5, true, 0).total() < 85);
+    CHECK(matchPoints(0, 1, 1, 0, true, 1).total() > 0);
+
+    SaveData save;
+    save.diamonds = save.coins = 0;
+    save.wins = 1;
+    RankResult r = finishRanked(&save, 1, 32, 8, true);
+    CHECK(r.points.total() == 100 && save.points == 100 && r.up() && rankName(r.levelAfter) == "Bronze III");
+    CHECK(r.titles.size() == 2 && save.hasTitle(0) && save.hasTitle(2) && !save.hasTitle(1));
+    CHECK(r.diamonds == kWinDiamonds + 2 * kLevelDiamonds + 10 + 40 && save.diamonds == r.diamonds && save.coins == 2 * kLevelCoins);
+    // All the way to the top. Nothing is paid twice.
+    int matches = 1;
+    while (levelFor(save.points) < kLevels - 1 && matches < 500) {
+        finishRanked(&save, 1, 32, 8, true);
+        ++matches;
+    }
+    CHECK(matches > 25 && matches < 90 && save.hasTitle(3) && save.hasTitle(4));
+    CHECK(save.coins == kLevelCoins * (kLevels - 1));
+    const int top = save.points;
+    r = finishRanked(&save, 32, 32, 0, false);
+    CHECK(save.points < top && r.diamonds == 0 && r.titles.empty());
+    save.points = 0;
+    finishRanked(&save, 32, 32, 0, false);
+    CHECK(save.points == 0);
+
+    // Everything is in the file, and damaged numbers do no harm.
+    save.points = 777;
+    save.season = 3;
+    save.past[2] = 9;
+    const SaveData again = SaveData::fromText(save.toText());
+    CHECK(again.toText() == save.toText() && again.points == 777 && again.past.at(2) == 9 && again.hasTitle(4));
+    const SaveData bad = SaveData::fromText("points=-5\nseason=-1\nseasonBest=99\ndiamonds=-7\npast=x\npast=3:500\n");
+    CHECK(bad.points == 0 && bad.season == 0 && bad.seasonBest == kLevels - 1 && bad.diamonds == 0 && bad.past.at(3) == kLevels - 1);
+}
+
+void seasonsFollowTheCalendar() {
+    CHECK(dayOf("2026-12-28") == 20815 && dayOf("2028-02-29") + 1 == dayOf("2028-03-01"));
+    CHECK(dayOf("soon") < 0 && dayOf("2026-13-01") < 0 && dayOf("") < 0);
+    setSeasons({});
+    CHECK(seasonOn(0).number == 1 && seasonOn(20815).number == 1 && seasonOn(20874).number == 1 && seasonOn(20875).number == 2);
+    for (int64_t day = 20815; day < 24000; ++day) {
+        const Season s = seasonOn(day);
+        CHECK(day >= s.first && day <= s.last && !s.name.empty());
+        CHECK(seasonOn(day + 1).number - s.number == (day == s.last ? 1 : 0));
+    }
+    // A download can give own names and days. After it the seasons go on.
+    setSeasons({{2, "Second", 200, 299}, {1, "First", 100, 199}, {0, "Bad", 1, 2}, {5, "Bad", 9, 3}});
+    CHECK(seasonOn(50).number == 1 && seasonOn(150).name == "First" && seasonOn(250).name == "Second");
+    CHECK(seasonOn(300).number == 3 && seasonOn(359).number == 3 && seasonOn(360).number == 4);
+    setSeasons({});
+
+    SaveData save;
+    save.diamonds = 0;
+    CHECK(!enterSeason(&save, seasonOn(20815)).ended && save.season == 1 && save.diamonds == 0);
+    save.points = pointsFor(13);
+    save.seasonBest = 14;
+    save.seasonMatches = 9;
+    CHECK(!enterSeason(&save, seasonOn(20815)).ended && save.points == pointsFor(13));
+    const SeasonEnd end = enterSeason(&save, seasonOn(20900));
+    CHECK(end.ended && end.number == 1 && end.best == 14 && end.diamonds == seasonDiamonds(14) && save.diamonds == end.diamonds);
+    CHECK(save.season == 2 && save.points == pointsFor(7) && save.seasonMatches == 0 && save.past.at(1) == 14);
+    // The clock goes back: nothing is paid again.
+    CHECK(!enterSeason(&save, seasonOn(20815)).ended && save.season == 2);
+}
+
+void diamondsBuySpecialThings() {
+    SaveData save;
+    const std::size_t king = kOutfits.find("sunking");
+    const std::size_t sun = kFinishes.find("sunroyal");
+    save.coins = 999999;
+    save.diamonds = 599;
+    CHECK(kOutfits[king].diamonds == 600 && !save.owns(Shelf::kOutfit, king) && !save.buy(Shelf::kOutfit, king));
+    save.diamonds = 1000;
+    CHECK(save.buy(Shelf::kOutfit, king) && save.diamonds == 400 && save.coins == 999999);
+    CHECK(save.buyFinish(sun) && save.diamonds == 400 - kFinishes[sun].diamonds && save.ownsFinish(sun));
+    save.wear(Shelf::kOutfit, king);
+    CHECK(save.skinsNow().outfit == &kFinishes[sun]);
+    save.takeGift(5);
+    save.takeGift(5);
+    CHECK(save.diamonds == 400 - kFinishes[sun].diamonds + kDailyDiamonds);
+}
+
 // The draw keeps its promises: chances, a sure prize, nothing lost.
 void luckyDrawIsFair() {
     LuckyDraw box(12345);
@@ -371,8 +472,28 @@ void luckyDrawIsFair() {
     CHECK(sum == 100);
     // After so many draws everything is there.
     for (const Prize& prize : LuckyDraw::prizes()) {
+        if (prize.diamonds > 0) {
+            // Things for diamonds never come from the draw with coins.
+            CHECK(prize.kind == Prize::Kind::kFinish ? !save.ownsFinish(prize.item) : !save.owns(prize.shelf, prize.item));
+            continue;
+        }
         CHECK(prize.kind == Prize::Kind::kCoins || (prize.kind == Prize::Kind::kFinish && save.ownsFinish(prize.item)) ||
               (prize.kind == Prize::Kind::kCharm && save.ownsCharm(prize.item)) || (prize.kind == Prize::Kind::kItem && save.owns(prize.shelf, prize.item)));
+    }
+    // The draw with diamonds has them all, and nothing rare.
+    int gems[4] = {0, 0, 0, 0};
+    since = longest = 0;
+    for (int i = 0; i < kDraws; ++i) {
+        const Win win = box.draw(&save, 1, true)[0];
+        ++gems[static_cast<int>(win.prize.quality)];
+        since = win.prize.quality >= Quality::kLegendary ? 0 : since + 1;
+        longest = std::max(longest, since);
+    }
+    CHECK(gems[0] == 0 && longest < LuckyDraw::kGemSure);
+    CHECK(LuckyDraw::kGemChances[0] + LuckyDraw::kGemChances[1] + LuckyDraw::kGemChances[2] + LuckyDraw::kGemChances[3] == 100);
+    CHECK(gems[3] > kDraws / 11 && gems[2] > kDraws * 28 / 100);
+    for (const Prize& prize : LuckyDraw::prizes()) {
+        CHECK(prize.diamonds == 0 || (prize.kind == Prize::Kind::kFinish ? save.ownsFinish(prize.item) : save.owns(prize.shelf, prize.item)));
     }
     // Ten at once are ten different things.
     SaveData fresh;
@@ -604,6 +725,9 @@ int main(int argc, char** argv) {
     buyingNeedsEnoughCoins();
     giftComesOncePerDay();
     luckyDrawIsFair();
+    ranksGoUpAndDown();
+    seasonsFollowTheCalendar();
+    diamondsBuySpecialThings();
     skinsAreKept();
     bothCharactersWearEverything();
     dragonLightsAreOnlyInTheDraw();

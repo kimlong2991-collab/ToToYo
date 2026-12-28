@@ -6,6 +6,7 @@
 #include <iterator>
 
 #include "game/game.h"
+#include "game/shine.h"
 #include "scenes/props.h"
 
 namespace totoyo {
@@ -109,7 +110,7 @@ void Game::drawPetals(Ui& ui) {
 }
 
 void Game::drawLoading(Ui& ui, std::string_view caption, float amount) {
-    if (screen_ == Screen::kLoading) {
+    if (screen_ == Screen::kLoading && ownLogo_) {
         drawLogo(ui, ui.width() * 0.60f, 215.0f, 190.0f, true);
     }
     const float barWidth = std::min(ui.width() * 0.62f, 1150.0f);
@@ -124,7 +125,9 @@ void Game::drawLoading(Ui& ui, std::string_view caption, float amount) {
 
 void Game::drawTitle(Ui& ui) {
     const float middle = ui.width() * 0.5f;
-    drawLogo(ui, ui.width() * 0.56f, 190.0f, 170.0f, true);
+    if (ownLogo_) {
+        drawLogo(ui, ui.width() * 0.56f, 190.0f, 170.0f, true);
+    }
 
     const Rect info{middle - 250.0f, 520.0f, 500.0f, 66.0f};
     ui.glass(info);
@@ -172,7 +175,19 @@ void Game::drawTopBar(Ui& ui) {
     ui.label(withCommas(save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite,
              Align::kRight, Face::kTitle);
 
-    float x = money.right() + 30.0f;
+    // A touch on the diamonds opens the shop.
+    const Rect gems{money.right() + 14.0f, 28.0f, 214.0f, 60.0f};
+    ui.glass(gems, 10.0f, rgb(0x58BCFF).withAlpha(0.8f));
+    shine::gem(ui.draw(), gems.x + 36.0f, gems.centerY(), 38.0f);
+    ui.label(withCommas(save_.diamonds), gems.right() - 58.0f, gems.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
+    const Rect plus{gems.right() - 46.0f, gems.y + 14.0f, 32.0f, 32.0f};
+    ui.draw().panel(plus, {rgb(0x6AD0FF), rgb(0x1E78E0), {}, 0.0f, 6.0f, 0.0f});
+    ui.label("+", plus.centerX(), plus.centerY(), 30.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+    if (ui.touch("top diamonds", gems).clicked) {
+        openPopup(Popup::kShop);
+    }
+
+    float x = gems.right() + 18.0f;
     const auto small = [&](std::string_view name, Icon icon, bool dot) {
         const Rect rect{x, 28.0f, 64.0f, 60.0f};
         x += 78.0f;
@@ -281,14 +296,18 @@ void Game::drawLobby(Ui& ui) {
         drawSkins(ui);
         return;
     }
+    drawRankPlate(ui);
     const bool searching = matchmaking_.searching() || nextScreen_ == Screen::kMatchLoading;
     const int64_t today = host_.today();
-    Rect row{ui.left(), 226.0f, 258.0f, 66.0f};
+    Rect row{ui.left(), 224.0f, 258.0f, 62.0f};
     const auto side = [&](std::string_view text, Icon icon, bool selected, bool dot) {
         const bool clicked = ui.menuButton(text, text, icon, row, selected, dot);
-        row.y += 78.0f;
+        row.y += 70.0f;
         return clicked;
     };
+    if (side("DIAMOND SHOP", Icon::kGift, false, false)) {
+        openPopup(Popup::kShop);
+    }
     if (side("SKINS", Icon::kShirt, wardrobe_ == Wardrobe::kOutfits, false)) {
         openWardrobe(wardrobe_ == Wardrobe::kOutfits ? Wardrobe::kClosed : Wardrobe::kOutfits);
     }
@@ -299,6 +318,7 @@ void Game::drawLobby(Ui& ui) {
         openPopup(Popup::kGift);
     }
     if (side("LUCKY DRAW", Icon::kStar, false, today > save_.lastFreeDraw)) {
+        gemDraw_ = false;
         openPopup(Popup::kLucky);
     }
     if (side("LOBBY SKY", Icon::kSky, wardrobe_ == Wardrobe::kSkies, false)) {
@@ -369,15 +389,27 @@ void Game::drawPopup(Ui& ui) {
         drawArmory(ui);
         return;
     }
+    if (popup_ == Popup::kRank) {
+        drawRank(ui);
+        return;
+    }
+    if (popup_ == Popup::kRankUp) {
+        drawRankUp(ui);
+        return;
+    }
+    if (popup_ == Popup::kShop) {
+        drawShop(ui);
+        return;
+    }
     if (popup_ == Popup::kControls) {
         drawControlEditor(ui);
         return;
     }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
-                       popup_ == Popup::kCredits;
+                       popup_ == Popup::kCredits || popup_ == Popup::kSeasonEnd;
     const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 844.0f}
                         : large                    ? Point2{860.0f, 670.0f}
-                        : popup_ == Popup::kOut                            ? Point2{860.0f, 600.0f}
+                        : popup_ == Popup::kOut                            ? Point2{860.0f, 740.0f}
                         : popup_ == Popup::kPause                          ? Point2{720.0f, 500.0f}
                                                                           : Point2{720.0f, 400.0f};
     const Rect box{(ui.width() - size.x) * 0.5f, (ui.height() - size.y) * 0.5f, size.x, size.y};
@@ -385,6 +417,7 @@ void Game::drawPopup(Ui& ui) {
     PanelStyle style{Color{28, 42, 92, 250}, Color{11, 18, 48, 250}, colors::kLine, 3.0f, 12.0f, 0.0f};
     ui.draw().panel(box, style);
 
+    std::string title;
     const char* heading = "";
     switch (popup_) {
         case Popup::kNone: return;
@@ -398,7 +431,11 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kOut: heading = match_.won() ? "WINNER!" : "ELIMINATED"; break;
         case Popup::kLucky:
         case Popup::kArmory:
+        case Popup::kRank:
+        case Popup::kRankUp:
+        case Popup::kShop:
         case Popup::kControls: heading = ""; break;
+        case Popup::kSeasonEnd: title = "SEASON " + std::to_string(seasonEnd_.number) + " IS OVER"; heading = title.c_str(); break;
         case Popup::kQuit: heading = "LEAVE THE GAME?"; break;
     }
     const bool winner = popup_ == Popup::kOut && match_.won();
@@ -430,10 +467,12 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kGift: {
             const int64_t today = host_.today();
             const bool ready = save_.giftReady(today);
-            ui.draw().icon(Icon::kCoin, box.centerX() - 90.0f, box.y + 158.0f, 90.0f, colors::kGold);
-            ui.title(format("+%d", kDailyGift), box.centerX() - 24.0f, box.y + 158.0f, 72.0f,
+            ui.draw().icon(Icon::kCoin, box.centerX() - 230.0f, box.y + 158.0f, 84.0f, colors::kGold);
+            ui.title(format("+%d", kDailyGift), box.centerX() - 172.0f, box.y + 158.0f, 66.0f,
                      colors::kGoldLight, Align::kLeft);
-            ui.label(ready ? "Your coins for today are ready." : "Taken today. Come back tomorrow!",
+            shine::gem(ui.draw(), box.centerX() + 86.0f, box.y + 158.0f, 78.0f);
+            ui.title(format("+%d", kDailyDiamonds), box.centerX() + 142.0f, box.y + 158.0f, 66.0f, rgb(0xA8ECFF), Align::kLeft);
+            ui.label(ready ? "Your gift for today is ready." : "Taken today. Come back tomorrow!",
                      box.centerX(), box.y + 246.0f, 28.0f, colors::kSoft, Align::kCenter);
             if (ready ? ui.button("take gift", "TAKE IT", single, colors::kGold)
                       : ui.button("gift done", "CLOSE", single, blue)) {
@@ -441,7 +480,7 @@ void Game::drawPopup(Ui& ui) {
                     save_.takeGift(today);
                     store();
                     mixer_.play(Sound::kCoin);
-                    toast(format("You got %d coins", kDailyGift));
+                    toast(format("You got %d coins and %d diamonds", kDailyGift, kDailyDiamonds));
                 }
                 popup_ = Popup::kNone;
             }
@@ -459,24 +498,34 @@ void Game::drawPopup(Ui& ui) {
             }
             row.y += 118.0f;
             if (ui.button("pause leave", "LEAVE MATCH", row, colors::kRed, 40.0f)) {
-                popup_ = Popup::kNone;
-                go(Screen::kLobby);
+                if (match_.phase() == Match::Phase::kPlaying && reward_ < 0) {
+                    // Counts as a loss on the place of now.
+                    reward();
+                    const int change = rankResult_.pointsAfter - rankResult_.pointsBefore;
+                    toast("Rank points: " + std::string(change >= 0 ? "+" : "") + std::to_string(change));
+                    leaveResult(Screen::kLobby);
+                } else {
+                    popup_ = Popup::kNone;
+                    go(Screen::kLobby);
+                }
             }
             break;
         }
         case Popup::kBag:
         case Popup::kLucky:
         case Popup::kArmory:
+        case Popup::kRank:
+        case Popup::kRankUp:
+        case Popup::kShop:
         case Popup::kControls: break;
+        case Popup::kSeasonEnd: drawSeasonEnd(ui, box); break;
         case Popup::kOut:
             drawResult(ui, box);
             if (ui.button("out lobby", "LOBBY", first, blue)) {
-                popup_ = Popup::kNone;
-                go(Screen::kLobby);
+                leaveResult(Screen::kLobby);
             }
             if (ui.button("out again", "PLAY AGAIN", second, colors::kGold)) {
-                popup_ = Popup::kNone;
-                go(Screen::kMatchLoading);
+                leaveResult(Screen::kMatchLoading);
             }
             break;
         case Popup::kQuit:
@@ -577,8 +626,15 @@ void Game::drawResult(Ui& ui, Rect box) {
         ui.label(name, tile.centerX(), tile.y + 80.0f, 21.0f, colors::kSoft, Align::kCenter);
         x += width + 14.0f;
     }
-    ui.draw().icon(Icon::kCoin, middle - 70.0f, box.y + 432.0f, 52.0f, colors::kGold);
-    ui.title(format("+%d", std::max(0, reward_)), middle - 30.0f, box.y + 432.0f, 50.0f, colors::kGoldLight, Align::kLeft);
+    drawRankChange(ui, {box.x + 40.0f, box.y + 398.0f, box.w - 80.0f, 124.0f});
+    const bool gems = rankResult_.diamonds > 0;
+    const float x0 = gems ? middle - 210.0f : middle - 70.0f;
+    ui.draw().icon(Icon::kCoin, x0, box.y + 574.0f, 48.0f, colors::kGold);
+    ui.title(format("+%d", std::max(0, reward_) + rankResult_.coins), x0 + 36.0f, box.y + 574.0f, 46.0f, colors::kGoldLight, Align::kLeft);
+    if (gems) {
+        shine::gem(ui.draw(), middle + 70.0f, box.y + 574.0f, 46.0f);
+        ui.title(format("+%d", rankResult_.diamonds), middle + 104.0f, box.y + 574.0f, 46.0f, rgb(0xA8ECFF), Align::kLeft);
+    }
 }
 
 void Game::drawGameData(Ui& ui, Rect box) {

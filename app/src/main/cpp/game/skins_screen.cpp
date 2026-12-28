@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "game/game.h"
+#include "game/shine.h"
 
 namespace totoyo {
 namespace {
@@ -294,26 +295,27 @@ void Game::drawSkins(Ui& ui) {
         const char* name;
         Quality quality;
         int price;
+        int diamonds;
         bool owned;
         bool worn;
     };
     std::vector<Card> cards;
     if (ornaments_) {
         for (std::size_t i = 0; i < kCharms.size(); ++i) {
-            cards.push_back({i, kCharms[i].name, kCharms[i].quality, kCharms[i].price, save_.ownsCharm(i), save_.charm == i});
+            cards.push_back({i, kCharms[i].name, kCharms[i].quality, kCharms[i].price, 0, save_.ownsCharm(i), save_.charm == i});
         }
     } else if (hasFinishes) {
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
             const Finish& f = kFinishes[i];
             const bool owned = save_.ownsFinish(i);
             if ((filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || !onlyMine_)) {
-                cards.push_back({i, f.name, f.quality, f.price, owned, save_.finishOn(kind, item_) == i});
+                cards.push_back({i, f.name, f.quality, f.price, f.diamonds, owned, save_.finishOn(kind, item_) == i});
             }
         }
     } else {
         for (std::size_t i = 0; i < (ownHair ? 0 : itemsOn(shelf).count); ++i) {
             const Item& it = itemsOn(shelf).items[i];
-            cards.push_back({i, it.name, LuckyDraw::qualityOf(it.price), it.price, save_.owns(shelf, i), save_.wornOn(shelf) == i});
+            cards.push_back({i, it.name, LuckyDraw::qualityOf(it.price), it.price, it.diamonds, save_.owns(shelf, i), save_.wornOn(shelf) == i});
         }
     }
     const std::size_t chosen = ornaments_ ? charm_ : hasFinishes ? finish_ : item_;
@@ -371,9 +373,7 @@ void Game::drawSkins(Ui& ui) {
         } else if (hasFinishes && !ornaments_ && kFinishes[card.id].onlyDrawn()) {
             ui.label("Lucky Draw", r.right() - 14.0f, r.bottom() - 22.0f, 21.0f, colors::kGoldLight, Align::kRight, Face::kTitle);
         } else {
-            const std::string price = number(card.price);
-            ui.label(price, r.right() - 14.0f, r.bottom() - 22.0f, 23.0f, colors::kGoldLight, Align::kRight, Face::kTitle);
-            draw.icon(Icon::kCoin, r.right() - 32.0f - font_.measure(Face::kTitle, 23.0f, price), r.bottom() - 22.0f, 26.0f, colors::kGold);
+            drawPrice(ui, card.price, card.diamonds, r.right() - 14.0f, r.bottom() - 22.0f, 23.0f);
         }
         const Rect inside{r.x, std::max(r.y, area.y), r.w, std::min(r.bottom(), area.bottom()) - std::max(r.y, area.y)};
         if (ui.touch("skin card " + std::to_string(card.id), inside).clicked && tapped) {
@@ -476,11 +476,17 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
     Shelf shelf{};
     const bool hasFinishes = pageKind(&kind);
     const bool onShelf = pageShelf(&shelf);
-    const auto buy = [&](const char* name, int price, const auto& pay) {
-        if (ui.button("skin buy", "BUY  " + number(price), rect, colors::kGold, 34.0f)) {
+    const auto buy = [&](const char* name, int price, int diamonds, const auto& pay) {
+        const bool gems = diamonds > 0;
+        const bool clicked = ui.button("skin buy", "BUY  " + number(gems ? diamonds : price) + (gems ? "    " : ""), rect, gems ? rgb(0x58BCFF) : colors::kGold, 34.0f);
+        if (gems) {
+            const float half = font_.measure(Face::kTitle, 34.0f, "BUY  " + number(diamonds) + "    ") * 0.5f;
+            shine::gem(ui.draw(), rect.centerX() + half - 2.0f, rect.centerY(), 34.0f);
+        }
+        if (clicked) {
             if (!pay()) {
                 mixer_.play(Sound::kError);
-                toast("You need " + number(price - save_.coins) + " more coins");
+                toast(gems ? "You need " + number(diamonds - save_.diamonds) + " more diamonds" : "You need " + number(price - save_.coins) + " more coins");
                 return false;
             }
             mixer_.play(Sound::kCoin);
@@ -496,7 +502,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
     };
     if (ornaments_) {
         if (!save_.ownsCharm(charm_)) {
-            if (buy(kCharms[charm_].name, kCharms[charm_].price, [&] { return save_.buyCharm(charm_); })) {
+            if (buy(kCharms[charm_].name, kCharms[charm_].price, 0, [&] { return save_.buyCharm(charm_); })) {
                 save_.charm = charm_;
                 keep();
             }
@@ -517,7 +523,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
             return;
         }
         if (!save_.owns(shelf, item_)) {
-            if (buy(it.name, it.price, [&] { return save_.buy(shelf, item_); })) {
+            if (buy(it.name, it.price, it.diamonds, [&] { return save_.buy(shelf, item_); })) {
                 save_.wear(shelf, item_);
                 keep();
             }
@@ -533,7 +539,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
         return;
     }
     if (!finishOwned) {
-        if (buy(kFinishes[finish_].name, kFinishes[finish_].price, [&] { return save_.buyFinish(finish_); })) {
+        if (buy(kFinishes[finish_].name, kFinishes[finish_].price, kFinishes[finish_].diamonds, [&] { return save_.buyFinish(finish_); })) {
             save_.setFinish(kind, item_, finish_);
             if (onShelf) {
                 save_.wear(shelf, item_);
@@ -660,7 +666,10 @@ void Game::drawSlides(Ui& ui) {
     }
     if (touch.clicked && ui.fingerWay() < kFinger) {
         switch (slide_) {
-            case 0: openPopup(Popup::kLucky); break;
+            case 0:
+                gemDraw_ = false;
+                openPopup(Popup::kLucky);
+                break;
             case 1:
                 openWardrobe(Wardrobe::kGuns);
                 finish_ = 15;

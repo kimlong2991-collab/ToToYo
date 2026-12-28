@@ -159,3 +159,74 @@ like=dragon
 main=#2A2C6E
 accent=#F0BE50
 price=700
+
+# ---------- for diamonds ----------
+[finish]
+id=bayonmoon
+name=Bayon Moonstone
+quality=legendary
+diamonds=220
+price=1500
+pattern=marble
+dark=#1C2430
+main=#6C7C94
+light=#CFF2FF
+size=8
+metal=0.5
+
+[finish]
+id=nagablood
+name=Ruby Naga
+quality=mythic
+diamonds=350
+price=3500
+pattern=scales
+dark=#2A0208
+main=#B80E2C
+light=#FFB0A0
+size=20
+metal=0.9
+
+[clothes]
+id=jadeking
+name=Jade King
+like=angkor
+dress=jade
+main=#3E9A78
+accent=#E0C06A
+diamonds=450
+price=4500
+power=Guardian of the forest
+line1=The oldest tree gave him
+line2=its heart of jade. No axe
+line3=was ever stronger.
+
+[clothes]
+id=rubymage
+name=Ruby Mage
+like=firemage
+dress=nagablood
+main=#B80E2C
+accent=#FFB0A0
+diamonds=500
+price=5000
+power=Song of the red naga
+line1=The naga of the river
+line2=taught her one song.
+line3=Even stones listen.
+
+# ---------- seasons ----------
+# Without these lines the game makes a new season every 60 days by itself.
+[season]
+id=season1
+number=1
+name=Sun of Angkor
+first=2026-12-28
+last=2027-02-25
+
+[season]
+id=season2
+number=2
+name=Moon of Bayon
+first=2027-02-26
+last=2027-04-26

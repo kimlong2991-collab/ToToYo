@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.14.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 6 of 6, version 0.15.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -42,7 +42,16 @@ things they are a finish. They come only from the Lucky Draw.
 **Dragon Light.** Fire, Ice and Gold Dragon Light are gun skins with a dragon of light that winds around the gun. With
 every shot a second one leaps out of the barrel. They are not for sale: they come only from the Lucky Draw.
 
-**Lucky Draw.** It uses only coins from the game. There is no way to pay with real money. One draw
+**Rank and seasons.** Every match gives points: up to 40 for the place, 5 for each knockout, 20 for a win. The ladder goes
+Bronze, Silver, Gold, Platinum, Diamond, Master and Grand Master with three steps each, then Legendary and Conqueror. From Gold on
+a match costs points, so a bad one can take some away. Higher ranks have more light around their badge. A season lasts
+60 days, or as long as a download says. At its end there are diamonds for the best rank, and everybody starts two ranks lower.
+Five titles wait on the rank page. All players except you are bots, so there is no list of the best players of the world.
+
+**Diamonds.** They buy special clothes, skins and backpacks in the DIAMOND SHOP and pay for the Diamond Draw. They come from the daily
+gift, wins, new ranks, titles and seasons. They are never sold for money.
+
+**Lucky Draw.** It uses only coins and diamonds from the game. There is no way to pay with real money. One draw
 each day is free. The chances are on the screen: 62% rare, 28% epic, 8% legendary, 2% mythic, and a
 legendary or better prize comes within 50 draws. Prizes that you already own give coins back.
 

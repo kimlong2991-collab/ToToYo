@@ -1,4 +1,4 @@
-title=Angkor Sunrise
-news=Two new maps: Angkor Sunrise and Golden Dunes
-news=New clothes: Moon Warrior, Volcano King, Frost Mage
-news=New skins, blades, hair colors and three painted skies
+title=Season 1: Sun of Angkor
+news=For diamonds: Jade King, Ruby Mage, Ruby Naga
+news=Two maps: Angkor Sunrise and Golden Dunes
+news=More clothes, skins, blades and hair colors

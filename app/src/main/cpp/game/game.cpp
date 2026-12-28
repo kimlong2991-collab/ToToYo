@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <sstream>
 #include <cstring>
 
 #include "core/log.h"
@@ -100,8 +101,27 @@ const MapPlan& Game::chosenMap() const {
 void Game::showBackdrop() {
     const auto load = [this](const std::string& name) { return asset(name); };
     if (screen_ == Screen::kMatchLoading) {
+        gpu_->backdrop.setFocus(0.5f, 0.5f);
         gpu_->backdrop.show({"maps/" + chosenMap().id + ".png", "pictures/loading.png"}, load);
     } else {
+        // A picture of the download is described by the download, never by the text inside the app.
+        const std::string about = "pictures/loading.txt";
+        const std::vector<uint8_t> file = content_.has("pictures/loading.png") ? content_.load(about) : asset(about);
+        std::istringstream lines(std::string(file.begin(), file.end()));
+        float x = 0.5f;
+        float y = 0.5f;
+        ownLogo_ = true;
+        for (std::string line; std::getline(lines, line);) {
+            float value = 0.0f;
+            if (std::sscanf(line.c_str(), "logo=%f", &value) == 1) {
+                ownLogo_ = value < 0.5f;
+            } else if (std::sscanf(line.c_str(), "focus_x=%f", &value) == 1 && value >= 0.0f && value <= 1.0f) {
+                x = value;
+            } else if (std::sscanf(line.c_str(), "focus_y=%f", &value) == 1 && value >= 0.0f && value <= 1.0f) {
+                y = value;
+            }
+        }
+        gpu_->backdrop.setFocus(x, y);
         gpu_->backdrop.show({"pictures/loading.png"}, load);
     }
 }
@@ -148,6 +168,11 @@ void Game::releaseGpu() {
     gpu_->match.world.destroy();
     gpu_->match.waiting.destroy();
     gpu_->match.pictures.destroy();
+    gpu_->backdrop.destroy();
+    gpu_->badges.destroy();
+    for (auto& card : gpu_->mapCards) {
+        card.second.destroy();
+    }
     ui_.reset();
     gpu_.reset();
 }
@@ -281,7 +306,10 @@ bool Game::loadStep(int step) {
             return true;
         case 1: applyLook(); return true;
         case 2: gpu_->lobby.build(); return true;
-        case 3: applySky(); return true;
+        case 3:
+            applySky();
+            gpu_->badges.show({"pictures/ranks.png"}, [this](const std::string& name) { return asset(name); });
+            return true;
         case 4: gpu_->match.build(models); return true;
         case 5:
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
@@ -428,6 +456,8 @@ void Game::stepDownload() {
         save_.offered = status.revision;
         store();
         openPopup(Popup::kGameData);
+    } else if (screen_ == Screen::kLobby && home && popup_ == Popup::kNone && fade_ <= 0.0f && !contentWaits_) {
+        stepSeason();
     }
 }
 
@@ -442,7 +472,11 @@ void Game::handleBack() {
     } else if (popup_ != Popup::kNone) {
         // Settings go back to the menu that opened them.
         if (popup_ == Popup::kOut) {
-            go(Screen::kLobby);
+            leaveResult(Screen::kLobby);
+            return;
+        }
+        if (popup_ == Popup::kRankUp) {
+            go(afterRank_);
         }
         popup_ = popup_ == Popup::kSettings   ? settingsBack_
                  : popup_ == Popup::kArmory   ? armoryBack_
@@ -481,6 +515,7 @@ void Game::step(float stepSeconds) {
                 guard(nullptr);
                 popup_ = Popup::kNone;
                 reward_ = -1;
+                rankResult_ = {};
                 match_.start(host_.randomSeed(), save_.teamSize, static_cast<BotLevel>(save_.bots));
             }
         }
@@ -510,10 +545,15 @@ void Game::reward() {
         return;
     }
     // Everybody gets something. Knockouts and a good place count most.
-    const int place = std::max(0, match_.teamsAtStart() - match_.rank());
-    reward_ = 20 + match_.kills() * 25 + place * 4 + (match_.won() ? 200 : 0);
+    // Who leaves early gets the place of now, and no coins.
+    const bool over = match_.finished();
+    const int rank = over ? match_.rank() : std::max(2, match_.teamsAlive());
+    const int place = std::max(0, match_.teamsAtStart() - rank);
+    reward_ = !over ? 0 : 20 + match_.kills() * 25 + place * 4 + (match_.won() ? 200 : 0);
     save_.coins = std::min(save_.coins + reward_, 9999999);
     save_.wins += match_.won() ? 1 : 0;
+    rankResult_ = finishRanked(&save_, rank, match_.teamsAtStart(), match_.kills(), over && match_.won());
+    rankTime_ = seconds_;
     store();
 }
 

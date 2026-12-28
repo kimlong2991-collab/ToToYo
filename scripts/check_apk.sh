@@ -14,7 +14,7 @@ trap 'rm -rf "$work"' EXIT
 unzip -q "$apk" 'lib/*' 'assets/*' -d "$work"
 
 for asset in ui.font sounds.bin textures.bin characters/female.glb characters/angkor.glb characters/mage.glb \
-             pictures/loading.png maps/lighthouse.png; do
+             pictures/loading.png pictures/loading.txt pictures/ranks.png maps/lighthouse.png; do
     if [[ ! -s "$work/assets/$asset" ]]; then
         echo "Missing assets/$asset in $apk" >&2
         exit 1

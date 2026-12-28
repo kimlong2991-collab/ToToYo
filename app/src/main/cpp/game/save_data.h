@@ -6,6 +6,7 @@
 #include <map>
 #include <set>
 #include <string>
+#include <vector>
 
 #include "game/catalog.h"
 #include "game/skins.h"
@@ -17,9 +18,12 @@ namespace totoyo {
 enum class SkinKind { kOutfit, kGun, kBlade, kPack, kPet, kRide };
 constexpr std::size_t kSkinKinds = 6;
 
+constexpr int kMostPoints = 99999;
+
 // Everything the game remembers between starts.
 struct SaveData {
     int coins = 1000;
+    int diamonds = 100;                           // only earned in the game, never sold for money
     int playerNumber = 0;                         // 0: not chosen yet
     std::array<std::size_t, kShelfCount> worn{kWarriorClothes};  // place of the item in use on each shelf
     bool woman = false;                           // which of the two characters
@@ -44,6 +48,14 @@ struct SaveData {
     std::size_t charm = 0;                        // a place in kCharms
     int64_t lastFreeDraw = -1;
     int drawsSinceBest = 0;                       // draws without a legendary prize
+    int diamondDraws = 0;                         // the same for the draw with diamonds
+    int season = 0;                               // 0: has not played any yet
+    int points = 0;                               // of the rank, see game/rank.h
+    int seasonBest = 0;                           // the best step in this season
+    int seasonMatches = 0;
+    int seasonWins = 0;
+    int seasonKills = 0;
+    std::map<int, int> past;                      // best step of older seasons
 
     // Clothes: those of the character in use.
     std::size_t wornOn(Shelf shelf) const { return shelf == Shelf::kOutfit && woman ? hers : worn[static_cast<std::size_t>(shelf)]; }
@@ -52,7 +64,7 @@ struct SaveData {
         (shelf == Shelf::kOutfit && kOutfits[item].woman ? hers : worn[static_cast<std::size_t>(shelf)]) = item;
     }
     bool owns(Shelf shelf, std::size_t item) const;
-    // Pays for the item and keeps it. Returns false, changing nothing, if there are too few coins.
+    // Pays for the item and keeps it. Returns false, changing nothing, if there are too few coins or diamonds.
     bool buy(Shelf shelf, std::size_t item);
 
     // Finishes belong to the player and can be put on everything.
@@ -69,6 +81,10 @@ struct SaveData {
     void winCharm(std::size_t charm);
     void win(Shelf shelf, std::size_t item);
     void addCoins(int amount);
+    void addDiamonds(int amount);
+    bool hasTitle(std::size_t title) const;
+    // False if it was there already.
+    bool winTitle(std::size_t title);
     // What is worn now, for drawing.
     Skins skinsNow() const;
 
@@ -81,6 +97,7 @@ struct SaveData {
 };
 
 constexpr int kDailyGift = 200;
+constexpr int kDailyDiamonds = 5;
 
 // Writes to a second file first, so a crash or empty battery never destroys the old save.
 bool writeSave(const std::string& path, const SaveData& save);

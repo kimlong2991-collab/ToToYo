@@ -46,25 +46,26 @@ void Backdrop::destroy() {
     name_.clear();
 }
 
-void Backdrop::part(UiRenderer& ui, Rect rect, float zoom, float moveX, float opacity) const {
+void Backdrop::part(UiRenderer& ui, Rect rect, float zoom, float x, float y, float opacity) const {
     if (texture_ == 0) {
         return;
     }
-    // Cuts off what does not fit, the same on both sides.
+    // Cuts off what does not fit.
     const float wanted = rect.w / std::max(1.0f, rect.h);
     float u = 0.5f / zoom;
     float v = 0.5f / zoom;
     (wanted > shape_ ? v : u) *= wanted > shape_ ? shape_ / wanted : wanted / shape_;
-    const float x = 0.5f + moveX * (0.5f - u);
+    const float cx = u + x * (1.0f - 2.0f * u);
+    const float cy = v + y * (1.0f - 2.0f * v);
     ui.setPicture(texture_);
-    ui.picture(rect, x - u, 0.5f - v, x + u, 0.5f + v, Color{}.withAlpha(opacity));
+    ui.picture(rect, cx - u, cy - v, cx + u, cy + v, Color{}.withAlpha(opacity));
 }
 
 void Backdrop::draw(UiRenderer& ui, float width, float height, float seconds) const {
-    const float zoom = 1.045f + 0.035f * std::sin(seconds * 0.10f - 1.5f);
-    part(ui, {-2.0f, -2.0f, width + 4.0f, height + 4.0f}, zoom, 0.6f * std::sin(seconds * 0.07f), 1.0f);
+    const float zoom = 1.022f + 0.018f * std::sin(seconds * 0.12f - 1.5f);
+    part(ui, {-2.0f, -2.0f, width + 4.0f, height + 4.0f}, zoom, std::clamp(focusX_ + 0.3f * std::sin(seconds * 0.07f), 0.0f, 1.0f), focusY_, 1.0f);
 }
 
-void Backdrop::drawIn(UiRenderer& ui, Rect rect, float opacity) const { part(ui, rect, 1.0f, 0.0f, opacity); }
+void Backdrop::drawIn(UiRenderer& ui, Rect rect, float opacity) const { part(ui, rect, 1.0f, 0.5f, 0.5f, opacity); }
 
 }  // namespace totoyo

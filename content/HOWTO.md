@@ -104,8 +104,40 @@ side must fit to the right side.
 
 ## A new picture for the loading screen
 
-`pictures/loading.png`, best 1920 x 900. The heroes should stand left and right, because the logo and the button are
-in the middle. In the same way every file of the app can be replaced by one with the same name.
+Put your picture into `pictures/loading.png` (best 1920 x 1080 or 1920 x 900, under 4 MB). It must be a PNG and should have no painted
+loading bar, because the game draws the real one at the bottom. That is all. Without it, the picture inside the app is used.
+
+If the picture has its own logo, or an important part gets cut off, put a text file `pictures/loading.txt` beside it:
+
+    logo=1
+    focus_x=0.1
+    focus_y=0
+
+`logo=1`: the game does not draw its logo over it. `focus_x` and `focus_y` say what stays on screens of another shape:
+0 is left or top, 0.5 the middle, 1 right or bottom.
+
+To go back to the picture inside the app, write `pictures/loading.png` and `pictures/loading.txt` into `removed.txt`.
+
+`pictures/ranks.png` replaces the badges in the same way: 4 x 4 squares, 1536 x 1536, see-through ground, in the order that
+`tools/build_ranks.py` names. In the same way every file of the app can be replaced by one with the same name.
+
+## Things for diamonds
+
+Write `diamonds=300` into a `[finish]`, `[clothes]`, `[blade]`, `[pack]`, `[pet]`, `[hair]`, `[drop]` or `[sky]`. It then costs diamonds, stands in the
+DIAMOND SHOP and is in the Diamond Draw, but not in the draw with coins. Phones with version 0.14 do not know diamonds:
+give a `price=` as well (like 3000), or it is free there.
+
+## Seasons
+
+    [season]
+    id=season3
+    number=3
+    name=Naga River
+    first=2027-04-27
+    last=2027-06-25
+
+The number must go up, and the days must follow each other. After the last season that you wrote, the game goes on with a
+new one every 60 days. A new season pays the season gift and puts everybody two ranks lower.
 
 ## A map
 

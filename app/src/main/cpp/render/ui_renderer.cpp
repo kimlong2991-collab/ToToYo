@@ -45,12 +45,16 @@ uniform sampler2D uAtlas;
 uniform sampler2D uPicture;
 out vec4 fragColor;
 void main() {
-    if (vMode.y > 1.5) {
-        fragColor = texture(uPicture, vPlace) * vColor;
+    // 4 is added to the mode for things that only give light.
+    float light = step(3.5, vMode.y);
+    float mode = vMode.y - 4.0 * light;
+    if (mode > 1.5) {
+        vec4 c = texture(uPicture, vPlace) * vColor;
+        fragColor = vec4(c.rgb * c.a, c.a * (1.0 - light));
         return;
     }
     float alpha;
-    if (vMode.y > 0.5) {
+    if (mode > 0.5) {
         float d = texture(uAtlas, vPlace).r - 0.5 + vShape.x;
         alpha = clamp(d / max(fwidth(d), 0.0001) + 0.5, 0.0, 1.0);
     } else {
@@ -66,7 +70,8 @@ void main() {
             }
         }
     }
-    fragColor = vec4(vColor.rgb, vColor.a * alpha);
+    alpha *= vColor.a;
+    fragColor = vec4(vColor.rgb * alpha, alpha * (1.0 - light));
 }
 )";
 
@@ -131,6 +136,7 @@ void UiRenderer::begin(int screenWidth, int screenHeight, float unitsPerPixel) {
     height_ = static_cast<float>(screenHeight);
     pixelsPerUnit_ = 1.0f / unitsPerPixel;
     vertices_.clear();
+    light_ = false;
 }
 
 void UiRenderer::setPicture(GLuint texture) {
@@ -164,7 +170,7 @@ void UiRenderer::flush() {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_CULL_FACE);
     glEnable(GL_BLEND);
-    glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
     program_.use();
     program_.set("uScreen", width_, height_);
     program_.set("uAtlas", 0);
@@ -184,8 +190,14 @@ void UiRenderer::flush() {
 }
 
 void UiRenderer::add(const Vertex (&corners)[4]) {
-    if (vertices_.size() / 4 < kMostQuads) {
-        vertices_.insert(vertices_.end(), corners, corners + 4);
+    if (vertices_.size() / 4 >= kMostQuads) {
+        flush();
+    }
+    vertices_.insert(vertices_.end(), corners, corners + 4);
+    if (light_) {
+        for (auto v = vertices_.end() - 4; v != vertices_.end(); ++v) {
+            v->mode += 4.0f;
+        }
     }
 }
 
@@ -229,6 +241,14 @@ void UiRenderer::polygon(const std::vector<Point2>& corners, Color color) {
         const Point2 last = corners[std::min(i + 1, corners.size() - 1)];
         add({vertex(corners[0]), vertex(corners[i - 1]), vertex(corners[i]), vertex(last)});
     }
+}
+
+void UiRenderer::quad(const Point2 (&corners)[4], const Color (&colors)[4]) {
+    const auto vertex = [&](std::size_t i) {
+        return Vertex{corners[i].x * pixelsPerUnit_, corners[i].y * pixelsPerUnit_, 0.0f, 0.0f, colors[i],
+                      1e4f, 1e4f, 0.0f, 0.0f, 0.0f, kShapeMode};
+    };
+    add({vertex(0), vertex(1), vertex(2), vertex(3)});
 }
 
 void UiRenderer::glyph(const Glyph& glyph, float x, float y, float size, Color color, float grow) {

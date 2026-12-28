@@ -5,6 +5,8 @@
 #include <fstream>
 #include <sstream>
 
+#include "game/rank.h"
+
 namespace totoyo {
 namespace {
 
@@ -60,6 +62,17 @@ bool isKnownItem(const std::string& key) {
     return false;
 }
 
+// Takes the price in the right money. Nothing changes if there is too little.
+bool pay(SaveData* save, int price, int diamonds) {
+    int& money = diamonds > 0 ? save->diamonds : save->coins;
+    const int cost = diamonds > 0 ? diamonds : price;
+    if (money < cost) {
+        return false;
+    }
+    money -= cost;
+    return true;
+}
+
 }  // namespace
 
 bool SaveData::owns(Shelf shelf, std::size_t item) const {
@@ -70,11 +83,9 @@ bool SaveData::buy(Shelf shelf, std::size_t item) {
     if (owns(shelf, item)) {
         return true;
     }
-    const int price = itemsOn(shelf).items[item].price;
-    if (coins < price) {
+    if (!pay(this, itemsOn(shelf).items[item].price, itemsOn(shelf).items[item].diamonds)) {
         return false;
     }
-    coins -= price;
     bought.insert(itemKey(shelf, item));
     return true;
 }
@@ -87,10 +98,9 @@ bool SaveData::buyFinish(std::size_t finish) {
     if (ownsFinish(finish)) {
         return true;
     }
-    if (kFinishes[finish].onlyDrawn() || coins < kFinishes[finish].price) {
+    if (kFinishes[finish].onlyDrawn() || !pay(this, kFinishes[finish].price, kFinishes[finish].diamonds)) {
         return false;
     }
-    coins -= kFinishes[finish].price;
     bought.insert(finishKey(finish));
     return true;
 }
@@ -102,6 +112,12 @@ void SaveData::winCharm(std::size_t which) { bought.insert(charmKey(which)); }
 void SaveData::win(Shelf shelf, std::size_t item) { bought.insert(itemKey(shelf, item)); }
 
 void SaveData::addCoins(int amount) { coins = std::clamp(coins + amount, 0, kMostCoins); }
+
+void SaveData::addDiamonds(int amount) { diamonds = std::clamp(diamonds + amount, 0, kMostCoins); }
+
+bool SaveData::hasTitle(std::size_t title) const { return bought.count(std::string("title/") + kTitles[title].id) > 0; }
+
+bool SaveData::winTitle(std::size_t title) { return bought.insert(std::string("title/") + kTitles[title].id).second; }
 
 bool SaveData::ownsCharm(std::size_t which) const {
     return kCharms[which].price == 0 || bought.count(charmKey(which)) > 0;
@@ -171,6 +187,7 @@ Skins SaveData::skinsNow() const {
 void SaveData::takeGift(int64_t today) {
     if (giftReady(today)) {
         coins = std::min(coins + kDailyGift, kMostCoins);
+        addDiamonds(kDailyDiamonds);
         lastGiftDay = today;
     }
 }
@@ -179,6 +196,7 @@ std::string SaveData::toText() const {
     std::ostringstream out;
     out << "version=1\n"
         << "coins=" << coins << "\n"
+        << "diamonds=" << diamonds << "\n"
         << "player=" << playerNumber << "\n"
         << "body=" << (woman ? 1 : 0) << "\n"
         << "warrior=1\n"
@@ -196,9 +214,19 @@ std::string SaveData::toText() const {
         << "giftDay=" << lastGiftDay << "\n"
         << "freeDraw=" << lastFreeDraw << "\n"
         << "sinceBest=" << drawsSinceBest << "\n"
+        << "diamondDraws=" << diamondDraws << "\n"
+        << "season=" << season << "\n"
+        << "points=" << points << "\n"
+        << "seasonBest=" << seasonBest << "\n"
+        << "seasonMatches=" << seasonMatches << "\n"
+        << "seasonWins=" << seasonWins << "\n"
+        << "seasonKills=" << seasonKills << "\n"
         << "map=" << map << "\n"
         << "offered=" << offered << "\n";
     out << controls.toText();
+    for (const auto& [number, best] : past) {
+        out << "past=" << number << ":" << best << "\n";
+    }
     for (const std::string& key : bought) {
         out << "own=" << key << "\n";
     }
@@ -253,6 +281,14 @@ SaveData SaveData::fromText(const std::string& text) {
             charmId = value;
             continue;
         }
+        if (key == "past") {
+            int older = 0;
+            int best = 0;
+            if (std::sscanf(value.c_str(), "%d:%d", &older, &best) == 2 && older > 0 && older < 100000 && save.past.size() < 60) {
+                save.past[older] = std::clamp(best, 0, kLevels - 1);
+            }
+            continue;
+        }
         if (key == "wear") {
             wear.insert(value);
             continue;
@@ -266,6 +302,22 @@ SaveData SaveData::fromText(const std::string& text) {
         };
         if (key == "coins") {
             save.coins = limited(0, kMostCoins);
+        } else if (key == "diamonds") {
+            save.diamonds = limited(0, kMostCoins);
+        } else if (key == "diamondDraws") {
+            save.diamondDraws = limited(0, 1000);
+        } else if (key == "season") {
+            save.season = limited(0, 100000);
+        } else if (key == "points") {
+            save.points = limited(0, kMostPoints);
+        } else if (key == "seasonBest") {
+            save.seasonBest = limited(0, kLevels - 1);
+        } else if (key == "seasonMatches") {
+            save.seasonMatches = limited(0, 1000000);
+        } else if (key == "seasonWins") {
+            save.seasonWins = limited(0, 1000000);
+        } else if (key == "seasonKills") {
+            save.seasonKills = limited(0, 10000000);
         } else if (key == "player") {
             save.playerNumber = limited(0, 99999);
         } else if (key == "body") {
@@ -306,6 +358,7 @@ SaveData SaveData::fromText(const std::string& text) {
             save.offered = limited(0, 1000000);
         }
     }
+    save.seasonBest = std::max(save.seasonBest, levelFor(save.points));
     // Only items the player owns can be worn.
     for (std::size_t shelf = 0; shelf < kShelfCount; ++shelf) {
         const auto name = static_cast<Shelf>(shelf);

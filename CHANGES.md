@@ -1,5 +1,32 @@
 # Changes
 
+## 0.15.0
+
+Ranks, seasons, diamonds, and a new loading picture that can change without a new app.
+
+### New files
+
+| File | What it does |
+| --- | --- |
+| `game/rank.*` | Points, the ladder with 23 steps, titles, seasons and what they pay |
+| `game/rank_screen.cpp` | Badges with more light for every rank, rank page, RANK UP show, end of a season |
+| `game/shop_screen.cpp` | The shop for diamonds |
+| `game/shine.h` | Rays, seals, sparks and the diamond, used by several screens |
+| `assets/pictures/ranks.png`, `tools/build_ranks.py` | Nine badges and five titles, cut out of the owner's picture |
+| `assets/pictures/loading.png`, `assets/pictures/loading.txt`, `tools/build_loading.py` | The owner's loading picture without its painted bar, and how it is shown |
+
+### Changed files
+
+- `game/save_data.*`: diamonds, points, season, best steps of older seasons. Old saves begin with 100 diamonds and Bronze I.
+- `game/catalog.h`, `game/finishes.h`: things for diamonds: Royal Sun King, Void Mage, Royal Naga backpack, four finishes.
+- `game/lucky.*`, `game/lucky_screen.cpp`: a second draw for diamonds with better chances and its own things.
+- `game/content.cpp`, `content/catalog.txt`: `diamonds=` and `[season]` in downloads; Jade King, Ruby Mage, two finishes, two seasons.
+- `game/backdrop.*`, `game/game.*`: a picture can bring its own logo and say which part must stay visible.
+- `game/screens.cpp`: rank plate, diamonds and DIAMOND SHOP in the lobby; rank points after a match; leaving early counts as a loss.
+- `game/skins_screen.cpp`: prices in diamonds.
+- `render/ui_renderer.*`: shapes can add light and have a color for each corner; no limit for shapes in one picture any more.
+- `tests/`: ranks, seasons, diamonds, both draws, and all new screens are played through.
+
 ## 0.14.0
 
 A finished picture from the first moment, the Fire Mage is back, and skins and maps come as downloads without a new app.
