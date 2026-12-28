@@ -72,15 +72,13 @@ std::vector<Game::BagTile> Game::bagTiles() const {
         const std::size_t worn = save_.wornOn(shelf);
         tiles.push_back({kind, Loot::kBackpack, worn, 1, true});
         for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
-            if (i != worn && save_.owns(shelf, i)) {
+            if (i != worn && save_.owns(shelf, i) && (shelf != Shelf::kOutfit || kOutfits[i].woman == save_.woman)) {
                 tiles.push_back({kind, Loot::kBackpack, i, 1, false});
             }
         }
     };
     if (bagPage_ == BagPage::kCharacter) {
-        if (!save_.woman) {
-            addShelf(Shelf::kOutfit, BagTile::Kind::kOutfit);
-        }
+        addShelf(Shelf::kOutfit, BagTile::Kind::kOutfit);
         return tiles;
     }
     if (bagTab_ == BagTab::kGift) {

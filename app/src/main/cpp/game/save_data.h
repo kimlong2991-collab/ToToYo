@@ -23,6 +23,7 @@ struct SaveData {
     int playerNumber = 0;                         // 0: not chosen yet
     std::array<std::size_t, kShelfCount> worn{kWarriorClothes};  // place of the item in use on each shelf
     bool woman = false;                           // which of the two characters
+    std::size_t hers = kAngelClothes;             // what she wears; worn holds the clothes of the man
     std::set<std::string> bought;                 // like "outfit/azure"
     int teamSize = 1;                             // 1, 2 or 4
     int quality = 3;                              // 0 low, 1 medium, 2 high, 3 finds the best by itself
@@ -33,18 +34,23 @@ struct SaveData {
     int bots = 1;                                 // 0 easy, 1 normal, 2 hard
     ControlLayout controls;
     int wins = 0;
+    std::string map = "lighthouse";                // id of the island
+    int offered = 0;                              // the newest download that was offered
     int lookSpeed = 1;                            // 0 slow, 1 normal, 2 fast
     bool effects = true;
     bool showFps = false;
     int64_t lastGiftDay = -1;
-    bool dataOffered = false;
     std::map<std::string, std::size_t> skins;     // like "gun/1" to a place in kFinishes
     std::size_t charm = 0;                        // a place in kCharms
     int64_t lastFreeDraw = -1;
     int drawsSinceBest = 0;                       // draws without a legendary prize
 
-    std::size_t wornOn(Shelf shelf) const { return worn[static_cast<std::size_t>(shelf)]; }
-    void wear(Shelf shelf, std::size_t item) { worn[static_cast<std::size_t>(shelf)] = item; }
+    // Clothes: those of the character in use.
+    std::size_t wornOn(Shelf shelf) const { return shelf == Shelf::kOutfit && woman ? hers : worn[static_cast<std::size_t>(shelf)]; }
+    // Each character keeps its own clothes.
+    void wear(Shelf shelf, std::size_t item) {
+        (shelf == Shelf::kOutfit && kOutfits[item].woman ? hers : worn[static_cast<std::size_t>(shelf)]) = item;
+    }
     bool owns(Shelf shelf, std::size_t item) const;
     // Pays for the item and keeps it. Returns false, changing nothing, if there are too few coins.
     bool buy(Shelf shelf, std::size_t item);

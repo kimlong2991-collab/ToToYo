@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 6 of 6, version 0.13.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 6 of 6, version 0.14.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -33,8 +33,8 @@ backpacks, pets, drop styles and skies. There are 21 finishes in four qualities.
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
 **Characters.** There are two, and CHARACTER in the lobby changes between them. The man has short hair, a jacket over
-trousers, eleven clothes and nine hair colors, or he is the Angkor Sun Warrior with a gold crown, long hair and a naga sword. The woman is Snow Angel: cat ears, wings, a tail and one own look. Clothes and hair skins are for the man; guns,
-blades, backpacks, pets and vehicles are for both. A finger turns the character freely.
+trousers, eleven clothes and nine hair colors, or he is the Angkor Sun Warrior with a gold crown, long hair and a naga sword. The woman is Snow Angel with cat ears, wings and a tail, or the
+Fire Mage with a hood, a robe of flames and a black staff. Each has own clothes, hair colors are for the man; guns, blades, backpacks, pets and vehicles are for both. A finger turns the character freely.
 
 **AK-47 Golden Naga and QBZ Moon Lotus.** Two gun skins with an own body for all five rifles of the section AR. On other
 things they are a finish. They come only from the Lucky Draw.
@@ -49,7 +49,7 @@ legendary or better prize comes within 50 draws. Prizes that you already own giv
 | Phase | Content |
 | --- | --- |
 | 1 | Triangle app and GitHub Actions APK build |
-| 2 | Loading, title, lobby, matchmaking and game data download |
+| 2 | Loading, title, lobby, matchmaking and downloads |
 | 3 | Player movement, camera and island map |
 | 4 | Weapons and loot, sounds, new graphics, 120+ FPS |
 | 5 | Bots and safe zone |
@@ -136,20 +136,28 @@ the hand (joint `totoyo.sword`, mesh name with `Weapon`) and turns gold into met
 
 The mouse is the finger. In a match: WASD move, the right mouse button looks around, F fire, E aim, Space jump,
 C crouch, Z lie down, R reload, G grenade, Shift sprint, Tab backpack, V drive, Esc back. Sound needs `aplay`.
-For the painted skies, put `totoyo-data-1.pak` beside the save file. There is no Windows program yet; WSL with a
+`bash scripts/make_content.sh out`, then copy `out/phone` to a folder `content` beside the save file for the downloaded
+skins and maps. There is no Windows program yet; WSL with a
 screen (WSLg) runs this one.
 
-## Game data
+## New skins and maps without a new app
 
-The app offers a download with three painted lobby skies (9.4 MB). It comes from the release
-`data-1` of the public repo `ToToYo-data` in the same GitHub account. `push-totoyo.sh` creates
-that repo and uploads the file. The app installs only a file with the exact size and SHA-256
-written in `data/gamedata.properties`.
+The app holds what is needed to play without internet: Snow Angel, the Fire Mage, the Angkor Sun Warrior, the clothes of the
+man, one island and all weapons. Everything else comes as a download: skins, clothes, characters, maps, skies and pictures.
+The folder `content` has what is published now. `content/HOWTO.md` explains how to make more.
 
-To change the data: raise `VERSION` in `tools/build_data_pack.py`, run
-`python3 tools/build_data_pack.py data`, copy the printed values into `data/gamedata.properties`,
-and publish the new file. Never replace a file that is already published, because older apps
-still expect it.
+How it works:
+
+1. `push-totoyo.sh` puts every file as `<sha-256>.bin` into the release `files` of the public repo `ToToYo-data`, then writes
+   the list `content-1.txt` in its branch `main`. The list has a number that grows with every update.
+2. The app reads the list at the start. If the number is new, the UPDATE window shows the news and the size. Only
+   files that are not on the phone yet are downloaded. A download can pause and continues later.
+3. The new list is used after every file has the right size and SHA-256. The game loads once more, and the new things are there.
+
+An update holds only data, never program code. Things that an app version does not know are left out. A new kind
+of movement, weapon or button still needs a new app. If the game stops twice while it loads an update, it starts without it.
+
+`bash scripts/make_content.sh OUTPUT` checks the folder on a computer and writes the same files.
 
 ## Signed release build
 
@@ -177,11 +185,12 @@ own coins and skins.
 | `app/src/main/cpp/scenes` | 3D models and the title and lobby worlds |
 | `app/src/main/cpp/world` | Both islands, collisions, player movement, vehicles, path finding and the safe zone |
 | `app/src/main/cpp/ui` | Buttons, menus and the touch controls of the match |
-| `app/src/main/cpp/game` | Game flow, screens, match, bots, weapons, loot, save file, game data |
+| `app/src/main/cpp/game` | Game flow, screens, match, bots, weapons, loot, save file, lists of skins, downloaded content |
 | `app/src/main/cpp/platform` | Android window, input, sound output and main loop. `pc` holds the Linux version |
 | `app/src/main/cpp/tests` | Tests that run on a computer |
 | `app/src/main/kotlin` | Kotlin host and the downloader |
-| `data` | Version and checksum of the game data |
-| `tools` | Scripts that make the font file, the sounds, the painted textures and the game data |
+| `content` | Skins, clothes, maps, skies and pictures that phones download |
+| `tools` | Scripts that make the font file, the sounds, the painted textures, the skies and the characters |
+| `scripts/make_content.sh` | Checks `content` and writes what phones download |
 | `scripts/check_apk.sh` | Checks the finished APK |
 | `scripts/make_keystore.sh` | Makes the signing key and gives it to GitHub |

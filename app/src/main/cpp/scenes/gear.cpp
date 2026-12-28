@@ -311,7 +311,7 @@ void animal(MeshBuilder& b, const std::string_view id, Vec3 middle, float size, 
 
 void packShape(MeshBuilder& b, const Item& item, int level) {
     // Stands on y = 0, the straps are at -z.
-    const std::string_view id = item.id;
+    const std::string_view id = item.shape();
     const bool soft = id == "bunny" || id == "panda" || id == "cat";
     const bool armored = !soft && id != "ranger";
     const Color main = item.main;

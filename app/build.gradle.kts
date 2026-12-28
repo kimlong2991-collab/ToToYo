@@ -1,4 +1,3 @@
-import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
@@ -12,15 +11,11 @@ val releaseKeystore: String? = System.getenv("TOTOYO_KEYSTORE_FILE")?.takeIf { i
 // GitHub gives every run a higher number, so a newer build can always replace an older one.
 val buildNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
-val appVersion = "0.13.0"
+val appVersion = "0.14.0"
 
-// The app downloads its game data from the public repo "ToToYo-data" of the same GitHub account.
-val gameData = Properties().apply {
-    rootProject.file("data/gamedata.properties").inputStream().use { load(it) }
-}
+// Skins, maps and pictures come from the public repo "ToToYo-data" of the same GitHub account.
 val dataOwner: String = System.getenv("GITHUB_REPOSITORY_OWNER")?.takeIf { it.isNotBlank() }
     ?: providers.gradleProperty("totoyo.dataOwner").get()
-val dataVersion: String = gameData.getProperty("version")
 
 android {
     namespace = "com.totoyo.game"
@@ -37,12 +32,14 @@ android {
 
         buildConfigField(
             "String",
-            "DATA_URL",
-            "\"https://github.com/$dataOwner/ToToYo-data/releases/download/" +
-                "data-$dataVersion/totoyo-data-$dataVersion.pak\"",
+            "CONTENT_LIST_URL",
+            "\"https://raw.githubusercontent.com/$dataOwner/ToToYo-data/main/content-1.txt\"",
         )
-        buildConfigField("long", "DATA_SIZE", "${gameData.getProperty("size")}L")
-        buildConfigField("String", "DATA_SHA256", "\"${gameData.getProperty("sha256")}\"")
+        buildConfigField(
+            "String",
+            "CONTENT_FILES_URL",
+            "\"https://github.com/$dataOwner/ToToYo-data/releases/download/files\"",
+        )
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")

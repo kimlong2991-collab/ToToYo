@@ -41,14 +41,14 @@ void Hero::useModel(std::shared_ptr<const character::GltfCharacter> model) {
     }
 }
 
-void Hero::buildFar(bool woman, const Item& outfit) {
-    character::Style style = character::styleOf(outfit, nullptr, woman);
+void Hero::buildFar(const Item& outfit) {
+    character::Style style = character::styleOf(outfit, nullptr, outfit.woman);
     style.detail = 0;
     buildBody(style, 0.20f);
 }
 
-void Hero::build(bool woman, const Item& outfit, const Item& blade, int detail, const Item* hair) {
-    character::Style style = character::styleOf(outfit, hair, woman);
+void Hero::build(const Item& outfit, const Item& blade, int detail, const Item* hair) {
+    character::Style style = character::styleOf(outfit, hair, outfit.woman);
     style.detail = detail;
     buildBody(style, detail > 1 ? 0.86f : 0.55f);
     blade_.build(blade, style.energy);

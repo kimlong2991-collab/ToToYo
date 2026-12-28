@@ -62,7 +62,7 @@ private:
     std::array<Mesh, kGunCount> bodies_;
     std::array<Mesh, kGunCount> magazines_;
     std::array<Mesh, static_cast<std::size_t>(Gear::kCount)> meshes_;
-    std::array<std::array<Mesh, 3>, kPacks.size()> packs_;
+    std::array<std::array<Mesh, 3>, Shelfful<Item>::kMost> packs_;
 };
 
 }  // namespace totoyo

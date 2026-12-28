@@ -155,7 +155,11 @@ Skins SaveData::skinsNow() const {
     for (std::size_t i = 1; i < kGunCount; ++i) {
         now.guns[i] = on(SkinKind::kGun, i);
     }
-    now.outfit = woman ? nullptr : on(SkinKind::kOutfit, wornOn(Shelf::kOutfit));
+    now.outfit = on(SkinKind::kOutfit, wornOn(Shelf::kOutfit));
+    if (now.outfit == nullptr && kOutfits[wornOn(Shelf::kOutfit)].dress != nullptr) {
+        const std::size_t own = kFinishes.find(kOutfits[wornOn(Shelf::kOutfit)].dress);
+        now.outfit = own < kFinishes.size() ? &kFinishes[own] : nullptr;
+    }
     now.blade = on(SkinKind::kBlade, wornOn(Shelf::kBlade));
     now.pack = on(SkinKind::kPack, wornOn(Shelf::kPack));
     now.pet = on(SkinKind::kPet, wornOn(Shelf::kPet));
@@ -192,7 +196,8 @@ std::string SaveData::toText() const {
         << "giftDay=" << lastGiftDay << "\n"
         << "freeDraw=" << lastFreeDraw << "\n"
         << "sinceBest=" << drawsSinceBest << "\n"
-        << "dataOffered=" << (dataOffered ? 1 : 0) << "\n";
+        << "map=" << map << "\n"
+        << "offered=" << offered << "\n";
     out << controls.toText();
     for (const std::string& key : bought) {
         out << "own=" << key << "\n";
@@ -204,6 +209,7 @@ std::string SaveData::toText() const {
     for (std::size_t shelf = 0; shelf < kShelfCount; ++shelf) {
         out << "wear=" << itemKey(static_cast<Shelf>(shelf), worn[shelf]) << "\n";
     }
+    out << "wear=" << itemKey(Shelf::kOutfit, hers) << "\n";
     return out.str();
 }
 
@@ -224,7 +230,8 @@ SaveData SaveData::fromText(const std::string& text) {
         const std::string key = line.substr(0, split);
         const std::string value = line.substr(split + 1);
         if (key == "own") {
-            if (isKnownItem(value)) {
+            // Things from a download stay with the player, also while the download is missing.
+            if (isKnownItem(value) || (value.size() < 64 && value.find('/') != std::string::npos && save.bought.size() < 1000)) {
                 save.bought.insert(value);
             }
             continue;
@@ -235,6 +242,11 @@ SaveData SaveData::fromText(const std::string& text) {
         }
         if (key == "skin") {
             skinned.insert(value);
+            continue;
+        }
+        if (key == "map") {
+            // An island that is not there any more is replaced when a match begins.
+            save.map = value.substr(0, 24);
             continue;
         }
         if (key == "charm") {
@@ -290,8 +302,8 @@ SaveData SaveData::fromText(const std::string& text) {
             save.lastFreeDraw = number;
         } else if (key == "sinceBest") {
             save.drawsSinceBest = limited(0, 1000);
-        } else if (key == "dataOffered") {
-            save.dataOffered = number != 0;
+        } else if (key == "offered") {
+            save.offered = limited(0, 1000000);
         }
     }
     // Only items the player owns can be worn.
@@ -299,17 +311,17 @@ SaveData SaveData::fromText(const std::string& text) {
         const auto name = static_cast<Shelf>(shelf);
         for (std::size_t i = 0; i < itemsOn(name).count; ++i) {
             if (wear.count(itemKey(name, i)) > 0 && save.owns(name, i)) {
-                save.worn[shelf] = i;
+                save.wear(name, i);
             }
         }
     }
     if (!bodyKnown) {
         // Before 0.11.0 every outfit was its own hero. Whoever wore one of these keeps playing a woman.
         for (const char* id : {"outfit/jade", "outfit/sakura", "outfit/lotus", "outfit/phoenix", "outfit/mage"}) {
-            save.woman = save.woman || itemKey(Shelf::kOutfit, save.wornOn(Shelf::kOutfit)) == id;
+            save.woman = save.woman || itemKey(Shelf::kOutfit, save.worn[0]) == id;
         }
     }
-    if (!warriorKnown && itemKey(Shelf::kOutfit, save.wornOn(Shelf::kOutfit)) == "outfit/mage") {
+    if (!warriorKnown && itemKey(Shelf::kOutfit, save.worn[0]) == "outfit/mage") {
         // Before 0.13.0 this was a robe. The man gets the clothes of a warrior once; the player can change back.
         save.wear(Shelf::kOutfit, kWarriorClothes);
     }

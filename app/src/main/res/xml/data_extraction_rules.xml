@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Android 12 and newer: back up the save file only, not the large game data. -->
+<!-- Android 12 and newer: back up the save file only, not the downloaded skins and maps. -->
 <data-extraction-rules>
     <cloud-backup>
         <include domain="file" path="totoyo.save" />

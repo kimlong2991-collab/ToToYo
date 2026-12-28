@@ -1,5 +1,37 @@
 # Changes
 
+## 0.14.0
+
+A finished picture from the first moment, the Fire Mage is back, and skins and maps come as downloads without a new app.
+
+### New files
+
+| File | What it does |
+| --- | --- |
+| `assets/pictures/loading.png`, `game/backdrop.*` | The picture on the loading and title screens. It is there in the first frame |
+| `assets/characters/mage.glb`, `tools/rig_fire_mage.py` | The Fire Mage of 0.10.0 with hood, flames and black staff, now for the woman |
+| `game/content.*` | Reads the downloaded skins, clothes, maps and pictures |
+| `kotlin/.../ContentDownloader.kt` | Gets only new files, can pause, checks every file |
+| `core/shelfful.h` | Lists that can grow while the game runs |
+| `world/map_plan.*` | An island as a text file |
+| `content/` | What phones download: islands Angkor Sunrise and Golden Dunes; Moon Warrior, Volcano King, Royal Guard, Frost Mage, Night Angel; four finishes, two blades, two hair colors, a drop style, a backpack, three skies |
+| `content/HOWTO.md` | How to add more |
+| `scripts/make_content.sh` | Checks and prepares `content` |
+
+### Removed files
+
+`game/data_pack.*`, `GameDataDownloader.kt`, `data/`, `tools/build_data_pack.py` (now `build_skies.py`), `scenes/title_scene.*`.
+
+### Changed files
+
+- `game/game.*`, `game/screens.cpp`: picture on the loading, title and match loading screens; the island is made when a match begins, so the start is shorter; UPDATE window with news; CHANGE MAP in the lobby; a download that breaks the start is left out.
+- `game/catalog.h`, `game/finishes.h`, `game/save_data.*`, `game/lucky.*`: lists from the app and the download; each character keeps the own clothes; things from a missing update stay owned.
+- `game/skins_screen.cpp`, `scenes/thumbnails.*`, `scenes/hero.*`, `scenes/gear.*`, `scenes/pets.cpp`, `game/match.*`, `character/character_clothing.cpp`: work with any number of clothes and bodies. Bots wear them too.
+- `character/gltf_character.*`, `character/gltf.*`: finishes work on the women: her face stays clean, and flames burn in the color of the finish.
+- `world/world_map.*`, `world/world_view.*`: islands from a plan. Lighthouse Island is exactly the same as before.
+- `platform/`, `MainActivity.kt`, `app/build.gradle.kts`: address of the list and the folder of the download.
+- `tests/`: a complete update is downloaded, used and played; every island is walked and checked.
+
 ## 0.13.0
 
 A warrior for the man, livelier running and jumping, and names for all clothes.

@@ -1,7 +1,10 @@
 #include "game/game.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
+#include <fstream>
 #include <cstring>
 
 #include "core/log.h"
@@ -10,20 +13,31 @@ namespace totoyo {
 namespace {
 
 constexpr float kFadeSeconds = 0.22f;
-constexpr float kLeastLoadSeconds = 2.4f;
+constexpr float kLeastLoadSeconds = 1.6f;
 constexpr float kMatchLoadSeconds = 2.6f;
+constexpr int kLoadSteps = 7;
 
 }  // namespace
 
-Game::Game(Host& host) : host_(host), save_(readSave(host.saveFile())) {
+Game::Game(Host& host) : host_(host) {
+    // The download first: the save may hold things from it.
+    readGuard();
+    if (!contentOff_ && content_.open(host_.contentFolder())) {
+        guard("content");
+    }
+    content_.apply();
+    save_ = readSave(host_.saveFile());
+    if (mapOff_) {
+        save_.map = MapPlan::lighthouse().id;
+    }
     if (save_.playerNumber == 0) {
         save_.playerNumber = 1000 + static_cast<int>(host_.randomSeed() % 9000);
         store();
     }
-    if (!font_.parse(host_.loadAsset("ui.font"))) {
+    if (!font_.parse(asset("ui.font"))) {
         LOG_ERROR("assets/ui.font is missing or damaged");
     }
-    if (!mixer_.load(host_.loadAsset("sounds.bin"))) {
+    if (!mixer_.load(asset("sounds.bin"))) {
         LOG_ERROR("assets/sounds.bin is missing or damaged");
     }
 }
@@ -33,34 +47,92 @@ int Game::fpsLimit() const {
     return save_.fps == 0 ? fastest : std::min(save_.fps, fastest);
 }
 
+std::vector<uint8_t> Game::asset(const std::string& name) const {
+    std::vector<uint8_t> file = content_.load(name);
+    return file.empty() ? host_.loadAsset(name.c_str()) : file;
+}
+
+// ---------------------------------------------------------------- A bad download must never lock the app
+
+void Game::guard(const char* stage) {
+    const std::string path = host_.saveFile() + ".trying";
+    if (stage == nullptr) {
+        std::remove(path.c_str());
+        tries_ = 0;
+        return;
+    }
+    std::ofstream(path, std::ios::trunc) << content_.revision() << ' ' << stage << ' ' << tries_ + 1 << '\n';
+}
+
+void Game::readGuard() {
+    const std::string path = host_.saveFile() + ".trying";
+    std::ifstream file(path);
+    int revision = 0;
+    std::string stage;
+    if (!(file >> revision >> stage >> tries_)) {
+        tries_ = 0;
+        return;
+    }
+    file.close();
+    // The app ended while this was tried. Once can be a player who closed it. Twice is a problem.
+    if (tries_ < 2) {
+        return;
+    }
+    Content content;
+    content.open(host_.contentFolder());
+    if (content.isOpen() && content.revision() == revision) {
+        LOG_ERROR("Download %d stopped the app twice (%s) and is left out", revision, stage.c_str());
+        contentOff_ = stage == "content";
+        mapOff_ = !contentOff_;
+    }
+    tries_ = 0;
+}
+
+const MapPlan& Game::chosenMap() const {
+    for (const MapPlan& map : content_.maps()) {
+        if (map.id == save_.map) {
+            return map;
+        }
+    }
+    return content_.maps().front();
+}
+
+void Game::showBackdrop() {
+    const auto load = [this](const std::string& name) { return asset(name); };
+    if (screen_ == Screen::kMatchLoading) {
+        gpu_->backdrop.show({"maps/" + chosenMap().id + ".png", "pictures/loading.png"}, load);
+    } else {
+        gpu_->backdrop.show({"pictures/loading.png"}, load);
+    }
+}
+
 bool Game::createGpu() {
     gpu_ = std::make_unique<Gpu>();
     worldBuilt_ = false;
-    if (!gpu_->ui.create(font_) || !gpu_->scene.create(host_.loadAsset("textures.bin"), save_.quality == 0) || !gpu_->target.create()) {
+    if (!gpu_->ui.create(font_)) {
         LOG_ERROR("Could not prepare drawing");
         gpu_.reset();
         ui_.reset();
         return false;
     }
     ui_ = std::make_unique<Ui>(gpu_->ui, font_);
-    gpu_->title.build();
-    applyLook();
+    // This picture is on the screen after a moment. Everything else is made behind it.
+    showBackdrop();
+    loadStep_ = 0;
+    matchStep_ = 0;
     if (screen_ != Screen::kLoading) {
         // The context was replaced in the middle of the game: load everything again at once.
-        gpu_->lobby.build();
-        applySky();
-        gpu_->match.build(modelOf(Body::kWoman), modelOf(Body::kAngkor));
-        gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
-        while (!gpu_->match.pictures.buildSome(gpu_->scene, modelOf(Body::kWoman), modelOf(Body::kAngkor))) {
+        for (int step = 0; step < kLoadSteps; ++step) {
+            while (cannotLoad_.empty() && !loadStep(step)) {
+            }
         }
-        refreshPictures();
+        if (screen_ == Screen::kMatch) {
+            gpu_->match.waiting.buildSome(waitingWorld_, WorldMap::kCells * WorldMap::kCells);
+            worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
+        }
         newCards_ = true;
-        gpu_->match.waiting.buildSome(waitingWorld_, WorldMap::kCells * WorldMap::kCells);
-        worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
-    } else {
-        loadStep_ = 0;
     }
-    return true;
+    return cannotLoad_.empty();
 }
 
 void Game::releaseGpu() {
@@ -121,17 +193,18 @@ std::size_t Game::skyInUse() const {
     if (wardrobe_ == Wardrobe::kSkies) {
         sky = item_;
     }
-    return kSkies[sky].needsGameData && !pack_.isOpen() ? 0 : sky;
+    return kSkies[sky].needsGameData && !content_.has(kSkies[sky].file) ? 0 : sky;
 }
 
-std::shared_ptr<const character::GltfCharacter> Game::modelOf(Body body) {
-    const auto who = static_cast<std::size_t>(body);
-    if (gpu_->modelTried[who]) {
-        return gpu_->models[who];
+std::shared_ptr<const character::GltfCharacter> Game::modelOf(const Item& clothes) {
+    // Without a name: characters/male.glb takes the place of the built-in man, if there is one.
+    const std::string id = clothes.model != nullptr ? clothes.model : "male";
+    const auto known = gpu_->models.find(id);
+    if (known != gpu_->models.end()) {
+        return known->second;
     }
-    gpu_->modelTried[who] = true;
-    const std::string id = body == Body::kWoman ? "female" : body == Body::kAngkor ? kOutfits[kWarriorClothes].model : "male";
-    const std::vector<uint8_t> file = host_.loadAsset(("characters/" + id + ".glb").c_str());
+    auto& place = gpu_->models[id];
+    const std::vector<uint8_t> file = asset("characters/" + id + ".glb");
     if (file.empty()) {
         return nullptr;
     }
@@ -143,12 +216,15 @@ std::shared_ptr<const character::GltfCharacter> Game::modelOf(Body body) {
         toast(id + ".glb: " + error);
         return nullptr;
     }
-    gpu_->models[who] = std::move(model);
-    return gpu_->models[who];
+    place = std::move(model);
+    return place;
 }
 
-Game::Body Game::bodyOf(const SaveData& look) {
-    return look.woman ? Body::kWoman : kOutfits[look.wornOn(Shelf::kOutfit)].model != nullptr ? Body::kAngkor : Body::kMan;
+void Game::forgetModels() {
+    // Only the ones that somebody wears stay in memory.
+    for (auto it = gpu_->models.begin(); it != gpu_->models.end();) {
+        it = it->second != nullptr && it->second.use_count() == 1 ? gpu_->models.erase(it) : std::next(it);
+    }
 }
 
 void Game::applyLook() {
@@ -157,8 +233,10 @@ void Game::applyLook() {
     }
     const SaveData look = trying();
     view_.flash = 1.0f;
-    gpu_->hero.build(look.woman, kOutfits[look.woman ? kFemaleClothes : look.wornOn(Shelf::kOutfit)], kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
-    gpu_->hero.useModel(modelOf(bodyOf(look)));
+    const Item& clothes = kOutfits[look.wornOn(Shelf::kOutfit)];
+    gpu_->hero.build(clothes, kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
+    gpu_->hero.useModel(modelOf(clothes));
+    forgetModels();
     gpu_->pet.build(look.wornOn(Shelf::kPet));
 }
 
@@ -174,90 +252,161 @@ void Game::applySky() {
     if (!item.needsGameData) {
         return;
     }
-    const std::vector<uint8_t> picture = pack_.load(std::string("sky/") + item.id);
-    uint16_t size[2] = {0, 0};
-    if (picture.size() >= sizeof(size)) {
-        std::memcpy(size, picture.data(), sizeof(size));
-    }
-    if (size[0] == 0 || size[1] == 0 ||
-        picture.size() != sizeof(size) + std::size_t{size[0]} * size[1] * 3) {
+    const std::vector<uint8_t> file = content_.load(item.file);
+    character::GltfPicture picture;
+    if (!character::decodePng(file.data(), file.size(), &picture)) {
         LOG_ERROR("Sky %s is damaged", item.id);
         return;
     }
     glGenTextures(1, &gpu_->sky);
     glBindTexture(GL_TEXTURE_2D, gpu_->sky);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, size[0], size[1], 0, GL_RGB, GL_UNSIGNED_BYTE,
-                 picture.data() + sizeof(size));
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture.width, picture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture.rgba.data());
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
-void Game::stepLoading(float stepSeconds) {
-    // One piece of work per frame, so the bar keeps moving. Steps 5 and 6 repeat until they are done.
-    bool done = true;
-    switch (loadStep_) {
-        case 0: gpu_->lobby.build(); break;
-        case 1: pack_.open(host_.dataFile()); break;
-        case 2: applySky(); break;
-        case 3:
-            if (!world_.ready()) {
-                world_.generate();
-                waitingWorld_.generate(WorldMap::Kind::kWaiting);
+bool Game::loadStep(int step) {
+    const auto models = [this](const Item& clothes) { return modelOf(clothes); };
+    switch (step) {
+        case 0:
+            if (!gpu_->scene.create(asset("textures.bin"), save_.quality == 0) || !gpu_->target.create()) {
+                LOG_ERROR("Could not prepare drawing");
+                cannotLoad_ = "This phone cannot draw the game.";
+                return true;
             }
-            break;
-        case 4:
-            gpu_->match.build(modelOf(Body::kWoman), modelOf(Body::kAngkor));
+            gpu_->sceneReady = true;
+            return true;
+        case 1: applyLook(); return true;
+        case 2: gpu_->lobby.build(); return true;
+        case 3: applySky(); return true;
+        case 4: gpu_->match.build(models); return true;
+        case 5:
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
             refreshPictures();
-            break;
-        case 5: done = gpu_->match.pictures.buildSome(gpu_->scene, modelOf(Body::kWoman), modelOf(Body::kAngkor)); break;
-        case 6:
-            // Loading ends when both islands are there.
-            if (gpu_->match.waiting.progress() < 1.0f) {
-                gpu_->match.waiting.buildSome(waitingWorld_, 24);
-            } else {
-                worldBuilt_ = worldBuilt_ || gpu_->match.world.buildSome(world_, 4);
+            return true;
+        default: {
+            const bool done = gpu_->match.pictures.buildSome(gpu_->scene, models);
+            if (done) {
+                forgetModels();
             }
-            done = worldBuilt_;
-            break;
-        default: done = false; break;
+            return done;
+        }
     }
-    loadStep_ += done ? 1 : 0;
-    // The first steps are a third of the work, the island is the rest.
-    const float ready = worldBuilt_ ? 1.0f
-                                    : 0.05f * static_cast<float>(loadStep_) + 0.65f * gpu_->match.world.progress();
+}
+
+void Game::stepLoading(float stepSeconds) {
+    // One piece of work per frame, so the bar keeps moving. The first frame only shows the picture.
+    if (loadShown_ > 0.0f && loadStep_ < kLoadSteps && cannotLoad_.empty()) {
+        loadStep_ += loadStep(loadStep_) ? 1 : 0;
+    }
+    const float ready = static_cast<float>(loadStep_ + 1) / static_cast<float>(kLoadSteps + 1);
     loadShown_ = std::min(ready, loadShown_ + stepSeconds / kLeastLoadSeconds);
     if (loadShown_ >= 1.0f && nextScreen_ == Screen::kLoading) {
+        guard(nullptr);
+        if (contentOff_) {
+            toast("The last update stopped the game. It is off until the next start.");
+        }
         go(Screen::kTitle);
     }
 }
 
+void Game::startIslands() {
+    if (islands_.valid()) {
+        islands_.get();  // from before the context was replaced
+    }
+    const MapPlan plan = chosenMap();
+    const bool other = !world_.ready() || world_.plan().id != plan.id || remakeWorld_;
+    remakeWorld_ = false;
+    if (other) {
+        worldBuilt_ = false;
+        gpu_->match.world.destroy();
+    }
+    if (!other && waitingWorld_.ready()) {
+        return;
+    }
+    // Hills, houses and trees take a moment to find their places.
+    islands_ = std::async(std::launch::async, [this, plan, other] {
+        if (other) {
+            world_.generate(WorldMap::Kind::kIsland, plan);
+        }
+        if (!waitingWorld_.ready()) {
+            waitingWorld_.generate(WorldMap::Kind::kWaiting);
+        }
+    });
+}
+
 void Game::stepMatchLoading(float stepSeconds) {
-    // The island is ready since the first loading. This is the flight over it.
-    matchLoad_ = std::min(1.0f, matchLoad_ + stepSeconds / kMatchLoadSeconds);
+    using namespace std::chrono_literals;
+    float ready = 0.05f;
+    if (matchStep_ == 0) {
+        guard("map");
+        startIslands();
+        matchStep_ = 1;
+    } else if (matchStep_ == 1) {
+        ready = 0.30f;
+        if (!islands_.valid() || islands_.wait_for(0ms) == std::future_status::ready) {
+            if (islands_.valid()) {
+                islands_.get();
+            }
+            matchStep_ = 2;
+        }
+    } else if (matchStep_ == 2) {
+        // As much as fits between two pictures of the screen.
+        const auto start = std::chrono::steady_clock::now();
+        bool done = false;
+        while (!done && std::chrono::steady_clock::now() - start < 12ms) {
+            done = gpu_->match.waiting.progress() < 1.0f ? gpu_->match.waiting.buildSome(waitingWorld_, 6) && false
+                                                         : gpu_->match.world.buildSome(world_, 3);
+        }
+        ready = 0.30f + 0.10f * gpu_->match.waiting.progress() + 0.60f * gpu_->match.world.progress();
+        worldBuilt_ = done;
+        matchStep_ = done ? 3 : 2;
+    } else {
+        ready = 1.0f;
+    }
+    matchLoad_ = std::min(ready, matchLoad_ + stepSeconds / kMatchLoadSeconds);
     if (matchLoad_ >= 1.0f && nextScreen_ == Screen::kMatchLoading) {
         go(Screen::kMatch);
     }
+}
+
+void Game::useNewContent() {
+    // Names stay the same in the new lists, places may not.
+    const std::string text = save_.toText();
+    store();
+    contentWaits_ = false;
+    contentOff_ = false;
+    if (content_.open(host_.contentFolder())) {
+        guard("content");
+    }
+    content_.apply();
+    save_ = SaveData::fromText(text);
+    wardrobe_ = Wardrobe::kClosed;
+    item_ = finish_ = 0;
+    view_ = {};
+    view_.gear = nullptr;
+    wins_.clear();
+    popup_ = Popup::kNone;
+    // An island with the same name may look different now.
+    if (world_.ready() && matchStep_ != 1) {
+        worldBuilt_ = false;
+    }
+    releaseGpu();
+    screen_ = nextScreen_ = Screen::kLoading;
+    loadShown_ = 0.0f;
+    remakeWorld_ = true;
+    createGpu();
 }
 
 void Game::stepDownload() {
     using State = DownloadStatus::State;
     const DownloadStatus status = host_.downloadStatus();
     if (status.state != lastDownload_) {
-        if (status.state == State::kReady && !pack_.isOpen()) {
-            if (pack_.open(host_.dataFile())) {
-                if (save_.wornOn(Shelf::kSky) == 0) {
-                    save_.wear(Shelf::kSky, 1);
-                    store();
-                }
-                toast("Game data installed");
-                applySky();
-            } else {
-                toast("The game data could not be opened");
-            }
+        if (status.state == State::kReady && status.revision != content_.revision() && !(contentOff_ && lastDownload_ != State::kChecking)) {
+            contentWaits_ = true;
         }
         bytesPerSecond_ = 0.0f;
         speedTime_ = 0.0f;
@@ -269,6 +418,16 @@ void Game::stepDownload() {
         bytesPerSecond_ = bytesPerSecond_ > 0.0f ? bytesPerSecond_ * 0.6f + now * 0.4f : now;
         speedTime_ = 0.0f;
         speedBytes_ = status.done;
+    }
+    const bool home = (screen_ == Screen::kTitle || screen_ == Screen::kLobby) && nextScreen_ == screen_ && !matchmaking_.searching();
+    if (home && contentWaits_ && (popup_ == Popup::kNone || popup_ == Popup::kGameData)) {
+        useNewContent();
+        toast("New things are here: " + content_.list().title);
+    } else if (home && popup_ == Popup::kNone && fade_ <= 0.0f && status.state == State::kIdle && status.total > 0 && status.revision > save_.offered) {
+        // Every update is offered once. After that the button in the lobby shows a red mark.
+        save_.offered = status.revision;
+        store();
+        openPopup(Popup::kGameData);
     }
 }
 
@@ -316,11 +475,10 @@ void Game::step(float stepSeconds) {
             screen_ = nextScreen_;
             if (screen_ == Screen::kMatchLoading) {
                 matchLoad_ = 0.0f;
-            } else if (screen_ == Screen::kTitle && !save_.dataOffered && !pack_.isOpen()) {
-                save_.dataOffered = true;
-                store();
-                openPopup(Popup::kGameData);
+                matchStep_ = 0;
+                showBackdrop();
             } else if (screen_ == Screen::kMatch) {
+                guard(nullptr);
                 popup_ = Popup::kNone;
                 reward_ = -1;
                 match_.start(host_.randomSeed(), save_.teamSize, static_cast<BotLevel>(save_.bots));
@@ -336,7 +494,7 @@ void Game::step(float stepSeconds) {
     } else {
         stepDownload();
     }
-    if (matchmaking_.update(stepSeconds)) {
+    if (gpu_ && screen_ != Screen::kLoading && matchmaking_.update(stepSeconds)) {
         mixer_.play(Sound::kMatchFound);
         go(Screen::kMatchLoading);
     }
@@ -438,9 +596,6 @@ void Game::drawWorld(float aspect) {
         gpu_->lobby.draw(gpu_->scene, gpu_->hero, gpu_->pet, aspect, seconds_, view_);
     } else if (screen_ == Screen::kMatch) {
         match_.draw(gpu_->scene, gpu_->match, gpu_->hero, aspect, seconds_, sky, gpu_->sky);
-    } else {
-        const float closeUp = screen_ == Screen::kMatchLoading ? 0.5f + matchLoad_ * 0.5f : 0.0f;
-        gpu_->title.draw(gpu_->scene, gpu_->hero, gpu_->match.world, aspect, seconds_, closeUp, sky, gpu_->sky);
     }
 }
 
@@ -500,14 +655,28 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     constexpr float kScales[] = {0.60f, 0.80f, 1.0f};
     constexpr int kSamples[] = {0, 2, 4};
     const bool automatic = save_.quality > 2;
-    if (automatic && screen_ != Screen::kLoading && screen_ != Screen::kMatchLoading) {
+    if (automatic && (screen_ == Screen::kLobby || screen_ == Screen::kMatch)) {
         governor_.update(stepSeconds, 1.0f / static_cast<float>(fpsLimit()));
     }
     const int quality = automatic ? governor_.level() : save_.quality;
-    gpu_->target.begin(screen.width, screen.height, automatic ? governor_.scale() : kScales[quality], kSamples[quality]);
-    gpu_->scene.setQuality(quality);
-    drawWorld(static_cast<float>(screen.width) / static_cast<float>(screen.height));
-    gpu_->target.end(framebuffer, quality > 0);
+    if (screen_ == Screen::kLobby || screen_ == Screen::kMatch) {
+        gpu_->target.begin(screen.width, screen.height, automatic ? governor_.scale() : kScales[quality], kSamples[quality]);
+        gpu_->scene.setQuality(quality);
+        drawWorld(static_cast<float>(screen.width) / static_cast<float>(screen.height));
+        gpu_->target.end(framebuffer, quality > 0);
+    } else {
+        // Only a picture, so the phone rests.
+        glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+        glViewport(0, 0, screen.width, screen.height);
+        glDisable(GL_DEPTH_TEST);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
+        glClearColor(0.05f, 0.10f, 0.26f, 1.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+        gpu_->backdrop.draw(ui.draw(), ui.width(), ui.height(), seconds_);
+        // Darker below, where the texts are.
+        ui.draw().panel({-4.0f, ui.height() * 0.62f, ui.width() + 8.0f, ui.height() * 0.38f + 4.0f}, {Color{6, 12, 36, 0}, Color{6, 12, 36, 205}});
+    }
 
     const auto cover = [&ui](Color color) {
         ui.draw().panel({-10.0f, -10.0f, ui.width() + 20.0f, ui.height() + 20.0f}, {color, color});
@@ -517,10 +686,10 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         drawPetals(ui);
     }
     switch (screen_) {
-        case Screen::kLoading: drawLoading(ui, "Loading...", loadShown_); break;
+        case Screen::kLoading: drawLoading(ui, cannotLoad_.empty() ? "Loading..." : cannotLoad_, loadShown_); break;
         case Screen::kTitle: drawTitle(ui); break;
         case Screen::kLobby: drawLobby(ui); break;
-        case Screen::kMatchLoading: drawLoading(ui, "Flying to the island...", matchLoad_); break;
+        case Screen::kMatchLoading: drawLoading(ui, chosenMap().name, matchLoad_); break;
         case Screen::kMatch: match_.drawControls(ui, gpu_->scene, gpu_->match); break;
     }
     ui.setEnabled(still);

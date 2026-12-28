@@ -39,15 +39,14 @@ struct MatchModels {
     static constexpr std::size_t kLooks = 8;
     std::array<Hero, kLooks> fighters;
     std::array<Hero, kLooks> farFighters;
-    std::array<Mesh, kDrops.size()> stars;
-    std::array<Mesh, kDrops.size()> comets;
-    std::array<Mesh, kDrops.size()> waves;
+    std::array<Mesh, Shelfful<Item>::kMost> stars;
+    std::array<Mesh, Shelfful<Item>::kMost> comets;
+    std::array<Mesh, Shelfful<Item>::kMost> waves;
     Mesh plus;
     Mesh redSmoke;
     Mesh wall;  // edge of the safe zone, 1 wide and 1 high
 
-    // woman: the model of all women, or nullptr for the built-in one.
-    void build(const std::shared_ptr<const character::GltfCharacter>& woman = nullptr, const std::shared_ptr<const character::GltfCharacter>& warrior = nullptr);
+    void build(const ModelOf& modelOf);
 };
 
 // One match: waiting for players on a small island, the flight, the jump and the fight until

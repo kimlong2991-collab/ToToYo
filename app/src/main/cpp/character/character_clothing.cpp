@@ -720,7 +720,7 @@ Style styleOf(const Item& outfit, const Item* hair, bool woman) {
     s.hair = woman ? rgb(0x2A1B1E) : rgb(0x17141A);
     s.tips = woman ? rgb(0x4A2A34) : rgb(0x3A3038);
     s.iris = woman ? rgb(0x8A5CD8) : rgb(0x4A7AC0);
-    const std::string_view id = outfit.id;
+    const std::string_view id = outfit.shape();
     if (id == "crimson") {
         s.art = Art::kDragon;
         s.trim = rgb(0xE8B24C);

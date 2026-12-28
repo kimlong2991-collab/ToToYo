@@ -1,0 +1,154 @@
+# New skins, clothes and maps without a new app
+
+Players get everything here inside the game: **UPDATE > DOWNLOAD**. You do not build a new app.
+
+## The short way, on your phone
+
+1. Run `bash ~/storage/downloads/push-totoyo.sh content`. The first time it makes the folder
+   `Downloads/ToToYo-content` with an example.
+2. Open `catalog-mine.txt` in that folder with any text editor and write your skins, as shown below.
+   Put maps, pictures and characters into the folders next to it.
+3. Write the news for players into `update.txt`: one `title=` (40 letters) and up to four `news=` (64 letters).
+4. Run `bash ~/storage/downloads/push-totoyo.sh content` again.
+5. Wait about 5 minutes and start the game. It shows the update.
+
+Nothing that you published before gets lost. A file with the same name replaces the old one. To take a file away from all
+players, write its name (like `maps/dunes.txt`) into `removed.txt`. Players keep what they bought.
+
+Rules for names of files: only `a-z`, `0-9`, `_`, `-` and `.`. An `id` has only `a-z` and `0-9`, up to 24 letters. **Never
+change an id later**: the phone remembers with it what a player owns. Names have up to 24 letters. Use only things that
+you made yourself or that are CC0. The repo with these files is public.
+
+A thing with a mistake is left out, everything else works.
+
+## A finish (a skin that fits on guns, clothes, cars, pets, ...)
+
+    [finish]
+    id=ruby
+    name=Ruby Scales
+    quality=legendary
+    price=1500
+    pattern=scales
+    dark=#3A0410
+    main=#B0142C
+    light=#FF8A90
+    size=20
+    metal=0.8
+
+- `quality`: `rare`, `epic`, `legendary` or `mythic`. It is also the chance in the Lucky Draw.
+- `pattern`: `paint` `camo` `tiger` `scales` `carbon` `metal` `marble` `galaxy` `lava` `circuit` `petals` `ice`
+- `size`: large numbers make a finer pattern. `metal`: 0 is cloth, 1 is a mirror.
+- `dragon=1`: a dragon of light winds around the gun. It then comes only from the Lucky Draw.
+- `body=1` is the body of the QBZ Moon Lotus, `body=2` of the AK-47 Golden Naga. They also come only from the Lucky Draw.
+- `draw_only=1`: not for sale, only from the Lucky Draw.
+
+## Clothes
+
+    [clothes]
+    id=rubywarrior
+    name=Ruby Warrior
+    like=angkor
+    dress=ruby
+    main=#B0142C
+    accent=#FF8A90
+    price=2000
+    power=Heart of red stone
+    line1=His armor was cut from
+    line2=one large ruby.
+
+- `like`: whose shape it has. Man: `angkor` (Sun Warrior), `mage` (Fire Warlord), `crimson`, `azure`, `jade`, `ink`, `sakura`,
+  `gold`, `captain`, `snow`, `lotus`, `phoenix`. Woman: `angel` (Snow Angel), `firemage` (Fire Mage).
+- `dress`: the id of a finish that covers it. Leave it out if the colors `main` and `accent` are enough.
+  For `angkor`, `angel` and `firemage` always use `dress`, because they have painted colors.
+- `price=0`: free for everybody. `line1` to `line3`: the story, 32 letters each.
+
+### A completely new character
+
+Put `yourname.glb` into `characters/` and add:
+
+    [clothes]
+    id=yourname
+    name=Your Hero
+    like=angkor
+    model=yourname
+    body=man
+    price=3000
+
+`body` is `man` or `woman`. README.md, "Use your own 3D characters", explains what the file needs. The easiest way is
+a figure with the bones of the game (`tools/rig_warrior.py`). Keep it under 8 MB and 50,000 triangles.
+
+## Hair, blades, backpacks, drop styles, pets
+
+    [hair]
+    id=lotus
+    name=Lotus Pink
+    main=#8A2A5C
+    accent=#FFB4DC
+    price=500
+
+`[blade]` and `[drop]` work in the same way. `[pack]` and `[pet]` also need `like=` with the id of one that is in the game,
+for example `like=dragon` for a backpack.
+
+## Sky of the lobby
+
+A picture `sky/yourname.png`, 4 times wider than high (best 2048 x 512): all the way around, from the horizon at the bottom to the top of the sky. The left
+side must fit to the right side.
+
+    [sky]
+    id=yourname
+    name=My Sky
+    picture=sky/yourname.png
+    price=0
+    main=#4060C0
+    accent=#FFFFFF
+
+## A new picture for the loading screen
+
+`pictures/loading.png`, best 1920 x 900. The heroes should stand left and right, because the logo and the button are
+in the middle. In the same way every file of the app can be replaced by one with the same name.
+
+## A map
+
+A map is a text file `maps/yourmap.txt` and a picture `maps/yourmap.png` (best 1280 x 600). Copy `maps/angkor.txt` or `maps/dunes.txt` from the
+project and change it.
+
+The island is about 640 meters wide. The middle is `0 0`. The first number goes from west (-) to east (+), the second one from north (-)
+to south (+).
+
+    id=yourmap
+    name=My Island
+    about=One short line
+    seed=4711
+    coast=300 22 18 9
+    hills=3 30 0.34
+    place=town 176 -46 50 7 13 2 Siem Market
+    place=phum -176 92 47 5 Phum Lotus
+    road=130 -40 -130 60
+
+| Line | Meaning |
+| --- | --- |
+| `seed` | Any number. Another one gives other hills, trees and houses |
+| `coast` | Distance from the middle to the sea, then how much the coast waves (three numbers) |
+| `hills` | Height of the plain, height of the hills, and where they begin (0 many hills, 0.9 almost none) |
+| `place` | Kind, x, z, size, height above the sea, name. A `town` has two more numbers before the name: houses and floors |
+| `road` | From x z to x z. At least one is needed |
+| `lake` | x, z, size of the water, where the shore ends, 1 for a round lake, depth (like -2.4) |
+| `avenue` | `sakura` or `jacaranda`, from x z to x z: a street of large flower trees |
+| `ring`, `tulips`, `lotus` | Flower trees around a place; tulip field with columns and rows; lotus on water with size and number |
+| `houses`, `trees`, `bushes`, `wild_tulips` | How many |
+| `forest` | How thick the woods are, 0 to 4 |
+| `pines_from`, `blossom`, `flowers`, `palms`, `sugar_palms` | How many of each kind of tree, 0 to 1. `pines_from=1` means no pines |
+| `grass`, `sand`, `road_colors`, `rock`, `mountains` | Two colors each |
+| `grass_grows` | `0` for a desert |
+
+Kinds of places: `town` `harbor` `temple` `camp` `farm` `lighthouse` `signal` `phum` `lake`. Leave some space between them, and
+keep them 50 meters away from the sea. Only a harbor belongs to the coast. The game limits everything that would be too much for a phone.
+
+Up to 24 maps, 120 things of each kind and 400 files are possible.
+
+## Check on a computer
+
+    bash scripts/make_content.sh out
+    cmake -S app/src/main/cpp -B build-host && cmake --build build-host && ctest --test-dir build-host -R "core|world"
+
+The tests name every mistake in this folder and walk over every new island.

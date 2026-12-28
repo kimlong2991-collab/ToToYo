@@ -21,7 +21,7 @@ public:
 
     std::vector<uint8_t> loadAsset(const char* name) override;
     std::string saveFile() const override;
-    std::string dataFile() const override;
+    std::string contentFolder() const override;
     DownloadStatus downloadStatus() const override;
     void startDownload() override;
     void pauseDownload() override;

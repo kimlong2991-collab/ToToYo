@@ -17,6 +17,7 @@ std::atomic<int> backPresses{0};
 std::atomic<int> downloadState{0};
 std::atomic<int64_t> downloadDone{0};
 std::atomic<int64_t> downloadTotal{0};
+std::atomic<int> downloadRevision{0};
 
 }  // namespace
 
@@ -56,17 +57,13 @@ std::string AndroidHost::saveFile() const {
     return std::string(activity_->internalDataPath) + "/totoyo.save";
 }
 
-std::string AndroidHost::dataFile() const {
-    // Empty until the file is complete and checked.
-    if (downloadStatus().state != DownloadStatus::State::kReady) {
-        return "";
-    }
-    return std::string(activity_->internalDataPath) + "/gamedata/totoyo-data.pak";
+std::string AndroidHost::contentFolder() const {
+    return std::string(activity_->internalDataPath) + "/content";
 }
 
 DownloadStatus AndroidHost::downloadStatus() const {
     return {static_cast<DownloadStatus::State>(downloadState.load()), downloadDone.load(),
-            downloadTotal.load()};
+            downloadTotal.load(), downloadRevision.load()};
 }
 
 bool AndroidHost::forget() const {
@@ -172,7 +169,8 @@ extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onScreenRate
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onDownloadStatus(
-    JNIEnv*, jobject, jint state, jlong done, jlong total) {
+    JNIEnv*, jobject, jint state, jlong done, jlong total, jint revision) {
+    totoyo::downloadRevision.store(revision);
     totoyo::downloadDone.store(done);
     totoyo::downloadTotal.store(total);
     totoyo::downloadState.store(state);

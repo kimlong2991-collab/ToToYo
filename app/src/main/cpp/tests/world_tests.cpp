@@ -2,7 +2,11 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <set>
+#include <string>
 #include <tuple>
 
 #include "tests/check.h"
@@ -46,8 +50,6 @@ void groundHasNoSteps(const WorldMap& world) {
 }
 
 void buildingsStandWell(const WorldMap& world) {
-    CHECK(world.buildings().size() > 40);
-    CHECK(world.places().size() == 9);
     const auto& buildings = world.buildings();
     for (std::size_t i = 0; i < buildings.size(); ++i) {
         const Building& a = buildings[i];
@@ -403,16 +405,20 @@ void botsFindTheirWay(const WorldMap& world) {
             continue;  // upper floors are for players
         }
         ++tried;
-        Vec3 from = spot + Vec3{18.0f, 0.0f, 14.0f};
-        from.y = navigation.floorAt(from.x, from.z);
-        std::vector<Vec3> way;
-        CHECK(navigation.find(from, spot, &way));
-        CHECK(!way.empty() && std::hypot(way.back().x - spot.x, way.back().z - spot.z) < 1.2f);
+        // A start can be inside of a wall, then another side is used.
+        bool arrives = false;
+        for (const Vec3 side : {Vec3{18.0f, 0.0f, 14.0f}, Vec3{-16.0f, 0.0f, 12.0f}, Vec3{9.0f, 0.0f, -19.0f}}) {
+            Vec3 from = spot + side;
+            from.y = navigation.floorAt(from.x, from.z);
+            std::vector<Vec3> way;
+            arrives = arrives || (navigation.find(from, spot, &way) && !way.empty() && std::hypot(way.back().x - spot.x, way.back().z - spot.z) < 1.2f);
+        }
+        CHECK(arrives);
     }
     CHECK(tried > 80);
     // Far goals give the first part, and the sea has no way.
     std::vector<Vec3> way;
-    CHECK(navigation.find({20.0f, 7.0f, 40.0f}, {150.0f, 0.0f, -150.0f}, &way));
+    CHECK(navigation.find({20.0f, world.groundAt(20.0f, 40.0f), 40.0f}, {150.0f, 0.0f, -150.0f}, &way));
     CHECK(way.back().x > 40.0f && way.back().z < 20.0f);
     CHECK(!navigation.isOpen(345.0f, 0.0f));
 }
@@ -525,9 +531,45 @@ void vehiclesDrive(const WorldMap& world) {
     }
 }
 
-int main() {
+// Every island of the update can be played like the first one.
+void newIslandsWork(const std::string& folder) {
+    int found = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(folder)) {
+        if (entry.path().extension() != ".txt") {
+            continue;
+        }
+        std::ifstream file(entry.path());
+        const std::string text{std::istreambuf_iterator<char>(file), {}};
+        MapPlan plan;
+        CHECK(MapPlan::parse(text, &plan) && plan.id == entry.path().stem().string());
+        WorldMap world;
+        world.generate(WorldMap::Kind::kIsland, plan);
+        CHECK(world.places().size() == plan.spots.size());
+        CHECK(world.buildings().size() > 25 && world.lootSpots().size() > 150 && world.parkingPlaces().size() > 12);
+        for (const Place& place : world.places()) {
+            CHECK(place.height < 0.0f ? world.waterDepthAt(place.x, place.z) > 0.5f : std::fabs(world.groundAt(place.x, place.z) - place.height) < 1.2f);
+        }
+        for (const Vec3& spot : world.lootSpots()) {
+            CHECK(!insideSomething(world, spot, 0.2f));
+        }
+        // The sea is all around.
+        for (int i = 0; i < 64; ++i) {
+            const float a = static_cast<float>(i) * 0.09817477f;
+            CHECK(world.groundAt(std::cos(a) * 400.0f, std::sin(a) * 400.0f) < -1.0f);
+        }
+        groundHasNoSteps(world);
+        buildingsStandWell(world);
+        botsFindTheirWay(world);
+        ++found;
+    }
+    CHECK(found >= 2);
+}
+
+int main(int argc, char** argv) {
     WorldMap world;
     world.generate();
+    CHECK(world.buildings().size() > 40);
+    CHECK(world.places().size() == 9);
     islandIsAlwaysTheSame(world);
     groundHasNoSteps(world);
     buildingsStandWell(world);
@@ -545,5 +587,8 @@ int main() {
     zoneGetsSmaller(world);
     waitingIslandIsReady();
     vehiclesDrive(world);
+    if (argc > 1) {
+        newIslandsWork(argv[1]);
+    }
     return finishTests("world_tests");
 }

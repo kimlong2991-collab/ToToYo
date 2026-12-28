@@ -1,6 +1,7 @@
 #include "scenes/pets.h"
 
 #include <cmath>
+#include <string_view>
 
 #include "game/catalog.h"
 
@@ -59,7 +60,8 @@ void Pet::build(std::size_t index) {
         part->material(Material::kHair);
     }
     tailRoot_ = {0.0f, 0.10f, -0.17f};
-    if (index == 0) {
+    const std::string_view shape = kPets[index].shape();
+    if (shape == "fox") {
         neck_ = {0.0f, 0.475f, 0.045f};
         body.paint(main);
         body.ball({0.0f, 0.30f, -0.02f}, {0.135f, 0.235f, 0.135f}, 16, 10);
@@ -104,7 +106,7 @@ void Pet::build(std::size_t index) {
         tail.tube(curl, [&](float v) { return v > 0.98f ? 0.0f : size(v); }, 12);
         tail.paint(accent);
         tail.ball({0.250f, 0.455f, -0.071f}, {0.066f, 0.088f, 0.062f}, 12, 8);
-    } else if (index == 1) {
+    } else if (shape == "panda") {
         neck_ = {0.0f, 0.46f, 0.03f};
         body.paint(main);
         body.ball({0.0f, 0.25f, -0.02f}, {0.215f, 0.260f, 0.190f}, 18, 12);

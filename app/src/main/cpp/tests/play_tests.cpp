@@ -1,12 +1,12 @@
 // Plays through the menus with taps, checks what happens and saves a picture of every screen.
-//   play_tests assets_folder pictures_folder [data_pack]
-// With a real data pack the pictures also show the downloaded skies.
+//   play_tests assets_folder pictures_folder
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -26,8 +26,10 @@ constexpr float kFrame = 1.0f / 30.0f;
 class TestHost : public Host {
 public:
     TestHost(std::string assets, std::string folder)
-        : assets_(std::move(assets)), save_(folder + "/play_tests.save") {
+        : assets_(std::move(assets)), save_(folder + "/play_tests.save"), content_(folder + "/content") {
         std::remove(save_.c_str());
+        std::remove((save_ + ".trying").c_str());
+        std::filesystem::remove_all(content_);
     }
 
     std::vector<uint8_t> loadAsset(const char* name) override {
@@ -35,8 +37,12 @@ public:
         return {std::istreambuf_iterator<char>(file), {}};
     }
     std::string saveFile() const override { return save_; }
-    std::string dataFile() const override {
-        return status.state == DownloadStatus::State::kReady ? pack : "";
+    std::string contentFolder() const override { return content_; }
+    // What the downloader does at its end.
+    void finishDownload() {
+        std::filesystem::copy_file(content_ + "/available.txt", content_ + "/installed.txt", std::filesystem::copy_options::overwrite_existing);
+        status.state = DownloadStatus::State::kReady;
+        status.done = status.total;
     }
     DownloadStatus downloadStatus() const override { return status; }
     void startDownload() override { status.state = DownloadStatus::State::kRunning; }
@@ -47,43 +53,80 @@ public:
     uint32_t randomSeed() const override { return 12345; }
     void quit() override { hasQuit = true; }
 
-    DownloadStatus status{DownloadStatus::State::kIdle, 0, 9437376};
-    std::string pack;
+    DownloadStatus status{DownloadStatus::State::kIdle, 0, 9437376, 3};
     int screenRate = 144;
     bool hasQuit = false;
 
 private:
     std::string assets_;
     std::string save_;
+    std::string content_;
 };
 
-// A tiny but valid pack, so the test does not need the real download.
-std::string makeTinyPack(const std::string& folder) {
-    const std::string path = folder + "/tiny.pak";
-    std::ofstream file(path, std::ios::binary);
-    const auto number = [&](uint32_t value) {
-        file.write(reinterpret_cast<const char*>(&value), 4);
+// A small but complete picture: PNG without compression.
+std::vector<uint8_t> tinyPicture(uint32_t width, uint32_t height, uint8_t red) {
+    std::vector<uint8_t> png{137, 80, 78, 71, 13, 10, 26, 10};
+    const auto big = [](std::vector<uint8_t>& to, uint32_t v) {
+        for (int k = 3; k >= 0; --k) {
+            to.push_back(static_cast<uint8_t>(v >> (k * 8)));
+        }
     };
-    file.write("TTYPAK1\0", 8);
-    number(3);
-    uint32_t offset = 12 + 3 * 56;
-    constexpr uint32_t kSize = 4 + 4 * 2 * 3;
-    for (const char* name : {"sky/day", "sky/sunset", "sky/night"}) {
-        char field[48] = "";
-        std::strncpy(field, name, sizeof(field) - 1);
-        file.write(field, sizeof(field));
-        number(offset);
-        number(kSize);
-        offset += kSize;
-    }
-    for (int sky = 0; sky < 3; ++sky) {
-        number(4u | 2u << 16);
-        for (int i = 0; i < 4 * 2 * 3; ++i) {
-            file.put(static_cast<char>(60 + sky * 50 + i * 2));
+    const auto chunk = [&](const char* type, const std::vector<uint8_t>& data) {
+        big(png, static_cast<uint32_t>(data.size()));
+        std::vector<uint8_t> body(type, type + 4);
+        body.insert(body.end(), data.begin(), data.end());
+        uint32_t crc = 0xFFFFFFFFu;
+        for (const uint8_t b : body) {
+            crc ^= b;
+            for (int k = 0; k < 8; ++k) {
+                crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+            }
+        }
+        png.insert(png.end(), body.begin(), body.end());
+        big(png, ~crc);
+    };
+    std::vector<uint8_t> head;
+    big(head, width);
+    big(head, height);
+    head.insert(head.end(), {8, 2, 0, 0, 0});
+    chunk("IHDR", head);
+    std::vector<uint8_t> raw;
+    for (uint32_t y = 0; y < height; ++y) {
+        raw.push_back(0);
+        for (uint32_t x = 0; x < width; ++x) {
+            raw.insert(raw.end(), {red, static_cast<uint8_t>(60 + x * 20), static_cast<uint8_t>(120 + y * 20)});
         }
     }
-    return path;
+    const auto size = static_cast<uint16_t>(raw.size());
+    std::vector<uint8_t> packed{0x78, 0x01, 1, static_cast<uint8_t>(size), static_cast<uint8_t>(size >> 8), static_cast<uint8_t>(~size), static_cast<uint8_t>(~size >> 8)};
+    packed.insert(packed.end(), raw.begin(), raw.end());
+    uint32_t a = 1;
+    uint32_t b = 0;
+    for (const uint8_t v : raw) {
+        a = (a + v) % 65521;
+        b = (b + a) % 65521;
+    }
+    big(packed, b << 16 | a);
+    chunk("IDAT", packed);
+    chunk("IEND", {});
+    return png;
 }
+
+// An update as it lies on the phone, so the test needs no server.
+void makeUpdate(const std::string& folder, int revision, const std::vector<std::pair<std::string, std::vector<uint8_t>>>& files) {
+    std::filesystem::create_directories(folder);
+    std::string list = "totoyo-content=1\nrevision=" + std::to_string(revision) + "\ntitle=Test update\nnews=A new island\n";
+    int number = revision * 100;
+    for (const auto& [name, bytes] : files) {
+        char sum[65];
+        std::snprintf(sum, sizeof(sum), "%064x", ++number);  // the real sums are checked by the downloader
+        std::ofstream(folder + "/" + sum + ".bin", std::ios::binary).write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        list += "file=" + std::string(sum) + " " + std::to_string(bytes.size()) + " " + name + "\n";
+    }
+    std::ofstream(folder + "/available.txt", std::ios::binary) << list;
+}
+
+std::vector<uint8_t> bytesOf(const std::string& text) { return {text.begin(), text.end()}; }
 
 class Tester {
 public:
@@ -192,22 +235,30 @@ int main(int argc, char** argv) {
     using State = DownloadStatus::State;
 
     TestHost host(argv[1], pictures);
-    host.pack = argc > 3 ? argv[3] : makeTinyPack(pictures);
+    makeUpdate(host.contentFolder(), 3,
+               {{"catalog.txt", bytesOf("[finish]\nid=test\nname=Test Finish\npattern=camo\nquality=epic\nprice=10\n"
+                                        "[clothes]\nid=testman\nname=Test Man\nlike=angkor\ndress=test\nmain=#112233\nprice=5000\n"
+                                        "[clothes]\nid=broken\nname=No Model\nlike=gold\nmodel=nothing\n")},
+                {"maps/small.txt", bytesOf("id=small\nname=Small Island\nseed=5\ncoast=200 8 5 2\nplace=camp 0 0 28 6 Test Camp\nplace=phum 0 100 46 5 Test Phum\nroad=0 20 0 60\ntrees=120\nhouses=3\n")},
+                {"maps/small.png", tinyPicture(8, 4, 200)},
+                {"sky/day.png", tinyPicture(8, 4, 40)},
+                {"sky/sunset.png", tinyPicture(8, 4, 230)},
+                {"sky/night.png", tinyPicture(8, 4, 10)}});
     Game game(host);
     CHECK(game.createGpu());
     Tester player(game, pictures);
     const float middle = player.middle();
 
-    player.wait(1.6f);
-    CHECK(game.screen() == Screen::kLoading);
+    // The picture is there in the very first frame.
     player.picture("01-loading");
+    CHECK(game.screen() == Screen::kLoading);
     CHECK(game.fpsLimit() == 144);  // without any choice: what the screen can do
     for (float t = 0.0f; t < 30.0f && game.screen() == Screen::kLoading; t += 0.2f) {
         player.wait(0.2f);
     }
     player.wait(0.5f);
 
-    // The first start offers the game data. Download, pause, continue, finish.
+    // The first start offers the update. Download, pause, continue, finish.
     CHECK(game.screen() == Screen::kTitle);
     CHECK(game.popup() == Popup::kGameData);
     const float dataY = 710.0f;
@@ -236,10 +287,45 @@ int main(int argc, char** argv) {
     player.tap(middle, 690.0f);
     CHECK(game.screen() == Screen::kLobby);
     player.picture("04-lobby");
-    CHECK(game.save().wornOn(Shelf::kSky) == 0);
-    host.status.state = State::kReady;
-    player.wait(0.1f);
-    CHECK(game.save().wornOn(Shelf::kSky) == 1);
+    // The rest comes while the player is in the lobby. The game loads once more and has the new things.
+    CHECK(game.content().maps().size() == 1 && kOutfits.size() == kFirstOutfits.size());
+    host.finishDownload();
+    player.wait(0.2f);
+    CHECK(game.screen() == Screen::kLoading);
+    for (float t = 0.0f; t < 30.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    player.wait(0.5f);
+    CHECK(game.screen() == Screen::kTitle && game.popup() == Popup::kNone);
+    CHECK(game.content().revision() == 3 && game.content().maps().size() == 2);
+    // Clothes without their model are left out, everything else is used.
+    CHECK(kOutfits.size() == kFirstOutfits.size() + 1 && kFinishes.size() == kFirstFinishes.size() + 1);
+    CHECK(kOutfits.find("broken") == kOutfits.size());
+    player.tap(middle, 690.0f);
+    CHECK(game.screen() == Screen::kLobby);
+    player.picture("04-lobby-updated");
+    // The next island and back.
+    player.tap(-200.0f, 480.0f);
+    CHECK(game.save().map == "small");
+    player.tap(-200.0f, 480.0f);
+    CHECK(game.save().map == "lighthouse");
+    player.tap(-200.0f, 480.0f);
+    // A match on the new island.
+    player.tap(-220.0f, 775.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {
+        player.wait(0.1f);
+    }
+    CHECK(game.screen() == Screen::kMatch && game.match().phase() == Match::Phase::kWaiting);
+    CHECK(game.world().plan().id == "small" && game.world().places().size() == 2);
+    player.wait(0.5f);
+    game.backPressed();
+    player.wait(0.2f);
+    CHECK(game.popup() == Popup::kPause);
+    player.tap(middle, 598.0f);
+    player.wait(0.6f);
+    CHECK(game.screen() == Screen::kLobby);
+    player.tap(-200.0f, 480.0f);
+    CHECK(game.save().map == "lighthouse");
 
     // Daily gift, once.
     const float left = 64.0f;
@@ -259,13 +345,14 @@ int main(int argc, char** argv) {
     };
     player.tap(left + 130.0f, 836.0f);
     player.wait(1.0f);
-    item(2);  // the warrior is the first one
+    // The clothes of the update come first, then the warrior.
+    item(3);
     player.picture("06-character");
     player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
     CHECK(game.save().coins == 1200 - kOutfits[1].price);
     // Too expensive: nothing changes.
-    item(4);
+    item(0);
     player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
     CHECK(game.save().coins == 1200 - kOutfits[1].price);
@@ -276,7 +363,7 @@ int main(int argc, char** argv) {
     player.tap(left + 85.0f, 200.0f);
     CHECK(!game.save().woman && game.save().wornOn(Shelf::kOutfit) == 1);
     // A finish for the outfit, bought and put on.
-    item(2);
+    item(3);
     finish(2);
     player.picture("32-outfit-finish");
     player.tap(-706.0f, 825.0f);
@@ -473,13 +560,14 @@ int main(int argc, char** argv) {
     CHECK(game.screen() == Screen::kMatchLoading);
     player.wait(1.5f);
     player.picture("11-match-loading");
-    for (float t = 0.0f; t < 30.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+    for (float t = 0.0f; t < 60.0f && game.screen() != Screen::kMatch; t += 0.2f) {
         player.wait(0.2f);
     }
 
     // The waiting island: other players come, targets are there to practice.
     CHECK(game.screen() == Screen::kMatch);
     CHECK(game.match().phase() == Match::Phase::kWaiting);
+    CHECK(game.world().plan().id == "lighthouse" && game.world().places().size() == 9);
     game.match().holdWaiting();
     player.wait(2.0f);
     game.match().lookTo(-0.5f, -0.12f);

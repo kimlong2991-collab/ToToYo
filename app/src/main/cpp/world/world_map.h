@@ -8,6 +8,7 @@
 #include "core/color.h"
 #include "core/material.h"
 #include "core/vec3.h"
+#include "world/map_plan.h"
 
 namespace totoyo {
 
@@ -70,13 +71,19 @@ struct Place {
 // Units are meters. y is up, the sea is at y = 0, north is -z and east is +x.
 class WorldMap {
 public:
+    WorldMap() = default;
+    // Names of places point into the plan, so an island is never copied.
+    WorldMap(const WorldMap&) = delete;
+    WorldMap& operator=(const WorldMap&) = delete;
+
     static constexpr float kCell = 4.0f;
     static constexpr int kCells = 240;                         // per side
     static constexpr float kHalfSize = kCell * kCells * 0.5f;  // the map goes from - to + this
 
     // The island of the match, or the small one where players wait for it.
     enum class Kind { kIsland, kWaiting };
-    void generate(Kind kind = Kind::kIsland);
+    void generate(Kind kind = Kind::kIsland, const MapPlan& plan = MapPlan::lighthouse());
+    const MapPlan& plan() const { return plan_; }
     // Everything that can be reached is closer to the middle than this.
     float landRadius() const { return kind_ == Kind::kWaiting ? 92.0f : 352.0f; }
     bool ready() const { return !heights_.empty(); }
@@ -145,6 +152,8 @@ private:
     float random();
     float shapeAt(float x, float z) const;
     float roadDistance(float x, float z) const;
+    // No part of the ground there would come up through a floor, and none is far below it.
+    bool isLevel(float x, float z, float halfX, float halfZ) const;
     bool isFree(float x, float z, float halfX, float halfZ, float margin) const;
     void reserve(float x, float z, float halfX, float halfZ);
 
@@ -171,6 +180,7 @@ private:
     void tulipField(float x, float z, int columns, int rows);
     // Lotus on the water of a lake.
     void plantLotus(float x, float z, float radius, int most);
+    void buildSpot(const MapPlan::Spot& spot, const Place& place);
     void plantGardens();
     void spreadPetals();
     void buildWaitingIsland(const Place& place);
@@ -182,6 +192,7 @@ private:
     void crateStack(float x, float z, int count);
 
     Kind kind_ = Kind::kIsland;
+    MapPlan plan_;
     std::vector<float> heights_;
     std::vector<Block> blocks_;
     std::vector<Block> trims_;

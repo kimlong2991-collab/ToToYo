@@ -71,6 +71,7 @@ private:
     float shoulder_ = 0.0f;
     bool plain_ = false;  // bones as plain numbers instead of a picture
     std::vector<int> bone_;  // for each joint its bone in the game, kBoneCount for the staff
+    int head_ = -1;  // place of the head among them
 };
 
 }  // namespace totoyo::character

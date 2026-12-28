@@ -87,7 +87,7 @@ void Game::drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity) {
             const Item& sky = kSkies[prize.item];
             const Rect r = square.grown(-square.w * 0.08f);
             draw.panel(r, {sky.main.withAlpha(opacity), sky.accent.withAlpha(opacity), {}, 0.0f, 10.0f, 0.0f});
-            const bool night = std::string_view(sky.id) == "night";
+            const bool night = std::string_view(sky.shape()) == "night";
             const float s = r.w * 0.11f;
             const Color sun = (night ? rgb(0xF2F4FF) : rgb(0xFFF2B8)).withAlpha(opacity);
             draw.panel({r.x + r.w * 0.66f - s, r.y + r.h * 0.26f - s, s * 2.0f, s * 2.0f}, {sun, sun, {}, 0.0f, s, 0.0f});

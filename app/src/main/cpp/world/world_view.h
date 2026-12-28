@@ -47,7 +47,7 @@ private:
     void buildPiece(const WorldMap& world, int column, int row);
     void buildMapPicture(const WorldMap& world);
     void buildGroundPictures(const WorldMap& world);
-    void buildMountains();
+    void buildMountains(const MapPlan& plan);
 
     std::vector<Piece> pieces_;
     int next_ = 0;

@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -11,7 +12,7 @@
 #include "core/frame_clock.h"
 #include "core/mat4.h"
 #include "core/quality_governor.h"
-#include "game/data_pack.h"
+#include "game/content.h"
 #include "game/matchmaking.h"
 #include "game/lucky.h"
 #include "game/save_data.h"
@@ -135,7 +136,7 @@ void saveSurvivesARoundTrip() {
 
 void damagedSaveStillLoads() {
     const SaveData save = SaveData::fromText(
-        "coins=-50\ngraphics=99\nteam=3\nframeRate=1000\nown=outfit/nothing\nwear=pet/panda\n"
+        "coins=-50\ngraphics=99\nteam=3\nframeRate=1000\nown=nothing\nwear=pet/panda\n"
         "garbage\n=\ncoins\nplayer=abc\n");
     CHECK(save.coins == 0);
     CHECK(save.quality == 3);
@@ -219,35 +220,118 @@ void matchmakingFillsAndCancels() {
     }
 }
 
-void damagedPacksAreRefused(const std::string& folder) {
-    const std::string path = folder + "/core_tests.pak";
-    const auto write = [&](const std::string& bytes) {
-        std::ofstream(path, std::ios::binary) << bytes;
-    };
-    const auto number = [](uint32_t value) {
-        return std::string(reinterpret_cast<const char*>(&value), 4);
-    };
-    std::string name = "a/file";
-    name.resize(48, '\0');
-    const std::string head = std::string("TTYPAK1\0", 8) + number(1) + name;
-    DataPack pack;
+void updatesAreReadWithCare(const std::string& folder) {
+    const std::string sum(64, 'a');
+    const std::string other(64, 'b');
+    Content::List list;
+    const std::string head = "totoyo-content=1\nrevision=7\ntitle=Test\nnews=One\n";
+    CHECK(Content::readList(head + "file=" + sum + " 5 maps/one.txt\r\n", &list));
+    CHECK(list.revision == 7 && list.title == "Test" && list.files.size() == 1 && list.files[0].name == "maps/one.txt");
+    // Anything strange refuses the whole list.
+    for (const std::string& line : {"file=" + sum + " 5 ../evil\n", "file=" + sum + " 5 /etc/evil\n", "file=" + sum.substr(1) + " 5 a\n", "file=" + sum + " -5 a\n",
+                                    "file=" + sum + " 999999999999 a\n", "file=" + sum + " 0 a\n", std::string("file=../../a 5 a\n"), std::string("\n")}) {
+        CHECK(!Content::readList(head + line, &list));
+    }
+    CHECK(!Content::readList("totoyo-content=2\nrevision=7\nfile=" + sum + " 5 a\n", &list));
+    CHECK(!Content::readList("", &list) && !Content::readList("<html>404</html>", &list));
 
-    write(head + number(68) + number(5) + "hello");
-    CHECK(pack.open(path));
-    const std::vector<uint8_t> data = pack.load("a/file");
-    CHECK(std::string(data.begin(), data.end()) == "hello");
-    CHECK(pack.load("other").empty());
+    const std::string place = folder + "/content_test";
+    std::filesystem::remove_all(place);
+    std::filesystem::create_directories(place);
+    Content content;
+    CHECK(!content.open(place) && content.load("catalog.txt").empty());
+    const std::string catalog =
+        "id=lost\nname=Before any section\n"
+        "[finish]\nid=shine\nname=Shine\npattern=metal\nquality=mythic\nprice=0\ndragon=1\nsize=-4\nmain=#zzz\n"
+        "[finish]\nid=bad\nname=Bad\npattern=unknown\nquality=mythic\n"
+        "[finish]\nid=plain\nname=Not this one\npattern=metal\nquality=mythic\n"
+        "[clothes]\nid=knight\nname=Knight\nlike=gold\nprice=300\nmain=#102030\naccent=#405060\ndress=shine\npower=Strong\nline1=One\n"
+        "[clothes]\nid=noshape\nname=No Shape\n"
+        "[clothes]\nid=Bad Id\nname=Bad\nlike=gold\n"
+        "[clothes]\nid=frost\nname=Frost\nlike=firemage\n"
+        "[hair]\nid=azure\nname=Azure\nmain=#0000FF\naccent=#8080FF\nprice=10\n"
+        "[sky]\nid=mars\nname=Mars\npicture=sky/none.png\n"
+        "[rocket]\nid=x\nname=Not yet\n"
+        "[blade]\nid=ember\nname=Better Blade\nmain=#112233\naccent=#445566\n";
+    std::ofstream(place + "/" + sum + ".bin", std::ios::binary) << catalog;
+    std::ofstream(place + "/" + other + ".bin", std::ios::binary) << "id=here\nname=Here\nplace=nothing 1 2 3 4 Bad\n";
+    const std::string third(64, 'c');
+    const std::string mine = "[hair]\nid=azure\nname=My Azure\nmain=#0000FF\naccent=#8080FF\nprice=20\n";
+    std::ofstream(place + "/" + third + ".bin", std::ios::binary) << mine;
+    std::ofstream(place + "/installed.txt", std::ios::binary) << head << "file=" << third << " " << mine.size() << " catalog-mine.txt\n" << "file=" << sum << " " << catalog.size() << " catalog.txt\nfile=" << other << " 45 maps/bad.txt\n";
+    CHECK(content.open(place) && content.revision() == 7);
+    CHECK(content.apply() == 7);  // six entries and one map
+    const std::size_t knight = kOutfits.find("knight");
+    CHECK(knight == kFirstOutfits.size() && !kOutfits[knight].woman && std::string(kOutfits[knight].shape()) == "gold");
+    CHECK(kOutfits[knight].main.r == 0x10 && std::string(kOutfits[knight].lines[0]) == "One");
+    const std::size_t frost = kOutfits.find("frost");
+    CHECK(kOutfits[frost].woman && std::string(kOutfits[frost].model) == "mage");
+    const std::size_t shine = kFinishes.find("shine");
+    CHECK(kFinishes[shine].price > 0 && kFinishes[shine].onlyDrawn() && kFinishes[shine].size > 0.0f);
+    CHECK(std::string(kFinishes[0].id) == "plain" && kFinishes[0].pattern == Pattern::kNone);
+    CHECK(kBlades.size() == kFirstBlades.size() && std::string(kBlades[0].name) == "Better Blade");
+    CHECK(kHairs.find("azure") == kFirstHairs.size() && kHairs[kFirstHairs.size()].price == 20 && content.maps().size() == 1);
+    CHECK(std::any_of(LuckyDraw::prizes().begin(), LuckyDraw::prizes().end(), [&](const Prize& p) { return p.kind == Prize::Kind::kFinish && p.item == shine; }));
 
-    write(head + number(68) + number(6) + "hello");  // longer than the file
-    CHECK(!pack.open(path));
-    CHECK(!pack.isOpen());
-    write(head + number(0xFFFFFFF0u) + number(0x20) + "hello");  // would wrap around
-    CHECK(!pack.open(path));
-    write(std::string("TTYPAK1\0", 8) + number(4000));  // list is cut off
-    CHECK(!pack.open(path));
-    write("not a pack at all");
-    CHECK(!pack.open(path));
-    CHECK(!pack.open(folder + "/nothing here"));
+    // Things from an update can be bought, worn and saved.
+    SaveData save;
+    save.coins = 1000;
+    CHECK(save.buy(Shelf::kOutfit, knight));
+    save.wear(Shelf::kOutfit, knight);
+    CHECK(save.skinsNow().outfit == &kFinishes[shine]);
+    const std::string text = save.toText();
+    CHECK(SaveData::fromText(text).wornOn(Shelf::kOutfit) == knight);
+    // Without the update the player wears something else, but still owns it when it comes back.
+    content.close();
+    CHECK(content.apply() == 0 && kOutfits.size() == kFirstOutfits.size());
+    const std::string without = SaveData::fromText(text).toText();
+    CHECK(content.open(place));
+    content.apply();
+    CHECK(SaveData::fromText(without).owns(Shelf::kOutfit, knight));
+    content.close();
+    content.apply();
+}
+
+// The real content of the project has no mistakes. Broken things would only be left out on the phone.
+void ourContentIsGood(const std::string& source, const std::string& folder) {
+    const std::filesystem::path phone = folder + "/content_real";
+    std::filesystem::remove_all(phone);
+    std::filesystem::create_directories(phone);
+    std::ofstream list(phone / "installed.txt", std::ios::binary);
+    list << "totoyo-content=1\nrevision=1\n";
+    int number = 0;
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(source)) {
+        const std::string name = std::filesystem::relative(entry.path(), source).generic_string();
+        if (!entry.is_regular_file() || entry.path().extension() == ".md" || name == "update.txt") {
+            continue;
+        }
+        char sum[65];
+        std::snprintf(sum, sizeof(sum), "%064d", ++number);
+        std::filesystem::copy_file(entry.path(), phone / (std::string(sum) + ".bin"));
+        list << "file=" << sum << " " << entry.file_size() << " " << name << "\n";
+    }
+    list.close();
+    Content content;
+    CHECK(content.open(phone.string()));
+    CHECK(content.apply() == 0);
+    CHECK(content.maps().size() >= 3 && kOutfits.size() > kFirstOutfits.size() && kFinishes.size() > kFirstFinishes.size());
+    for (const MapPlan& map : content.maps()) {
+        CHECK(map.id == "lighthouse" || content.has("maps/" + map.id + ".png"));
+    }
+    content.close();
+    content.apply();
+}
+
+void mapsAreReadWithCare() {
+    MapPlan plan;
+    CHECK(!MapPlan::parse("", &plan) && !MapPlan::parse("id=a\nname=A\n", &plan));
+    const std::string good = "id=a\nname=A\nplace=town 0 0 50 6 9999 99 Big Town\nroad=0 0 50 50\n";
+    CHECK(MapPlan::parse(good, &plan));
+    CHECK(plan.spots[0].houses <= 26 && plan.spots[0].storeys <= 4 && plan.spots[0].name == "Big Town");
+    CHECK(MapPlan::parse(good + "coast=99999 340 340 340\nhills=nan 5 5\ntrees=100000000\nplace=town 1e30 0 50 6 3 2 Far\nplace=ufo 0 0 1 1 No\nroad=0 0 0 0\nroad=a b c d\nlake=0 0 -5 -9 0 -99\n", &plan));
+    CHECK(plan.coast[0] + plan.coast[1] + plan.coast[2] + plan.coast[3] <= 349.0f);
+    CHECK(plan.trees <= 1000 && plan.roads.size() <= 2 && plan.spots.size() <= 2);
+    CHECK(plan.lakes[0].outer > plan.lakes[0].inner && plan.lakes[0].stretch > 0.0f && plan.lakes[0].depth > -6.0f);
 }
 
 void damagedFontIsRefused() {
@@ -366,7 +450,11 @@ void dragonLightsAreOnlyInTheDraw() {
     save.wear(Shelf::kOutfit, 0);
     save.setFinish(SkinKind::kOutfit, 0, 2);
     CHECK(save.skinsNow().outfit != nullptr);
+    // Each character keeps the own clothes.
     save.woman = true;
+    CHECK(kOutfits[save.wornOn(Shelf::kOutfit)].woman);
+    save.wear(Shelf::kOutfit, kOutfits.find("firemage"));
+    CHECK(save.worn[0] == 0 && SaveData::fromText(save.toText()).hers == kOutfits.find("firemage"));
     CHECK(save.skinsNow().outfit == nullptr);
 }
 
@@ -501,7 +589,7 @@ void charactersLoadFromFiles() {
     }
 }
 
-int main(int, char** argv) {
+int main(int argc, char** argv) {
     const std::string folder = argv[1];
     clockMeasuresNormalFrames();
     clockLimitsLongStalls();
@@ -524,7 +612,11 @@ int main(int, char** argv) {
     charactersLoadFromFiles();
     saveFileIsWritten(folder);
     matchmakingFillsAndCancels();
-    damagedPacksAreRefused(folder);
+    updatesAreReadWithCare(folder);
+    mapsAreReadWithCare();
+    if (argc > 2) {
+        ourContentIsGood(argv[2], argv[1]);
+    }
     damagedFontIsRefused();
     return finishTests("core_tests");
 }

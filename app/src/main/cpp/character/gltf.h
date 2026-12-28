@@ -49,6 +49,7 @@ struct GltfMaterial {
     int glowPicture = -1;
     float cutoff = 0.0f;  // above 0: holes where alpha is lower
     bool twoSided = false;
+    bool bareHead = false;  // nothing on the head is part of the clothes
 };
 
 struct GltfPart {

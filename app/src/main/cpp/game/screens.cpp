@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
 #include <iterator>
 
 #include "game/game.h"
@@ -143,8 +144,7 @@ void Game::drawTitle(Ui& ui) {
                        72.0f)) {
         openPopup(Popup::kSettings);
     }
-    if (!pack_.isOpen() &&
-        ui.roundButton("title data", "Game data", Icon::kDownload, ui.right() - 262.0f, 780.0f,
+    if (ui.roundButton("title data", "Update", Icon::kDownload, ui.right() - 262.0f, 780.0f,
                        72.0f)) {
         openPopup(Popup::kGameData);
     }
@@ -156,19 +156,15 @@ void Game::drawTopBar(Ui& ui) {
     // Player card with the colors of the outfit.
     const Rect card{ui.left(), 18.0f, 330.0f, 92.0f};
     ui.glass(card, 14.0f);
-    const Item& outfit = kOutfits[save_.woman ? kFemaleClothes : save_.wornOn(Shelf::kOutfit)];
+    const Item& outfit = kOutfits[save_.wornOn(Shelf::kOutfit)];
     const Rect face{card.x + 18.0f, card.y + 12.0f, 68.0f, 68.0f};
     ui.draw().panel(face, {outfit.accent, mix(outfit.accent, colors::kInk, 0.55f), colors::kWhite,
                            2.5f, 8.0f, 0.0f});
     const Rect portrait{face.x + 3.0f, face.y + 3.0f, 62.0f, 62.0f};
-    if (save_.woman) {
-        gpu_->match.pictures.drawWoman(ui.draw(), portrait);
-    } else {
-        gpu_->match.pictures.drawItem(ui.draw(), portrait, SkinKind::kOutfit, save_.wornOn(Shelf::kOutfit));
-    }
+    gpu_->match.pictures.drawItem(ui.draw(), portrait, SkinKind::kOutfit, save_.wornOn(Shelf::kOutfit));
     ui.label(format("Player %d", save_.playerNumber), card.x + 104.0f, card.y + 32.0f, 30.0f,
              colors::kWhite, Align::kLeft, Face::kTitle);
-    ui.label(save_.woman ? kFemaleName : outfit.name, card.x + 104.0f, card.y + 66.0f, 23.0f, colors::kSoft);
+    ui.label(outfit.name, card.x + 104.0f, card.y + 66.0f, 23.0f, colors::kSoft);
 
     const Rect money{card.right() + 30.0f, 28.0f, 220.0f, 60.0f};
     ui.glass(money, 10.0f, colors::kGold.withAlpha(0.7f));
@@ -185,7 +181,7 @@ void Game::drawTopBar(Ui& ui) {
     if (small("lobby settings", Icon::kGear, false)) {
         openPopup(Popup::kSettings);
     }
-    if (small("lobby data", Icon::kDownload, !pack_.isOpen())) {
+    if (small("lobby data", Icon::kDownload, host_.downloadStatus().state == DownloadStatus::State::kIdle && host_.downloadStatus().total > 0)) {
         openPopup(Popup::kGameData);
     }
     if (small("lobby credits", Icon::kInfo, false)) {
@@ -193,11 +189,17 @@ void Game::drawTopBar(Ui& ui) {
     }
 }
 
-void Game::drawModeCard(Ui& ui) {
-    const Rect card{ui.right() - 400.0f, 410.0f, 392.0f, 238.0f};
-    ui.glass(card, 0.0f, colors::kLine);
-    // Small picture of the island made of simple shapes.
-    const Rect picture{card.x + 14.0f, card.y + 14.0f, card.w - 28.0f, 118.0f};
+void Game::drawMapPicture(Ui& ui, const MapPlan& map, Rect picture) {
+    Backdrop& card = gpu_->mapCards[map.id];
+    if (!card.ready()) {
+        // Looks only once for the file.
+        card.show({"maps/" + map.id + ".png", "pictures/loading.png"}, [this](const std::string& name) { return asset(name); });
+    }
+    if (card.ready()) {
+        card.drawIn(ui.draw(), picture);
+        return;
+    }
+    // A small island made of simple shapes.
     UiRenderer& draw = ui.draw();
     draw.panel(picture, {rgb(0x2F86EE), rgb(0xA9DCFF), {}, 0.0f, 4.0f, 0.0f});
     const auto at = [&](float px, float py) {
@@ -213,10 +215,34 @@ void Game::drawModeCard(Ui& ui) {
     draw.polygon({at(0.740f, 0.34f), at(0.744f, 0.24f), at(0.776f, 0.24f), at(0.780f, 0.34f)},
                  colors::kRed);
     draw.polygon({at(0.738f, 0.14f), at(0.760f, 0.04f), at(0.782f, 0.14f)}, colors::kRed);
-    ui.title("BATTLE ROYALE", picture.x + 18.0f, picture.y + 34.0f, 29.0f, colors::kWhite,
-             Align::kLeft);
-    ui.title("Lighthouse Island", picture.x + 18.0f, picture.y + 70.0f, 23.0f, colors::kGoldLight,
-             Align::kLeft);
+}
+
+void Game::drawModeCard(Ui& ui) {
+    const Rect card{ui.right() - 400.0f, 410.0f, 392.0f, 238.0f};
+    ui.glass(card, 0.0f, colors::kLine);
+    // The island of the next match. A touch goes on to the next one.
+    const Rect picture{card.x + 14.0f, card.y + 14.0f, card.w - 28.0f, 118.0f};
+    const std::vector<MapPlan>& maps = content_.maps();
+    const MapPlan& map = chosenMap();
+    drawMapPicture(ui, map, picture);
+    ui.draw().panel({picture.x, picture.y, picture.w, picture.h}, {Color{4, 10, 34, 150}, Color{4, 10, 34, 0}, colors::kWhite.withAlpha(0.25f), 1.5f, 4.0f, 0.0f});
+    ui.title("BATTLE ROYALE", picture.x + 18.0f, picture.y + 30.0f, 27.0f, colors::kWhite, Align::kLeft);
+    ui.title(map.name, picture.x + 18.0f, picture.y + 64.0f, 23.0f, colors::kGoldLight, Align::kLeft);
+    if (maps.size() > 1) {
+        const auto at = static_cast<std::size_t>(&map - maps.data());
+        for (std::size_t i = 0; i < maps.size(); ++i) {
+            const Color dot = i == at ? colors::kGold : colors::kWhite.withAlpha(0.45f);
+            ui.draw().panel({picture.x + 20.0f + 22.0f * static_cast<float>(i), picture.bottom() - 20.0f, i == at ? 16.0f : 9.0f, 8.0f}, {dot, dot, {}, 0.0f, 4.0f, 0.0f});
+        }
+        const Rect next{picture.right() - 150.0f, picture.bottom() - 40.0f, 142.0f, 32.0f};
+        ui.draw().panel(next, {colors::kGold, mix(colors::kGold, rgb(0xB05A00), 0.35f), {}, 0.0f, 6.0f, 0.0f});
+        ui.label("CHANGE MAP", next.centerX(), next.centerY(), 19.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        if (ui.touch("change map", picture).clicked) {
+            save_.map = maps[(at + 1) % maps.size()].id;
+            store();
+            mixer_.play(Sound::kClick);
+        }
+    }
 
     constexpr int kSizes[] = {1, 2, 4};
     int chosen = save_.teamSize == 4 ? 2 : save_.teamSize - 1;
@@ -364,7 +390,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kNone: return;
         case Popup::kSettings: heading = "SETTINGS"; break;
         case Popup::kCredits: heading = "CREDITS"; break;
-        case Popup::kGameData: heading = "GAME DATA"; break;
+        case Popup::kGameData: heading = "UPDATE"; break;
         case Popup::kGift: heading = "DAILY GIFT"; break;
         case Popup::kPause: heading = "PAUSED"; break;
         case Popup::kMap: heading = ""; break;
@@ -393,7 +419,7 @@ void Game::drawPopup(Ui& ui) {
             break;
         case Popup::kCredits:
             drawMessage(ui, box,
-                        {"Game, world, guns, skies, icons and sounds", "Original work, made for ToToYo", "Snow Angel, Angkor Sun Warrior: own figures",
+                        {"Game, world, guns, skies, icons and sounds", "Original work, made for ToToYo", "Snow Angel, Fire Mage, Angkor Sun Warrior: own figures",
                          "Font: Aileron by Sora Sagano (CC0)", "Android libraries: AndroidX (Apache 2.0)",
                          "", "Full list: CREDITS.md in the project"});
             if (ui.button("credits done", "CLOSE", single, blue)) {
@@ -559,21 +585,35 @@ void Game::drawGameData(Ui& ui, Rect box) {
     using State = DownloadStatus::State;
     const DownloadStatus status = host_.downloadStatus();
     const float middle = box.centerX();
-    ui.label("Three painted lobby skies:", middle, box.y + 122.0f, 30.0f, colors::kWhite,
-             Align::kCenter);
-    ui.label("Painted Day, Sunset Fire and Moon Night", middle, box.y + 162.0f, 27.0f, colors::kSoft,
-             Align::kCenter);
+    // What the newest download brings. Without a connection: what is there.
+    Content::List list = content_.list();
+    if (status.state != State::kReady && status.total > 0) {
+        std::ifstream file(host_.contentFolder() + "/available.txt", std::ios::binary);
+        Content::readList({std::istreambuf_iterator<char>(file), {}}, &list);
+    }
+    const bool nothing = status.total <= 0 && status.state != State::kReady;
+    if (list.title.empty()) {
+        ui.label("New skins, maps and events come here,", middle, box.y + 116.0f, 28.0f, colors::kWhite, Align::kCenter);
+        ui.label("without a new version of the app.", middle, box.y + 152.0f, 28.0f, colors::kSoft, Align::kCenter);
+    } else {
+        ui.title(list.title, middle, box.y + 112.0f, 36.0f, colors::kGoldLight);
+        for (std::size_t i = 0; i < std::min<std::size_t>(list.news.size(), 3); ++i) {
+            ui.label(list.news[i], middle, box.y + 150.0f + 30.0f * static_cast<float>(i), 24.0f, colors::kSoft, Align::kCenter);
+        }
+    }
 
     const double total = static_cast<double>(std::max<int64_t>(status.total, 1));
     const float part =
         status.state == State::kReady ? 1.0f
                                       : static_cast<float>(static_cast<double>(status.done) / total);
-    ui.progressBar({box.x + 60.0f, box.y + 226.0f, box.w - 120.0f, 38.0f}, part);
-    ui.label(megabytes(static_cast<double>(status.state == State::kReady ? status.total
-                                                                          : status.done)) +
-                 " of " + megabytes(static_cast<double>(status.total)),
-             box.x + 60.0f, box.y + 296.0f, 26.0f, colors::kSoft);
-    ui.label(format("%d%%", static_cast<int>(part * 100.0f)), box.right() - 60.0f, box.y + 296.0f,
+    ui.progressBar({box.x + 60.0f, box.y + 250.0f, box.w - 120.0f, 38.0f}, part);
+    if (!nothing) {
+        ui.label(megabytes(static_cast<double>(status.state == State::kReady ? status.total
+                                                                              : status.done)) +
+                     " of " + megabytes(static_cast<double>(status.total)),
+                 box.x + 60.0f, box.y + 316.0f, 26.0f, colors::kSoft);
+    }
+    ui.label(format("%d%%", static_cast<int>(part * 100.0f)), box.right() - 60.0f, box.y + 316.0f,
              30.0f, colors::kGoldLight, Align::kRight, Face::kTitle);
 
     std::string note;
@@ -581,10 +621,11 @@ void Game::drawGameData(Ui& ui, Rect box) {
     std::string action;
     switch (status.state) {
         case State::kIdle:
-            note = host_.connectionCostsMoney() ? "You are on mobile data. Wi-Fi is recommended."
-                                                : "You can play without it and download it later.";
+            note = nothing                        ? "No connection to the update server right now."
+                   : host_.connectionCostsMoney() ? "You are on mobile data. Wi-Fi is recommended."
+                                                  : "You can play without it and download it later.";
             noteColor = host_.connectionCostsMoney() ? colors::kGoldLight : colors::kSoft;
-            action = "DOWNLOAD";
+            action = nothing ? "LOOK AGAIN" : "DOWNLOAD";
             break;
         case State::kRunning:
             note = bytesPerSecond_ > 0.0f ? megabytes(bytesPerSecond_) + " per second"
@@ -596,10 +637,10 @@ void Game::drawGameData(Ui& ui, Rect box) {
             action = "RESUME";
             break;
         case State::kChecking:
-            note = "Checking the file...";
+            note = "Checking the files...";
             break;
         case State::kReady:
-            note = "Installed. Choose a sky under LOBBY SKY.";
+            note = format("Everything is up to date. Update %d", status.revision);
             noteColor = colors::kGreen;
             break;
         case State::kFailed:
@@ -608,7 +649,7 @@ void Game::drawGameData(Ui& ui, Rect box) {
             action = "TRY AGAIN";
             break;
     }
-    ui.label(note, middle, box.y + 372.0f, 27.0f, noteColor, Align::kCenter);
+    ui.label(note, middle, box.y + 388.0f, 27.0f, noteColor, Align::kCenter);
 
     const Rect first{middle - 350.0f, box.bottom() - 112.0f, 330.0f, 82.0f};
     const Rect second{middle + 20.0f, box.bottom() - 112.0f, 330.0f, 82.0f};

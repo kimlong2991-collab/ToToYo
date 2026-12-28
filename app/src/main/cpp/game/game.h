@@ -1,13 +1,16 @@
 #pragma once
 
 #include <cstdint>
+#include <future>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "audio/mixer.h"
 #include "core/quality_governor.h"
-#include "game/data_pack.h"
+#include "game/backdrop.h"
+#include "game/content.h"
 #include "game/host.h"
 #include "game/lucky.h"
 #include "game/match.h"
@@ -20,7 +23,6 @@
 #include "scenes/hero.h"
 #include "scenes/lobby_scene.h"
 #include "scenes/pets.h"
-#include "scenes/title_scene.h"
 #include "ui/ui.h"
 
 namespace totoyo {
@@ -54,6 +56,7 @@ public:
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
     Match& match() { return match_; }
+    const Content& content() const { return content_; }
     const WorldMap& world() const { return world_; }
     const WorldMap& waitingWorld() const { return waitingWorld_; }
 
@@ -64,19 +67,20 @@ private:
         SceneTarget target;
         Hero hero;
         Pet pet;
-        TitleScene title;
         LobbyScene lobby;
         MatchModels match;
         GLuint sky = 0;
-        // Models that came from files: of the man, of the woman, and of clothes with an own body.
-        std::array<bool, 3> modelTried{};
-        std::array<std::shared_ptr<const character::GltfCharacter>, 3> models;
+        Backdrop backdrop;
+        std::map<std::string, Backdrop> mapCards;  // by the id of the map
+        bool sceneReady = false;  // false while only the picture can be drawn
+        // Models that came from files, by name. nullptr: this file cannot be used.
+        std::map<std::string, std::shared_ptr<const character::GltfCharacter>> models;
     };
-    // characters/male.glb, characters/female.glb or characters/angkor.glb.
-    // nullptr: the built-in one is used.
-    enum class Body { kMan, kWoman, kAngkor };
-    std::shared_ptr<const character::GltfCharacter> modelOf(Body body);
-    static Body bodyOf(const SaveData& look);
+    // characters/<model>.glb of these clothes. nullptr: the built-in body is used.
+    std::shared_ptr<const character::GltfCharacter> modelOf(const Item& clothes);
+    void forgetModels();
+    // A file from the download, or else the one inside the app.
+    std::vector<uint8_t> asset(const std::string& name) const;
     // The page of the skins screen.
     enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kPets, kDrops, kSkies };
 
@@ -89,6 +93,17 @@ private:
     void stepLoading(float stepSeconds);
     void stepSounds();
     void stepMatchLoading(float stepSeconds);
+    // One step of the work before the title. True when it is done.
+    bool loadStep(int step);
+    // The island for the next match.
+    const MapPlan& chosenMap() const;
+    void startIslands();
+    // Uses what was downloaded. Pictures and models are made again.
+    void useNewContent();
+    void showBackdrop();
+    // Remembers in a small file what is tried right now. If the app ends in the middle, the next start knows.
+    void guard(const char* stage);
+    void readGuard();
     void stepDownload();
     void handleBack();
 
@@ -103,6 +118,7 @@ private:
     void drawLobby(Ui& ui);
     void drawTopBar(Ui& ui);
     void drawModeCard(Ui& ui);
+    void drawMapPicture(Ui& ui, const MapPlan& map, Rect rect);
     void drawSearch(Ui& ui);
     // In skins_screen.cpp.
     void openWardrobe(Wardrobe wardrobe);
@@ -183,6 +199,7 @@ private:
     int reward_ = -1;          // coins of the last match, -1: not paid yet
     std::size_t editing_ = 1;  // the chosen control in the editor
     bool worldBuilt_ = false;
+    std::string cannotLoad_;   // why the game cannot go on
     Wardrobe wardrobe_ = Wardrobe::kClosed;
     std::size_t item_ = 0;      // what is looked at on this page
     std::size_t finish_ = 0;
@@ -218,7 +235,14 @@ private:
     float slashTime_ = 0.0f;
     float heroTurn_ = 0.0f;
 
-    DataPack pack_;
+    Content content_;
+    bool contentOff_ = false;   // it stopped the app before
+    bool contentWaits_ = false; // new things wait until the lobby
+    std::future<void> islands_;  // makes the ground and houses on another thread
+    int matchStep_ = 0;
+    int tries_ = 0;             // how often the app ended while it tried something
+    bool mapOff_ = false;
+    bool remakeWorld_ = false;
     DownloadStatus::State lastDownload_ = DownloadStatus::State::kIdle;
     float speedTime_ = 0.0f;
     int64_t speedBytes_ = 0;

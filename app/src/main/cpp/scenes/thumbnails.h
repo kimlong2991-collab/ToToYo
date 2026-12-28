@@ -22,8 +22,7 @@ public:
     void build(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles);
     // One portrait or pet for each call, because these models are made only for the picture.
     // Returns true when all are there.
-    // woman: her model, or nullptr for the built-in one.
-    bool buildSome(SceneRenderer& renderer, const std::shared_ptr<const character::GltfCharacter>& woman = nullptr, const std::shared_ptr<const character::GltfCharacter>& warrior = nullptr);
+    bool buildSome(SceneRenderer& renderer, const ModelOf& modelOf);
     void destroy();
 
     // Draws weapons, backpacks, pets and vehicles again with the finishes that are on them.
@@ -39,7 +38,6 @@ public:
     void drawPack(UiRenderer& ui, Rect square, std::size_t design, int level, float opacity = 1.0f) const;
     // Anything that can have a finish.
     void drawItem(UiRenderer& ui, Rect square, SkinKind kind, std::size_t item, float opacity = 1.0f) const;
-    void drawWoman(UiRenderer& ui, Rect square, float opacity = 1.0f) const;
     // Showpieces for the event slides, 0 to 4.
     void drawFeature(UiRenderer& ui, Rect square, int which, float opacity = 1.0f) const;
     // A rifle with this finish, this ornament, a portrait with this hair.
@@ -51,11 +49,10 @@ public:
     void drawLarge(UiRenderer& ui, Rect rect, std::size_t which) const;
 
 private:
-    static constexpr int kCells = 13;    // per row and column
+    static constexpr int kCells = 18;    // per row
     static constexpr int kPixels = 176;  // of one cell
     static constexpr int kLargeWide = 440;
     static constexpr int kLargeHigh = 220;
-    static constexpr int kLargeRows = 6;
 
     struct Sheet {
         GLuint picture = 0;
@@ -83,6 +80,8 @@ private:
 
     Sheet small_;
     Sheet large_;
+    int rows_ = 1;
+    int largeRows_ = 1;
     int built_ = 0;
 };
 

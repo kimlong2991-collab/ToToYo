@@ -38,6 +38,8 @@ public:
     static constexpr int kSure = 50;
 
     static const std::vector<Prize>& prizes();
+    // The lists of things have changed.
+    static void refresh();
     static Quality qualityOf(int price);
 
     explicit LuckyDraw(uint32_t seed) : state_(seed | 1u) {}

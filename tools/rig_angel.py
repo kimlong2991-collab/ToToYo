@@ -604,7 +604,8 @@ def main(source, program, target):
     nodes += [{"name": m["name"], "mesh": i, "skin": 0} for i, m in enumerate(meshes)]
     tree = {"asset": {"version": "2.0", "generator": "ToToYo tools/rig_angel.py"}, "scene": 0, "scenes": [{"nodes": list(range(len(nodes)))}], "nodes": nodes, "meshes": meshes,
             "skins": [{"joints": list(range(len(BONES))), "inverseBindMatrices": inverse}],
-            "materials": [{"name": "Snow Angel", "doubleSided": True, "normalTexture": {"index": 1},
+            "materials": [{"name": "Snow Angel", "doubleSided": True, "extras": {"bareHead": 1},  # finishes stay off the face
+                            "normalTexture": {"index": 1},
                            "pbrMetallicRoughness": {"baseColorTexture": {"index": 0}, "metallicFactor": 0.0, "roughnessFactor": 0.62}}],
             "textures": [{"source": 0}, {"source": 1}], "images": [{"bufferView": i, "mimeType": "image/png"} for i in pictures],
             "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(binary)}]}

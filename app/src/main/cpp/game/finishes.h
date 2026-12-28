@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "core/color.h"
+#include "core/shelfful.h"
 
 namespace totoyo {
 
@@ -28,10 +29,11 @@ struct Finish {
     // Rifles of the section AR get another body: 1 QBZ, 2 AK-47. 0 keeps their own.
     int body = 0;
     // These cannot be bought. They are only in the Lucky Draw.
-    constexpr bool onlyDrawn() const { return dragon || body > 0; }
+    bool drawOnly = false;
+    constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 
-constexpr std::array<Finish, 21> kFinishes{{
+constexpr std::array<Finish, 21> kFirstFinishes{{
     {"plain", "Factory", Quality::kRare, 0, Pattern::kNone, {}, {}, {}, 1.0f, 0.0f},
     {"jungle", "Jungle Camo", Quality::kRare, 0, Pattern::kCamo, rgb(0x20281A), rgb(0x4C5A32), rgb(0x8A8458), 5.0f, 0.10f},
     {"desert", "Desert Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C4A34), rgb(0x9C8462), rgb(0xC9B48C), 5.0f, 0.10f},
@@ -54,6 +56,8 @@ constexpr std::array<Finish, 21> kFinishes{{
     {"lotusqbz", "QBZ Moon Lotus", Quality::kMythic, 4500, Pattern::kPetals, rgb(0x2A1C54), rgb(0xE6E2F4), rgb(0xA06CF0), 16.0f, 0.45f, false, 1},
     {"nagaak", "AK-47 Golden Naga", Quality::kMythic, 4500, Pattern::kScales, rgb(0x04201A), rgb(0x0E6A50), rgb(0xF0C050), 24.0f, 0.80f, true, 2},
 }};
+// Downloads can add more, see game/content.h.
+inline Shelfful<Finish> kFinishes{kFirstFinishes};
 constexpr int kGunBodies = 2;
 
 struct QualityLook {

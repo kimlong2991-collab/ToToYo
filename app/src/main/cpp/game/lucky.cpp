@@ -29,9 +29,20 @@ Quality LuckyDraw::qualityOf(int price) {
     return price <= 300 ? Quality::kRare : price <= 800 ? Quality::kEpic : price <= 1500 ? Quality::kLegendary : Quality::kMythic;
 }
 
+namespace {
+
+std::vector<Prize>& allPrizes() {
+    static std::vector<Prize> all;
+    return all;
+}
+
+}  // namespace
+
+void LuckyDraw::refresh() { allPrizes().clear(); }
+
 const std::vector<Prize>& LuckyDraw::prizes() {
-    static const std::vector<Prize> all = [] {
-        std::vector<Prize> list;
+    std::vector<Prize>& list = allPrizes();
+    if (list.empty()) {
         list.push_back({Prize::Kind::kCoins, Shelf::kOutfit, 0, 150, Quality::kRare});
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
             if (kFinishes[i].price > 0) {
@@ -52,9 +63,8 @@ const std::vector<Prize>& LuckyDraw::prizes() {
                 }
             }
         }
-        return list;
-    }();
-    return all;
+    }
+    return list;
 }
 
 float LuckyDraw::random() {

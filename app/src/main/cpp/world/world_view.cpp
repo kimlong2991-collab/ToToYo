@@ -407,7 +407,7 @@ void WorldView::buildGroundPictures(const WorldMap& world) {
     ground_.heightCells = static_cast<float>(WorldMap::kCells);
 }
 
-void WorldView::buildMountains() {
+void WorldView::buildMountains(const MapPlan& plan) {
     // Other islands and ridges on the horizon. Fog turns them blue.
     MeshBuilder b;
     b.material(Material::kStone);
@@ -418,7 +418,7 @@ void WorldView::buildMountains() {
         const float wide = 130.0f + 120.0f * props::chance(i * 13);
         b.place(Mat4::translation({std::cos(angle) * far, -8.0f, std::sin(angle) * far}) *
                 Mat4::rotationY(-angle + 1.5707963f));
-        b.paint(mix(rgb(0x4E7048), rgb(0x6F7A86), props::chance(i * 17)));
+        b.paint(mix(plan.mountain, plan.mountainLight, props::chance(i * 17)));
         const float s = static_cast<float>(i);
         b.ball({}, {wide, height, wide * 0.5f}, 26, 12, true, [s](Vec3 p) {
             const float ridge = 0.72f + 0.28f * std::sin(p.x * 7.0f + s) * std::sin(p.x * 13.0f - s * 2.0f) +
@@ -449,7 +449,7 @@ bool WorldView::buildSome(const WorldMap& world, int pieces) {
         pieces_ = std::vector<Piece>(static_cast<std::size_t>(kPieces * kPieces));
         buildMapPicture(world);
         buildGroundPictures(world);
-        buildMountains();
+        buildMountains(world.plan());
     }
     for (int i = 0; i < pieces && next_ < kPieces * kPieces; ++i, ++next_) {
         buildPiece(world, next_ % kPieces, next_ / kPieces);

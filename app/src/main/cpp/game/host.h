@@ -7,11 +7,14 @@
 namespace totoyo {
 
 struct DownloadStatus {
-    // Same numbers as in GameDataDownloader.kt.
+    // Same numbers as in ContentDownloader.kt.
+    // kIdle with a total of 0: nothing is known, for example without internet. kIdle with a total: there
+    // is something new to download.
     enum class State { kIdle = 0, kRunning = 1, kPaused = 2, kChecking = 3, kReady = 4, kFailed = 5 };
     State state = State::kIdle;
     int64_t done = 0;
     int64_t total = 0;
+    int revision = 0;  // of the newest download that is known
 };
 
 // What the game needs from the phone. Desktop tests use a simple stand-in.
@@ -23,7 +26,8 @@ public:
     virtual std::vector<uint8_t> loadAsset(const char* name) = 0;
     virtual std::string saveFile() const = 0;
 
-    virtual std::string dataFile() const = 0;
+    // The folder of the download, see game/content.h. available.txt in it is the list of the newest one.
+    virtual std::string contentFolder() const = 0;
     virtual DownloadStatus downloadStatus() const = 0;
     virtual void startDownload() = 0;
     virtual void pauseDownload() = 0;

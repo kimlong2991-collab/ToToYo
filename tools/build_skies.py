@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
-"""Paints the lobby skies and writes the downloadable game data pack.
+"""Paints the lobby skies of the download.
 
-    python3 tools/build_data_pack.py output_folder
+    python3 tools/build_skies.py content/sky
 
-Everything is drawn by this script, so the pack is fully original.
+Everything is drawn by this script, so the skies are fully original.
 Needs: pip install numpy opencv-python-headless
 """
-import hashlib
-import struct
 import sys
 from pathlib import Path
 
 import cv2
 import numpy as np
 
-VERSION = 1
 WIDTH, HEIGHT = 2048, 512       # 360 degrees around, 0 to 75 degrees up
 
 THEMES = {
@@ -117,22 +114,10 @@ def paint(name, theme, seed):
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    entries = []
     for seed, (name, theme) in enumerate(THEMES.items(), 11):
-        picture = paint(name, theme, seed)
-        cv2.imwrite(str(out / f"preview-{name}.jpg"), picture[..., ::-1])
-        entries.append((f"sky/{name}", struct.pack("<HH", WIDTH, HEIGHT) + picture.tobytes()))
-
-    # Pack layout: "TTYPAK1\0", count, then per file: name[48], offset, size. Then the files.
-    offset = 12 + len(entries) * 56
-    header = b"TTYPAK1\0" + struct.pack("<I", len(entries))
-    for name, data in entries:
-        header += struct.pack("<48sII", name.encode(), offset, len(data))
-        offset += len(data)
-    pack = header + b"".join(data for _, data in entries)
-    path = out / f"totoyo-data-{VERSION}.pak"
-    path.write_bytes(pack)
-    print(f"{path.name}\nsize   {len(pack)}\nsha256 {hashlib.sha256(pack).hexdigest()}")
+        path = out / f"{name}.png"
+        cv2.imwrite(str(path), paint(name, theme, seed)[..., ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 9])
+        print(path, path.stat().st_size)
 
 
 if __name__ == "__main__":

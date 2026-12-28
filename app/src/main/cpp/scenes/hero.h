@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 
 #include "character/character_parts.h"
@@ -13,6 +14,9 @@
 #include "scenes/gear.h"
 
 namespace totoyo {
+
+// Finds the model of clothes with an own body, or nullptr.
+using ModelOf = std::function<std::shared_ptr<const character::GltfCharacter>(const Item& clothes)>;
 
 // Ways to change a magazine: calm, with a throw to the side, or with a spin of the weapon.
 constexpr int kReloadStyles = 3;
@@ -101,10 +105,10 @@ private:
 // A character in clothes: one skin over moving bones, so any pose or animation is possible.
 class Hero {
 public:
-    // woman chooses the character: false male, true female. detail 2 is for the player, 1 for others.
-    void build(bool woman, const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
+    // The clothes choose the character. detail 2 is for the player, 1 for others.
+    void build(const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
     // A simple form of the same character, for the distance.
-    void buildFar(bool woman, const Item& outfit);
+    void buildFar(const Item& outfit);
     // Uses a model from a .glb file instead of the built-in one, until the next build.
     void useModel(std::shared_ptr<const character::GltfCharacter> model);
     void destroy();

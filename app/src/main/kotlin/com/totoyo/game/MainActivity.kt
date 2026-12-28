@@ -16,17 +16,17 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Thin host: a full-screen window, the Back button and the download of the game data.
+ * Thin host: a full-screen window, the Back button and the download of new content.
  * All game code is C++ in libtotoyo.so.
  */
 @Keep
 class MainActivity : GameActivity() {
 
-    private lateinit var downloader: GameDataDownloader
+    private lateinit var downloader: ContentDownloader
 
     // C++ functions, in android_host.cpp.
     private external fun onBackPress()
-    private external fun onDownloadStatus(state: Int, done: Long, total: Long)
+    private external fun onDownloadStatus(state: Int, done: Long, total: Long, revision: Int)
     private external fun onScreenRate(rate: Int)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,14 +37,15 @@ class MainActivity : GameActivity() {
         onScreenRate(screenModes().maxOfOrNull { it.refreshRate }?.roundToInt() ?: 60)
 
         // The game reads the status at its start, so look before it runs.
-        downloader = GameDataDownloader(
-            folder = File(filesDir, "gamedata"),
-            url = BuildConfig.DATA_URL,
-            size = BuildConfig.DATA_SIZE,
-            sha256 = BuildConfig.DATA_SHA256,
+        downloader = ContentDownloader(
+            folder = File(filesDir, "content"),
+            listUrl = BuildConfig.CONTENT_LIST_URL,
+            filesUrl = BuildConfig.CONTENT_FILES_URL,
             onStatus = ::onDownloadStatus,
         )
         downloader.refresh()
+        // From versions before 0.14.0.
+        Thread { File(filesDir, "gamedata").deleteRecursively() }.start()
 
         super.onCreate(savedInstanceState)
         hideSystemBars()

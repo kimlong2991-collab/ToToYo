@@ -783,6 +783,7 @@ bool loadGlb(const std::vector<uint8_t>& file, GltfModel* out, std::string* erro
         material.glowPicture = pictureOf(m["emissiveTexture"]);
         material.cutoff = m["alphaMode"].text == "MASK" ? m["alphaCutoff"].real(0.5f) : m["alphaMode"].text == "BLEND" ? 0.4f : 0.0f;
         material.twoSided = m["doubleSided"].number != 0.0;
+        material.bareHead = m["extras"]["bareHead"].number != 0.0;
         out->materials.push_back(material);
     }
 

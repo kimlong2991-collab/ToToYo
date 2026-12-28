@@ -41,14 +41,14 @@ public:
         return {std::istreambuf_iterator<char>(file), {}};
     }
     std::string saveFile() const override { return folder_ + "/totoyo.save"; }
-    // The extra data may lie beside the save file.
-    std::string dataFile() const override {
-        const std::string path = folder_ + "/totoyo-data-1.pak";
-        return std::ifstream(path).good() ? path : "";
-    }
+    // A download may lie beside the save file: scripts/make_content.sh writes it.
+    std::string contentFolder() const override { return folder_ + "/content"; }
     DownloadStatus downloadStatus() const override {
         DownloadStatus status;
-        status.state = dataFile().empty() ? DownloadStatus::State::kFailed : DownloadStatus::State::kReady;
+        Content content;
+        if (content.open(contentFolder())) {
+            status = {DownloadStatus::State::kReady, 1, 1, content.revision()};
+        }
         return status;
     }
     void startDownload() override {}

@@ -56,7 +56,13 @@ out vec3 vWorld;
 out vec3 vNormal;
 out vec4 vTangent;
 out vec2 vUv;
+out float vCloth;
+uniform int uBareHead;  // the bone of a head without any clothes, or -1
 void main() {
+    vCloth = 1.0;
+    for (int i = 0; i < 4; ++i) {
+        if (int(aBone[i]) == uBareHead) vCloth -= aWeight[i];
+    }
     mat3x4 m = skin();
     vWorld = vec4(aPosition, 1.0) * m;
     vNormal = vec4(aNormal, 0.0) * m;
@@ -76,6 +82,7 @@ in vec3 vWorld;
 in vec3 vNormal;
 in vec4 vTangent;
 in vec2 vUv;
+in float vCloth;
 uniform vec3 uEye;
 uniform vec3 uTop;
 uniform sampler2D uColorPicture;
@@ -106,12 +113,15 @@ void main() {
     float rough = clamp(uForm.y * form.g, 0.06, 1.0);
     vec3 glow = texture(uGlowPicture, vUv).rgb * uGlow;
     if (uFinish > 0) {
-        // The finish goes on the clothes. Skin and what glows keep their colors.
+        // The finish goes on the clothes. Skin keeps its color, and flames burn in the light of the finish.
         float shine;
         vec3 cover = finishAt(vWorld.xy * 0.5 + vUv * 3.0, shine);
         float lum = dot(base.rgb, vec3(0.3, 0.59, 0.11));
         float skin = smoothstep(0.42, 0.52, base.r) * smoothstep(0.24, 0.32, base.b) * smoothstep(0.02, 0.08, base.r - base.b);
-        float amount = 0.80 * (1.0 - skin) * (1.0 - smoothstep(0.1, 0.4, max(glow.r, glow.g)));
+        float flame = 0.9 * smoothstep(0.1, 0.4, max(glow.r, glow.g));
+        float amount = 0.80 * (1.0 - skin) * (1.0 - flame) * smoothstep(0.45, 0.75, vCloth);
+        base.rgb = mix(base.rgb, uFinishLight * (0.35 + 1.1 * lum), flame);
+        glow = mix(glow, uFinishLight * max(glow.r, glow.g), flame);
         base.rgb = mix(base.rgb, cover * (0.45 + 1.3 * lum), amount);
         glow += cover * shine * amount;
         metal = mix(metal, uFinishForm.y, amount * 0.7);
@@ -255,6 +265,7 @@ bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& render
     // Any model gets the height of a hero.
     rigged_ = !model_.joints.empty();
     bone_.clear();
+    head_ = -1;
     for (const int joint : model_.joints) {
         const std::string& name = model_.nodes[static_cast<std::size_t>(joint)].name;
         const bool sword = name == "totoyo.sword";
@@ -263,6 +274,7 @@ bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& render
         for (int i = 0; i < kBoneCount && bone < 0; ++i) {
             bone = name.compare(0, 7, "totoyo.") == 0 && name.compare(7, std::string::npos, kBoneNames[i]) == 0 ? i : -1;
         }
+        head_ = bone == kHead ? static_cast<int>(bone_.size()) : head_;
         bone_.push_back(bone);
         rigged_ = rigged_ && bone >= 0;
     }
@@ -474,6 +486,7 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
             bind(kGlowUnit, m.glowPicture);
             program_.set("uColor", m.color[0], m.color[1], m.color[2], m.color[3]);
             program_.set("uGlow", m.glow);
+            program_.set("uBareHead", m.bareHead ? head_ : -1);
             program_.set("uForm", m.metal, m.rough, m.cutoff, m.normalPicture >= 0 ? 1.0f : 0.0f);
         }
         glBindVertexArray(part.array);
