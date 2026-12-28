@@ -4,6 +4,7 @@
 
 #include "core/mat4.h"
 #include "game/catalog.h"
+#include "game/skins.h"
 #include "render/mesh.h"
 #include "render/scene_renderer.h"
 #include "scenes/gear.h"
@@ -60,29 +61,42 @@ struct HeroPose {
     std::size_t packDesign = 0;
 };
 
+// The sword that is carried while no gun is in the hands. The hand holds it at the origin.
+class BladeModel {
+public:
+    void build(const Item& blade);
+    void destroy();
+    void draw(SceneRenderer& renderer, const Mat4& place, const Finish* finish) const;
+
+private:
+    Mesh hilt_;
+    Mesh edge_;
+    Vec3 light_;
+};
+
 // The player's character: stiff parts moved by joints, so any pose or animation is possible.
 class Hero {
 public:
-    static constexpr Color kSilverHair = rgb(0xEDEFFA);
-    void build(const Item& outfit, const Item& blade, Color hair = kSilverHair);
+    // detail 2 is for the player, 1 for others.
+    void build(const Item& outfit, const Item& blade, int detail = 2, const Item* hair = nullptr);
     // A simple form of the same character, for the distance.
-    void buildFar(const Item& outfit, Color hair);
+    void buildFar(const Item& outfit);
     void destroy();
     // gear is needed only when something is held or worn.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
-              const GearModels* gear = nullptr) const;
+              const GearModels* gear = nullptr, const Skins* skins = nullptr) const;
     // Where the end of the barrel is in the world.
     static Vec3 muzzle(const Mat4& place, const HeroPose& pose);
 
 private:
     enum Part { kHips, kChest, kHead, kUpperArmLeft, kUpperArmRight, kForearmLeft, kForearmRight,
                 kThighLeft, kThighRight, kShinLeft, kShinRight, kFootLeft, kFootRight, kTailFrontLeft, kTailFrontRight,
-                kTailBackLeft, kTailBackRight, kScarf, kHilt, kEdge, kPartCount };
+                kTailBackLeft, kTailBackRight, kHair, kRibbon, kPartCount };
 
     std::array<Mesh, kPartCount> parts_;
-    Vec3 bladeLight_;
+    BladeModel blade_;
     bool far_ = false;
-    bool coat_ = false;  // a long coat instead of a jacket with a hood
+    bool ribbon_ = false;
 };
 
 }  // namespace totoyo

@@ -4,6 +4,7 @@
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
 #include "scenes/pets.h"
+#include "scenes/vehicles.h"
 
 namespace totoyo {
 
@@ -12,11 +13,24 @@ class LobbyScene {
 public:
     void build();
     void destroy();
-    // shift moves the hero sideways to make room for a panel, in half-screens.
-    // turn spins the hero, in radians.
-    void draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect,
-              float seconds, float shift, float turn, std::size_t sky, GLuint skyTexture, const GearModels* gear = nullptr,
-              std::size_t packDesign = 0, int packLevel = 0) const;
+    // What is shown and from where.
+    struct View {
+        float shift = 0.0f;  // moves everything sideways to make room for a panel, in half-screens
+        float high = 1.02f;  // the camera looks at this height from this distance
+        float far = 4.6f;
+        float turn = 0.0f;   // of the hero, the pet and the vehicle, in radians
+        float petTurn = 0.0f;
+        float rideTurn = 0.0f;
+        std::size_t sky = 0;
+        GLuint skyTexture = 0;
+        const GearModels* gear = nullptr;
+        const VehicleModels* vehicles = nullptr;
+        const Skins* skins = nullptr;
+        std::size_t pack = 0;
+        int gun = 0;   // in the hands, 0: the blade
+        int ride = 0;  // 0 car, 1 motorcycle
+    };
+    void draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect, float seconds, const View& view) const;
 
 private:
     Mesh plaza_;

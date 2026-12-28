@@ -34,6 +34,7 @@ void Ui::begin(const ScreenSize& screen, const std::vector<PointerEvent>& events
     for (PointerEvent event : events) {
         if (event.type == PointerEvent::Type::kDown && pointer_ < 0) {
             pointer_ = event.id;
+            fingerWay_ = 0.0f;
         }
         if (event.id != pointer_ && event.type != PointerEvent::Type::kCancel) {
             continue;
@@ -43,6 +44,7 @@ void Ui::begin(const ScreenSize& screen, const std::vector<PointerEvent>& events
         if (event.type == PointerEvent::Type::kMove) {
             fingerMove_.x += event.pixels.x - finger_.x;
             fingerMove_.y += event.pixels.y - finger_.y;
+            fingerWay_ += std::fabs(event.pixels.x - finger_.x) + std::fabs(event.pixels.y - finger_.y);
         }
         if (event.type != PointerEvent::Type::kCancel) {
             finger_ = event.pixels;

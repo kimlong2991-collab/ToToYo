@@ -8,7 +8,7 @@
 namespace totoyo {
 namespace {
 
-constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky", "pack", "drop"};
+constexpr std::array<const char*, kShelfCount> kShelfNames{"outfit", "blade", "pet", "sky", "pack", "drop", "hair"};
 constexpr int kMostCoins = 9999999;
 
 std::string itemKey(Shelf shelf, std::size_t item) {
@@ -16,7 +16,39 @@ std::string itemKey(Shelf shelf, std::size_t item) {
            itemsOn(shelf).items[item].id;
 }
 
+std::string finishKey(std::size_t finish) { return std::string("finish/") + kFinishes[finish].id; }
+std::string charmKey(std::size_t charm) { return std::string("charm/") + kCharms[charm].id; }
+
+constexpr std::array<const char*, kSkinKinds> kSkinNames{"outfit", "gun", "blade", "pack", "pet", "ride"};
+
+// The shelf of a kind, if its things are on one.
+bool shelfOf(SkinKind kind, Shelf* shelf) {
+    switch (kind) {
+        case SkinKind::kOutfit: *shelf = Shelf::kOutfit; return true;
+        case SkinKind::kBlade: *shelf = Shelf::kBlade; return true;
+        case SkinKind::kPack: *shelf = Shelf::kPack; return true;
+        case SkinKind::kPet: *shelf = Shelf::kPet; return true;
+        default: return false;
+    }
+}
+
+std::string skinKey(SkinKind kind, std::size_t item) {
+    Shelf shelf{};
+    return std::string(kSkinNames[static_cast<std::size_t>(kind)]) + "/" +
+           (shelfOf(kind, &shelf) ? std::string(itemsOn(shelf).items[item].id) : std::to_string(item));
+}
+
 bool isKnownItem(const std::string& key) {
+    for (std::size_t i = 0; i < kFinishes.size(); ++i) {
+        if (finishKey(i) == key) {
+            return true;
+        }
+    }
+    for (std::size_t i = 0; i < kCharms.size(); ++i) {
+        if (charmKey(i) == key) {
+            return true;
+        }
+    }
     for (std::size_t shelf = 0; shelf < kShelfCount; ++shelf) {
         const auto name = static_cast<Shelf>(shelf);
         for (std::size_t i = 0; i < itemsOn(name).count; ++i) {
@@ -47,6 +79,91 @@ bool SaveData::buy(Shelf shelf, std::size_t item) {
     return true;
 }
 
+bool SaveData::ownsFinish(std::size_t finish) const {
+    return kFinishes[finish].price == 0 || bought.count(finishKey(finish)) > 0;
+}
+
+bool SaveData::buyFinish(std::size_t finish) {
+    if (ownsFinish(finish)) {
+        return true;
+    }
+    if (coins < kFinishes[finish].price) {
+        return false;
+    }
+    coins -= kFinishes[finish].price;
+    bought.insert(finishKey(finish));
+    return true;
+}
+
+void SaveData::winFinish(std::size_t finish) { bought.insert(finishKey(finish)); }
+
+void SaveData::winCharm(std::size_t which) { bought.insert(charmKey(which)); }
+
+void SaveData::win(Shelf shelf, std::size_t item) { bought.insert(itemKey(shelf, item)); }
+
+void SaveData::addCoins(int amount) { coins = std::clamp(coins + amount, 0, kMostCoins); }
+
+bool SaveData::ownsCharm(std::size_t which) const {
+    return kCharms[which].price == 0 || bought.count(charmKey(which)) > 0;
+}
+
+bool SaveData::buyCharm(std::size_t which) {
+    if (ownsCharm(which)) {
+        return true;
+    }
+    if (coins < kCharms[which].price) {
+        return false;
+    }
+    coins -= kCharms[which].price;
+    bought.insert(charmKey(which));
+    return true;
+}
+
+std::size_t SaveData::itemsOf(SkinKind kind) {
+    Shelf shelf{};
+    return shelfOf(kind, &shelf) ? itemsOn(shelf).count : kind == SkinKind::kGun ? kGunCount : 2;
+}
+
+std::size_t SaveData::finishOn(SkinKind kind, std::size_t item) const {
+    const auto found = skins.find(skinKey(kind, item));
+    return found == skins.end() ? 0 : found->second;
+}
+
+void SaveData::setFinish(SkinKind kind, std::size_t item, std::size_t finish) {
+    if (finish == 0) {
+        skins.erase(skinKey(kind, item));
+    } else {
+        skins[skinKey(kind, item)] = finish;
+    }
+}
+
+void SaveData::finishEverywhere(std::size_t finish) {
+    for (std::size_t k = 0; k < kSkinKinds; ++k) {
+        const auto kind = static_cast<SkinKind>(k);
+        for (std::size_t i = kind == SkinKind::kGun ? 1 : 0; i < itemsOf(kind) && kind != SkinKind::kOutfit; ++i) {
+            setFinish(kind, i, finish);
+        }
+    }
+}
+
+Skins SaveData::skinsNow() const {
+    Skins now;
+    const auto on = [this](SkinKind kind, std::size_t item) {
+        const std::size_t finish = finishOn(kind, item);
+        return finish == 0 ? nullptr : &kFinishes[finish];
+    };
+    for (std::size_t i = 1; i < kGunCount; ++i) {
+        now.guns[i] = on(SkinKind::kGun, i);
+    }
+    now.outfit = on(SkinKind::kOutfit, wornOn(Shelf::kOutfit));
+    now.blade = on(SkinKind::kBlade, wornOn(Shelf::kBlade));
+    now.pack = on(SkinKind::kPack, wornOn(Shelf::kPack));
+    now.pet = on(SkinKind::kPet, wornOn(Shelf::kPet));
+    now.rides = {on(SkinKind::kRide, 0), on(SkinKind::kRide, 1)};
+    now.charm = charm;
+    return now;
+}
+
 void SaveData::takeGift(int64_t today) {
     if (giftReady(today)) {
         coins = std::min(coins + kDailyGift, kMostCoins);
@@ -71,11 +188,17 @@ std::string SaveData::toText() const {
         << "effects=" << (effects ? 1 : 0) << "\n"
         << "showFps=" << (showFps ? 1 : 0) << "\n"
         << "giftDay=" << lastGiftDay << "\n"
+        << "freeDraw=" << lastFreeDraw << "\n"
+        << "sinceBest=" << drawsSinceBest << "\n"
         << "dataOffered=" << (dataOffered ? 1 : 0) << "\n";
     out << controls.toText();
     for (const std::string& key : bought) {
         out << "own=" << key << "\n";
     }
+    for (const auto& [key, finish] : skins) {
+        out << "skin=" << key << ":" << kFinishes[finish].id << "\n";
+    }
+    out << "charm=" << kCharms[charm].id << "\n";
     for (std::size_t shelf = 0; shelf < kShelfCount; ++shelf) {
         out << "wear=" << itemKey(static_cast<Shelf>(shelf), worn[shelf]) << "\n";
     }
@@ -87,6 +210,8 @@ SaveData SaveData::fromText(const std::string& text) {
     std::istringstream lines(text);
     std::string line;
     std::set<std::string> wear;
+    std::set<std::string> skinned;
+    std::string charmId;
     while (std::getline(lines, line)) {
         const std::size_t split = line.find('=');
         if (split == std::string::npos) {
@@ -102,6 +227,14 @@ SaveData SaveData::fromText(const std::string& text) {
         }
         if (key == "control") {
             save.controls.readLine(value);
+            continue;
+        }
+        if (key == "skin") {
+            skinned.insert(value);
+            continue;
+        }
+        if (key == "charm") {
+            charmId = value;
             continue;
         }
         if (key == "wear") {
@@ -144,6 +277,10 @@ SaveData SaveData::fromText(const std::string& text) {
             save.showFps = number != 0;
         } else if (key == "giftDay") {
             save.lastGiftDay = number;
+        } else if (key == "freeDraw") {
+            save.lastFreeDraw = number;
+        } else if (key == "sinceBest") {
+            save.drawsSinceBest = limited(0, 1000);
         } else if (key == "dataOffered") {
             save.dataOffered = number != 0;
         }
@@ -155,6 +292,21 @@ SaveData SaveData::fromText(const std::string& text) {
             if (wear.count(itemKey(name, i)) > 0 && save.owns(name, i)) {
                 save.worn[shelf] = i;
             }
+        }
+    }
+    for (std::size_t k = 0; k < kSkinKinds; ++k) {
+        const auto kind = static_cast<SkinKind>(k);
+        for (std::size_t i = 0; i < itemsOf(kind); ++i) {
+            for (std::size_t f = 1; f < kFinishes.size(); ++f) {
+                if (skinned.count(skinKey(kind, i) + ":" + kFinishes[f].id) > 0 && save.ownsFinish(f)) {
+                    save.setFinish(kind, i, f);
+                }
+            }
+        }
+    }
+    for (std::size_t i = 0; i < kCharms.size(); ++i) {
+        if (charmId == kCharms[i].id && save.ownsCharm(i)) {
+            save.charm = i;
         }
     }
     return save;

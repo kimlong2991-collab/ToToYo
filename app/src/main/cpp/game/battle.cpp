@@ -327,14 +327,62 @@ void BattleModels::build() {
             return p * (1.0f + 0.16f * std::sin(p.x * 5.0f) * std::sin(p.z * 6.0f + 1.0f));
         });
     });
-    make(flash, [](MeshBuilder& b) {
-        b.paintGlowing(rgb(0xFFF3C0));
-        b.ball({0.0f, 0.0f, 0.10f}, {0.055f, 0.055f, 0.16f}, 10, 8);
-        b.paintGlowing(rgb(0xFFB43A));
-        for (int i = 0; i < 5; ++i) {
-            b.place(Mat4::rotationZ(static_cast<float>(i) * 2.0f * kPi / 5.0f) * Mat4::rotationX(-1.0f));
-            b.box({0.0f, 0.0f, 0.10f}, {0.030f, 0.012f, 0.20f}, 1.0f, 1.0f);
-        }
+    for (std::size_t k = 0; k < flames.size(); ++k) {
+        make(flames[k], [k](MeshBuilder& b) {
+            // Tongues of burning gas: a long one ahead and shorter ones through the holes at the sides.
+            const auto seed = static_cast<float>(k);
+            const auto tongue = [&](float long_, float thick, float lean, float turn, Color root, Color tip) {
+                b.place(Mat4::rotationZ(turn) * Mat4::rotationX(lean));
+                b.sheet([&](float u, float v) {
+                    const float a = u * 2.0f * kPi;
+                    const float shape = std::pow(std::sin(std::pow(v, 0.55f) * kPi), 0.8f);
+                    const float rough = 1.0f + 0.30f * std::sin(a * 3.0f + v * 9.0f + seed * 2.0f) * v;
+                    const float r = thick * shape * rough + 0.0008f;
+                    return Vec3{std::cos(a) * r + 0.10f * thick * std::sin(v * 7.0f + seed), std::sin(a) * r, long_ * v};
+                }, [&](float, float v) { return mix(root, tip, std::pow(v, 0.8f)); }, 10, 10, 0.0f, 1.0f);
+            };
+            const Color white = rgb(0xFFF9E4);
+            const Color orange = rgb(0xFF8A24);
+            tongue(0.30f + 0.10f * seed, 0.034f, 0.0f, 0.0f, white, rgb(0xFFB04A));
+            tongue(0.40f + 0.12f * std::sin(seed * 2.0f), 0.056f, 0.0f, 1.0f, rgb(0xFFC860), orange);
+            const int sides = k == 1 ? 3 : 4;
+            for (int i = 0; i < sides; ++i) {
+                const float turn = (static_cast<float>(i) + 0.25f * seed) * 2.0f * kPi / static_cast<float>(sides);
+                tongue(0.14f + 0.05f * std::sin(static_cast<float>(i) * 2.3f + seed), 0.022f, -1.05f, turn, rgb(0xFFE6A0), orange);
+            }
+            b.place(Mat4::identity());
+        });
+    }
+    make(haze, [](MeshBuilder& b) {
+        b.paint(rgb(0xC9C6C0), 0.55f);
+        b.ball({}, {1.0f, 0.9f, 1.0f}, 14, 10, true, [](Vec3 p) {
+            return p * (1.0f + 0.16f * std::sin(p.x * 4.0f + 1.0f) * std::sin(p.y * 5.0f) + 0.08f * std::sin(p.z * 6.0f));
+        });
+    });
+    make(brass, [](MeshBuilder& b) {
+        b.material(Material::kMetal);
+        b.paint(rgb(0xD8A548));
+        b.cylinder({0.0f, -0.0225f, 0.0f}, 0.034f, 0.0060f, 0.0058f, 9);
+        b.cylinder({0.0f, 0.0115f, 0.0f}, 0.010f, 0.0044f, 0.0040f, 9);
+        b.cylinder({0.0f, -0.0250f, 0.0f}, 0.004f, 0.0068f, 0.0068f, 9);
+    });
+    make(scar, [](MeshBuilder& b) {
+        // Broken plaster around a dark hole.
+        const auto disc = [&](float radius, float z, Color color, float rough) {
+            std::vector<Point2> round;
+            for (int i = 0; i < 11; ++i) {
+                const float a = static_cast<float>(i) / 11.0f * 2.0f * kPi;
+                const float r = radius * (1.0f + rough * std::sin(static_cast<float>(i) * 2.7f));
+                round.push_back({std::cos(a) * r, std::sin(a) * r});
+            }
+            b.place(Mat4::translation({0.0f, 0.0f, z}));
+            b.paint(color, 0.15f);
+            b.plate(round, 0.0016f);
+        };
+        disc(0.044f, 0.0f, rgb(0xB9B2A6), 0.16f);
+        disc(0.028f, 0.0012f, rgb(0x6E675E), 0.20f);
+        disc(0.015f, 0.0022f, rgb(0x15120F), 0.08f);
+        b.place(Mat4::identity());
     });
     const auto ball = [&](Mesh& mesh, Color color, float glow, float lumps) {
         make(mesh, [=](MeshBuilder& b) {
@@ -657,7 +705,34 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
     cues.push_back({id == kFistsId ? Sound::kPunch : soundOf(gun), by == 0 ? (gun.shot == Shot::kBeam ? 0.45f : melee ? 0.8f : 1.0f) : quiet ? 0.8f : 2.2f,
                     by != 0, from});
     if (!melee && gun.section != Section::kThrow) {
-        puffs_.push_back({Puff::Kind::kFlash, muzzle, way, gun.shot == Shot::kBeam ? 0.4f : gun.pellets > 5 ? 1.6f : 1.0f, 0.0f, 0.045f, random() * 6.0f});
+        const bool powder = gun.shot == Shot::kBullet || gun.shot == Shot::kPierce || gun.shot == Shot::kShell || gun.shot == Shot::kRocket || gun.shot == Shot::kLob;
+        const float strong = gun.shot == Shot::kBeam ? 0.35f : gun.pellets > 5 ? 1.7f : gun.damage > 60.0f ? 1.5f : gun.slot == Slot::kSide ? 0.75f : 1.0f;
+        puffs_.push_back({Puff::Kind::kFlash, muzzle, way, strong * (0.75f + 0.5f * random()), 0.0f, 0.050f, random() * 6.0f});
+        if (powder) {
+            // Hot gas slows down quickly, then the smoke rises.
+            const int clouds = gun.pellets > 5 || gun.damage > 60.0f ? 4 : 1;
+            for (int i = 0; i < clouds; ++i) {
+                const Vec3 drift{random() - 0.5f, 0.35f + 0.5f * random(), random() - 0.5f};
+                puffs_.push_back({Puff::Kind::kHaze, muzzle + way * (0.10f + 0.16f * static_cast<float>(i)), way * (3.0f + 2.5f * random()) + drift * 0.9f,
+                                  (0.045f + 0.030f * random()) * std::min(1.4f, strong), 0.0f, 0.40f + 0.35f * random(), random() * 6.0f});
+            }
+            for (int i = 0; i < 3; ++i) {
+                const Vec3 wild{random() - 0.5f, random() - 0.4f, random() - 0.5f};
+                puffs_.push_back({Puff::Kind::kSpark, muzzle + way * 0.12f, way * (7.0f + 9.0f * random()) + wild * 4.0f, 0.007f, 0.0f, 0.06f + 0.08f * random(), 0.0f});
+            }
+            const bool throwsCase = gun.shot == Shot::kBullet || gun.shot == Shot::kPierce;
+            if (throwsCase && (by == 0 || random() < 0.4f) && cases_.size() < 90) {
+                const Vec3 right = normalize(cross(way, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
+                Case one;
+                one.place = muzzle - way * std::min(0.45f, gun.muzzle * 0.75f) + right * 0.05f;
+                one.velocity = right * (1.5f + 1.1f * random()) + Vec3{0.0f, 1.7f + 0.9f * random(), 0.0f} - way * (0.5f * random());
+                one.turn = random() * 6.0f;
+                one.spin = 14.0f + 16.0f * random();
+                one.red = gun.ammo == Ammo::kShell;
+                one.size = one.red ? 1.7f : gun.ammo == Ammo::kHeavy ? 1.7f : gun.ammo == Ammo::kLight ? 0.8f : 1.1f;
+                cases_.push_back(one);
+            }
+        }
         if (gun.tint != Tint::kGold) {
             glow(muzzle, way * 0.5f, 0.10f, 0.07f, gun.tint);
         }
@@ -1088,7 +1163,19 @@ void Battle::sparks(const Touch& touch, Vec3 place, Vec3 way) {
     }
     const bool soft = touch.target >= 0 || touch.body >= 0;
     const Vec3 out = soft ? way * -1.0f : touch.ray.normal;
-    puffs_.push_back({Puff::Kind::kDust, place + out * 0.05f, out * 0.6f, 0.10f, 0.0f, 0.45f, random() * 6.0f});
+    puffs_.push_back({Puff::Kind::kDust, place + out * 0.05f, out * 1.1f, soft ? 0.07f : 0.11f, 0.0f, 0.50f, random() * 6.0f});
+    if (!soft) {
+        puffs_.push_back({Puff::Kind::kHaze, place + out * 0.10f, out * 2.4f + Vec3{0.0f, 0.4f, 0.0f}, 0.10f, 0.0f, 0.9f, random() * 6.0f});
+        // Small pieces break off and a mark stays.
+        for (int i = 0; i < 5; ++i) {
+            const Vec3 fly{random() - 0.5f, random() * 0.9f, random() - 0.5f};
+            puffs_.push_back({Puff::Kind::kChip, place + out * 0.04f, out * (1.2f + 1.8f * random()) + fly * 3.2f, 0.010f + 0.012f * random(), 0.0f, 0.45f + 0.35f * random(), random() * 6.0f});
+        }
+        if (scars_.size() >= 70) {
+            scars_.erase(scars_.begin());
+        }
+        scars_.push_back({place + out * 0.004f, out, random() * 6.0f, 0.75f + 0.5f * random(), 0.0f});
+    }
     for (int i = 0; i < 4; ++i) {
         const Vec3 fly{random() - 0.5f, random() * 0.8f, random() - 0.5f};
         puffs_.push_back({Puff::Kind::kSpark, place + out * 0.03f, out * 2.2f + fly * 4.0f, 0.014f, 0.0f,
@@ -1226,7 +1313,7 @@ void Battle::explode(const WorldMap& world, int by, int gun, Vec3 place, const B
     }
 }
 
-void Battle::age(float step) {
+void Battle::age(const WorldMap& world, float step) {
     sinceHit_ += step;
     sinceHurt_ += step;
     for (Target& target : targets_) {
@@ -1246,11 +1333,33 @@ void Battle::age(float step) {
     for (Puff& puff : puffs_) {
         puff.age += step;
         puff.place = puff.place + (puff.kind == Puff::Kind::kFlash ? Vec3{} : puff.velocity * step);
-        if (puff.kind == Puff::Kind::kSpark) {
-            puff.velocity.y -= 12.0f * step;
+        if (puff.kind == Puff::Kind::kSpark || puff.kind == Puff::Kind::kChip) {
+            puff.velocity.y -= (puff.kind == Puff::Kind::kChip ? 9.8f : 12.0f) * step;
         } else {
-            puff.velocity = puff.velocity * std::max(0.0f, 1.0f - 3.0f * step);
+            puff.velocity = puff.velocity * std::max(0.0f, 1.0f - (puff.kind == Puff::Kind::kHaze ? 4.5f : 3.0f) * step);
+            puff.velocity.y += puff.kind == Puff::Kind::kHaze ? 1.1f * step : 0.0f;
         }
+    }
+    for (Case& one : cases_) {
+        one.age += step;
+        if (one.lies) {
+            continue;
+        }
+        one.velocity.y -= 9.8f * step;
+        one.place = one.place + one.velocity * step;
+        one.turn += one.spin * step;
+        const float floor = world.floorAt(one.place.x, one.place.z, 0.02f, one.place.y + 0.35f) + 0.008f;
+        if (one.place.y <= floor) {
+            one.place.y = floor;
+            if (one.velocity.y > -1.2f) {
+                one.lies = true;
+            }
+            one.velocity = Vec3{one.velocity.x * 0.45f, -one.velocity.y * 0.32f, one.velocity.z * 0.45f};
+            one.spin *= 0.5f;
+        }
+    }
+    for (Scar& mark : scars_) {
+        mark.age += step;
     }
     for (Number& number : numbers_) {
         number.age += step;
@@ -1265,6 +1374,8 @@ void Battle::age(float step) {
         list.erase(std::remove_if(list.begin(), list.end(), over), list.end());
     };
     drop(streaks_, [](const Streak& s) { return s.beam ? s.age > 0.09f : s.flown > s.length + kStreakLength; });
+    drop(cases_, [](const Case& c) { return c.age > 6.0f; });
+    drop(scars_, [](const Scar& c) { return c.age > 16.0f; });
     drop(puffs_, [](const Puff& p) { return p.age >= p.life; });
     drop(numbers_, [](const Number& n) { return n.age > 0.8f; });
     drop(flying_, [](const Flying& f) { return f.age > kFlySeconds; });
@@ -1276,7 +1387,7 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
     shot_ = punched_ = thrown_ = picked_ = false;
     kickUp_ = kickSide_ = 0.0f;
     // First the marks of earlier frames, so new ones are drawn from their beginning.
-    age(stepSeconds);
+    age(world, stepSeconds);
 
     if (bag_.update(stepSeconds)) {
         cues.push_back({Sound::kReloadIn, 0.9f, false, {}});
@@ -1382,8 +1493,7 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
         renderer.mesh(model,
                       Mat4::translation(item.place + Vec3{0.0f, lift, 0.0f}) *
                           Mat4::rotationY(seconds * 0.9f + own) *
-                          Mat4::rotationZ(weapon ? 0.15f : 0.0f) * evenly(kSizes[kind]),
-                      distance < 14.0f ? 0.006f : 0.0f);
+                          Mat4::rotationZ(weapon ? 0.15f : 0.0f) * evenly(kSizes[kind]));
     }
     for (const Target& target : targets_) {
         if (length(target.place - eye) > 180.0f || !renderer.sees(target.place, 2.5f)) {
@@ -1397,8 +1507,8 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
             const float rising = std::min(1.0f, target.down / 0.7f);
             lean = -1.48f * std::min(falling * falling, rising);
         }
-        renderer.mesh(models.post, place, 0.010f);
-        renderer.mesh(models.board, place * Mat4::translation({0.0f, 0.42f, 0.0f}) * Mat4::rotationX(lean), 0.012f);
+        renderer.mesh(models.post, place);
+        renderer.mesh(models.board, place * Mat4::translation({0.0f, 0.42f, 0.0f}) * Mat4::rotationX(lean));
     }
     for (const Projectile& thing : projectiles_) {
         const Gun& gun = gunOf(thing.gun);
@@ -1422,8 +1532,7 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
     for (const Grenade& grenade : grenades_) {
         renderer.mesh(models.gear[Gear::kGrenade],
                       Mat4::translation(grenade.place) * Mat4::rotationY(grenade.spin * 0.7f) *
-                          Mat4::rotationX(grenade.spin) * evenly(1.5f),
-                      0.006f);
+                          Mat4::rotationX(grenade.spin) * evenly(1.5f));
     }
 }
 
@@ -1437,8 +1546,7 @@ void Battle::drawFlying(SceneRenderer& renderer, const BattleModels& models, Vec
                         Vec3{0.0f, 0.55f * std::sin(t * kPi), 0.0f};
         renderer.mesh(modelOf(models, thing.loot, thing.amount, thing.gun, packDesign),
                       Mat4::translation(at) * Mat4::rotationY(thing.age * 11.0f) *
-                          evenly(kSizes[static_cast<std::size_t>(thing.loot)] * (1.0f - 0.72f * way)),
-                      0.006f);
+                          evenly(kSizes[static_cast<std::size_t>(thing.loot)] * (1.0f - 0.72f * way)));
     }
 }
 
@@ -1459,6 +1567,17 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
         clear(ring, Mat4::translation(item.place + Vec3{0.0f, 0.04f, 0.0f}),
               0.50f + 0.25f * std::sin(seconds * 3.0f + static_cast<float>(i) * 1.7f));
     }
+    for (const Case& one : cases_) {
+        if (length(one.place - eye) < 16.0f) {
+            const Mat4 at = Mat4::translation(one.place) * Mat4::rotationY(one.turn * 0.7f) * Mat4::rotationZ(one.lies ? 1.5707963f : one.turn) * evenly(one.size);
+            renderer.mesh(models.brass, one.red ? at * Mat4::scaling({1.3f, 0.9f, 1.3f}) : at);
+        }
+    }
+    for (const Scar& mark : scars_) {
+        if (length(mark.place - eye) < 60.0f) {
+            clear(models.scar, Mat4::translation(mark.place) * along(mark.normal) * Mat4::rotationZ(mark.turn) * evenly(mark.size), std::min(0.95f, (16.0f - mark.age) * 0.5f));
+        }
+    }
     for (const Streak& streak : streaks_) {
         if (streak.beam) {
             const float left = 1.0f - streak.age / 0.09f;
@@ -1474,7 +1593,7 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
         }
         const Vec3 at = streak.from + streak.direction * start;
         // Stays visible far away.
-        const float thick = 0.012f + 0.0009f * length(at - eye);
+        const float thick = 0.007f + 0.0008f * length(at - eye);
         clear(models.streaks[static_cast<std::size_t>(streak.tint)], Mat4::translation(at) * along(streak.direction) *
                                               Mat4::scaling({thick, thick, end - start}), 0.85f);
     }
@@ -1528,11 +1647,22 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
         const Mat4 turned = at * Mat4::rotationY(puff.turn) * Mat4::rotationX(puff.turn * 1.7f);
         switch (puff.kind) {
             case Puff::Kind::kFlash:
-                clear(models.flash, at * along(puff.velocity) * Mat4::rotationZ(puff.turn) *
-                                                     evenly(puff.size * (1.0f - 0.4f * t)), 1.0f - 0.5f * t);
+{
+                const auto which = static_cast<std::size_t>(puff.turn * 10.0f) % models.flames.size();
+                clear(models.flames[which], at * along(puff.velocity) * Mat4::rotationZ(puff.turn) * evenly(puff.size * (0.85f + 0.35f * t)), 1.0f - 0.6f * t);
+                // The air around it lights up.
+                renderer.halo(models.dot, Mat4::translation(puff.place + puff.velocity * (0.10f * puff.size)) * evenly(puff.size * 0.05f),
+                              Vec3{1.0f, 0.52f, 0.16f} * (0.55f * (1.0f - t)), puff.size * 0.30f);
+            }
                 break;
             case Puff::Kind::kGlow:
                 clear(models.glows[static_cast<std::size_t>(puff.tint)], at * evenly(puff.size * (1.0f - t * t)), 0.80f * (1.0f - 0.5f * t));
+                break;
+            case Puff::Kind::kHaze:
+                clear(models.haze, turned * evenly(puff.size * (0.6f + 2.2f * std::sqrt(t))), 0.075f * (1.0f - t) * std::min(1.0f, t * 8.0f + 0.4f));
+                break;
+            case Puff::Kind::kChip:
+                renderer.mesh(models.smoke, turned * Mat4::scaling({puff.size, puff.size * 0.5f, puff.size * 0.8f}));
                 break;
             case Puff::Kind::kSpark:
                 renderer.mesh(models.spark, at * evenly(puff.size * (1.0f - t)));

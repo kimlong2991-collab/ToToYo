@@ -63,14 +63,12 @@ void main() {
     if (uGlow > 0.0) {
         c += (texture(uGlowNear, vPlace).rgb * 0.55 + texture(uGlowWide, vPlace).rgb * 0.75) * uGlow;
     }
-    // Rich colors with firm darks, like a painted picture.
-    float gray = dot(c, vec3(0.30, 0.59, 0.11));
-    c = mix(vec3(gray), c, 1.05);
-    c = clamp(c, 0.0, 1.35);
-    c = c * (1.0 + 0.10 * c) / (0.96 + 0.22 * c);
-    c = mix(c, c * c * (3.0 - 2.0 * min(c, 1.0)), 0.22);
+    // A little more contrast and slightly warm lights, like a camera.
+    c = clamp(c, 0.0, 1.0);
+    c = mix(c, c * c * (3.0 - 2.0 * c), 0.20);
+    c *= mix(vec3(0.985, 1.0, 1.02), vec3(1.015, 1.0, 0.975), dot(c, vec3(0.33)));
     vec2 q = vPlace - 0.5;
-    c *= 1.0 - dot(q, q) * 0.20;
+    c *= 1.0 - dot(q, q) * 0.26;
     fragColor = vec4(c, 1.0);
 }
 )";

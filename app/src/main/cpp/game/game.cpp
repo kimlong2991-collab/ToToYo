@@ -50,7 +50,11 @@ bool Game::createGpu() {
         gpu_->lobby.build();
         applySky();
         gpu_->match.build();
-        gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear);
+        gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
+        while (!gpu_->match.pictures.buildSome(gpu_->scene)) {
+        }
+        refreshPictures();
+        newCards_ = true;
         gpu_->match.waiting.buildSome(waitingWorld_, WorldMap::kCells * WorldMap::kCells);
         worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
     } else {
@@ -114,8 +118,8 @@ void Game::paused() {
 
 std::size_t Game::skyInUse() const {
     std::size_t sky = save_.wornOn(Shelf::kSky);
-    if (wardrobe_ != Wardrobe::kClosed && preview_.shelf == Shelf::kSky) {
-        sky = preview_.item;
+    if (wardrobe_ == Wardrobe::kSkies) {
+        sky = item_;
     }
     return kSkies[sky].needsGameData && !pack_.isOpen() ? 0 : sky;
 }
@@ -124,13 +128,9 @@ void Game::applyLook() {
     if (!gpu_) {
         return;
     }
-    std::size_t look[kShelfCount];
-    std::copy(save_.worn.begin(), save_.worn.end(), look);
-    if (wardrobe_ != Wardrobe::kClosed) {
-        look[static_cast<std::size_t>(preview_.shelf)] = preview_.item;
-    }
-    gpu_->hero.build(kOutfits[look[0]], kBlades[look[1]]);
-    gpu_->pet.build(look[2]);
+    const SaveData look = trying();
+    gpu_->hero.build(kOutfits[look.wornOn(Shelf::kOutfit)], kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
+    gpu_->pet.build(look.wornOn(Shelf::kPet));
 }
 
 void Game::applySky() {
@@ -167,7 +167,7 @@ void Game::applySky() {
 }
 
 void Game::stepLoading(float stepSeconds) {
-    // One piece of work per frame, so the bar keeps moving. Step 5 repeats until the island is done.
+    // One piece of work per frame, so the bar keeps moving. Steps 5 and 6 repeat until they are done.
     bool done = true;
     switch (loadStep_) {
         case 0: gpu_->lobby.build(); break;
@@ -181,9 +181,11 @@ void Game::stepLoading(float stepSeconds) {
             break;
         case 4:
             gpu_->match.build();
-            gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear);
+            gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
+            refreshPictures();
             break;
-        case 5:
+        case 5: done = gpu_->match.pictures.buildSome(gpu_->scene); break;
+        case 6:
             // Loading ends when both islands are there.
             if (gpu_->match.waiting.progress() < 1.0f) {
                 gpu_->match.waiting.buildSome(waitingWorld_, 24);
@@ -197,7 +199,7 @@ void Game::stepLoading(float stepSeconds) {
     loadStep_ += done ? 1 : 0;
     // The first steps are a third of the work, the island is the rest.
     const float ready = worldBuilt_ ? 1.0f
-                                    : 0.06f * static_cast<float>(loadStep_) + 0.65f * gpu_->match.world.progress();
+                                    : 0.05f * static_cast<float>(loadStep_) + 0.65f * gpu_->match.world.progress();
     loadShown_ = std::min(ready, loadShown_ + stepSeconds / kLeastLoadSeconds);
     if (loadShown_ >= 1.0f && nextScreen_ == Screen::kLoading) {
         go(Screen::kTitle);
@@ -246,7 +248,10 @@ void Game::handleBack() {
         return;
     }
     backPressed_ = false;
-    if (popup_ != Popup::kNone) {
+    if (popup_ == Popup::kLucky && !wins_.empty()) {
+        wins_.clear();
+        refreshPictures();
+    } else if (popup_ != Popup::kNone) {
         // Settings go back to the menu that opened them.
         if (popup_ == Popup::kOut) {
             go(Screen::kLobby);
@@ -272,6 +277,7 @@ void Game::handleBack() {
 
 void Game::step(float stepSeconds) {
     seconds_ += stepSeconds;
+    stepSeconds_ = stepSeconds;
     speedTime_ += stepSeconds;
     toastLeft_ = std::max(0.0f, toastLeft_ - stepSeconds);
 
@@ -355,10 +361,42 @@ void Game::stepSounds() {
 void Game::drawWorld(float aspect) {
     const std::size_t sky = skyInUse();
     if (screen_ == Screen::kLobby) {
-        const bool trying = wardrobe_ != Wardrobe::kClosed && preview_.shelf == Shelf::kPack;
-        const std::size_t pack = trying ? preview_.item : save_.wornOn(Shelf::kPack);
-        gpu_->lobby.draw(gpu_->scene, gpu_->hero, gpu_->pet, aspect, seconds_, panelOpen_ * -0.34f,
-                         heroTurn_, sky, gpu_->sky, &gpu_->match.battle.gear, pack, 3);
+        const SaveData look = trying();
+        const Skins skins = look.skinsNow();
+        // Every page has its own place for the camera.
+        LobbyScene::View goal;
+        goal.shift = wardrobe_ == Wardrobe::kClosed ? 0.0f : -0.36f;
+        switch (wardrobe_) {
+            case Wardrobe::kClosed:
+            case Wardrobe::kDrops:
+            case Wardrobe::kSkies: break;
+            case Wardrobe::kOutfits: goal.far = 4.2f; goal.high = 0.98f; break;
+            case Wardrobe::kHair: goal.far = 1.75f; goal.high = 1.42f; goal.turn = 0.5f; break;
+            case Wardrobe::kGuns: goal.far = 2.7f; goal.high = 1.20f; goal.turn = -0.35f; break;
+            case Wardrobe::kBlades: goal.far = 3.5f; goal.high = 0.85f; goal.turn = 0.45f; break;
+            case Wardrobe::kRides: goal.far = 4.4f; goal.high = 0.92f; goal.shift = 0.10f; break;
+            case Wardrobe::kPacks: goal.far = 2.7f; goal.high = 1.20f; goal.turn = 2.65f; break;
+            case Wardrobe::kPets: goal.far = 2.9f; goal.high = 0.50f; goal.shift = -0.88f; break;
+        }
+        const float soft = 1.0f - std::exp(-stepSeconds_ * 6.0f);
+        const auto follow = [soft](float* value, float to) { *value += (to - *value) * soft; };
+        follow(&view_.shift, goal.shift);
+        follow(&view_.far, goal.far);
+        follow(&view_.high, goal.high);
+        const bool pets = wardrobe_ == Wardrobe::kPets;
+        const bool rides = wardrobe_ == Wardrobe::kRides;
+        follow(&view_.turn, goal.turn + (pets || rides ? 0.0f : heroTurn_));
+        view_.petTurn = pets ? heroTurn_ : 0.0f;
+        view_.rideTurn = rides ? heroTurn_ : 0.0f;
+        view_.sky = sky;
+        view_.skyTexture = gpu_->sky;
+        view_.gear = &gpu_->match.battle.gear;
+        view_.vehicles = &gpu_->match.vehicles;
+        view_.skins = &skins;
+        view_.pack = look.wornOn(Shelf::kPack);
+        view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : 0;
+        view_.ride = rides ? static_cast<int>(item_) : 0;
+        gpu_->lobby.draw(gpu_->scene, gpu_->hero, gpu_->pet, aspect, seconds_, view_);
     } else if (screen_ == Screen::kMatch) {
         match_.draw(gpu_->scene, gpu_->match, gpu_->hero, aspect, seconds_, sky, gpu_->sky);
     } else {
@@ -387,6 +425,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     bool still = nextScreen_ == screen_ && fade_ < 0.5f;
     if (screen_ == Screen::kMatch) {
         constexpr float kLookSpeeds[] = {0.65f, 1.0f, 1.5f};
+        match_.setSkins(save_.skinsNow());
         match_.setPackDesign(save_.wornOn(Shelf::kPack));
         match_.setDropStyle(save_.wornOn(Shelf::kDrop));
         match_.setControls(save_.controls);
@@ -407,6 +446,16 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         }
         // The touch that opened a menu must not press something in it.
         still = still && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag();
+    }
+
+    if (newCards_ && wardrobe_ != Wardrobe::kClosed && gpu_->match.pictures.ready()) {
+        newCards_ = false;
+        SkinKind kind{};
+        if (ornaments_) {
+            gpu_->match.pictures.showCharms(gpu_->scene, gpu_->match.battle.gear);
+        } else if (pageKind(&kind)) {
+            gpu_->match.pictures.showFinishes(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles, gpu_->hero, kind, item_);
+        }
     }
 
     constexpr float kScales[] = {0.60f, 0.80f, 1.0f};

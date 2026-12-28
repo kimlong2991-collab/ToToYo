@@ -199,18 +199,17 @@ void Pet::destroy() {
     tail_.destroy();
 }
 
-void Pet::draw(SceneRenderer& renderer, const Mat4& place, float seconds) const {
-    constexpr float kLine = 0.0035f;
+void Pet::draw(SceneRenderer& renderer, const Mat4& place, float seconds, const Finish* finish) const {
+    renderer.finish(finish);
     const float breath = std::sin(seconds * 2.4f);
     const Mat4 body = place * Mat4::scaling({1.0f, 1.0f + breath * 0.008f, 1.0f});
-    renderer.mesh(body_, body, kLine);
+    renderer.mesh(body_, body);
     renderer.mesh(head_, body * Mat4::translation(neck_) *
                              Mat4::rotationZ(std::sin(seconds * 0.8f) * 0.10f) *
-                             Mat4::rotationX(breath * 0.02f),
-                  kLine);
+                             Mat4::rotationX(breath * 0.02f));
     renderer.mesh(tail_, body * Mat4::translation(tailRoot_) *
-                             Mat4::rotationZ(std::sin(seconds * 2.9f) * 0.09f),
-                  kLine);
+                             Mat4::rotationZ(std::sin(seconds * 2.9f) * 0.09f));
+    renderer.finish(nullptr);
 }
 
 }  // namespace totoyo

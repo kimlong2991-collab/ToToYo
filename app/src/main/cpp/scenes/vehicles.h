@@ -13,7 +13,9 @@ class VehicleModels {
 public:
     static constexpr int kPaints = 4;
     void build();
-    void draw(SceneRenderer& renderer, const Vehicle& vehicle) const;
+    void draw(SceneRenderer& renderer, const Vehicle& vehicle, const Finish* finish = nullptr) const;
+    // The same at another place, for the lobby and for pictures.
+    void drawAt(SceneRenderer& renderer, const Vehicle& vehicle, const Mat4& place, const Finish* finish) const;
     // The wind shield. Call after everything solid.
     void drawGlass(SceneRenderer& renderer, const Vehicle& vehicle) const;
 

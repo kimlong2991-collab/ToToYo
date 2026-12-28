@@ -253,15 +253,19 @@ void VehicleModels::build() {
     });
 }
 
-void VehicleModels::draw(SceneRenderer& renderer, const Vehicle& vehicle) const {
-    const Mat4 place = vehicle.matrix();
+void VehicleModels::draw(SceneRenderer& renderer, const Vehicle& vehicle, const Finish* finish) const {
+    drawAt(renderer, vehicle, vehicle.matrix(), finish);
+}
+
+void VehicleModels::drawAt(SceneRenderer& renderer, const Vehicle& vehicle, const Mat4& place, const Finish* finish) const {
     const Vehicle::Data& d = vehicle.data();
     const auto paint = static_cast<std::size_t>(vehicle.paint() % kPaints);
-    constexpr float kOutline = 0.010f;
     // Positive steering goes right, and the model's left is +x.
     const float steer = -vehicle.steer() * 0.48f;
     if (vehicle.kind() == Vehicle::Kind::kCar) {
-        renderer.mesh(carBody_[paint], place, kOutline);
+        renderer.finish(finish);
+        renderer.mesh(carBody_[paint], place);
+        renderer.finish(nullptr);
         for (const float s : {-1.0f, 1.0f}) {
             for (const float z : {-1.0f, 1.0f}) {
                 renderer.mesh(carWheel_, place * Mat4::translation({0.80f * s, d.wheelRadius, d.axle * z}) *
@@ -272,10 +276,14 @@ void VehicleModels::draw(SceneRenderer& renderer, const Vehicle& vehicle) const 
                                         Mat4::rotationZ(vehicle.steer() * 1.6f));
         return;
     }
-    renderer.mesh(bikeBody_[paint], place, kOutline);
+    renderer.finish(finish);
+    renderer.mesh(bikeBody_[paint], place);
+    renderer.finish(nullptr);
     renderer.mesh(bikeWheel_, place * Mat4::translation({0.0f, d.wheelRadius, -d.axle}) * Mat4::rotationX(vehicle.wheelTurn()));
     const Mat4 front = place * Mat4::translation({0.0f, d.wheelRadius, d.axle}) * Mat4::rotationY(steer * 0.55f);
-    renderer.mesh(bikeFront_[paint], front, kOutline);
+    renderer.finish(finish);
+    renderer.mesh(bikeFront_[paint], front);
+    renderer.finish(nullptr);
     renderer.mesh(bikeWheel_, front * Mat4::rotationX(vehicle.wheelTurn()));
 }
 

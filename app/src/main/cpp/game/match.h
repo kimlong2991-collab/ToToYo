@@ -77,6 +77,7 @@ public:
     void drop(Loot loot, int amount);
     // Look of the backpack, a place in kPacks.
     void setPackDesign(std::size_t design) { packDesign_ = design; }
+    void setSkins(const Skins& skins) { skins_ = skins; }
     // Look of the way down, a place in kDrops.
     void setDropStyle(std::size_t style) { dropStyle_ = style; }
     // How the hero changes magazines, a place in kReloadNames.
@@ -281,6 +282,7 @@ private:
     float sinceShot_ = 10.0f;
     int stepsHeard_ = 0;
     std::size_t packDesign_ = 0;
+    Skins skins_;
     Travel lastTravel_ = Travel::kPlane;
     bool aimOn_ = false;
     bool throwing_ = false;

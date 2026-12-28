@@ -1,0 +1,72 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+#include "core/color.h"
+
+namespace totoyo {
+
+// How a finish covers a surface. Same numbers as in render/scene_renderer.cpp.
+enum class Pattern { kNone, kPaint, kCamo, kTiger, kScales, kCarbon, kMetal, kMarble, kGalaxy, kLava, kCircuit, kPetals, kIce };
+
+enum class Quality { kRare, kEpic, kLegendary, kMythic };
+
+// A design that can be put on every weapon, backpack, pet, vehicle and outfit.
+struct Finish {
+    const char* id;  // written to the save file: never change it
+    const char* name;
+    Quality quality;
+    int price;       // 0: every player owns it
+    Pattern pattern;
+    Color dark;
+    Color main;
+    Color light;
+    float size;      // how often the pattern repeats in a meter
+    float metal;     // 0 matte paint, 1 polished metal
+};
+
+constexpr std::array<Finish, 16> kFinishes{{
+    {"plain", "Factory", Quality::kRare, 0, Pattern::kNone, {}, {}, {}, 1.0f, 0.0f},
+    {"jungle", "Jungle Camo", Quality::kRare, 0, Pattern::kCamo, rgb(0x20281A), rgb(0x4C5A32), rgb(0x8A8458), 5.0f, 0.10f},
+    {"desert", "Desert Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C4A34), rgb(0x9C8462), rgb(0xC9B48C), 5.0f, 0.10f},
+    {"arctic", "Arctic Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C6872), rgb(0xA9B4BC), rgb(0xE4E8EA), 5.0f, 0.12f},
+    {"carbon", "Carbon Black", Quality::kRare, 300, Pattern::kCarbon, rgb(0x0C0D10), rgb(0x2A2D33), rgb(0x8A1420), 60.0f, 0.55f},
+    {"tiger", "Tiger Soul", Quality::kEpic, 500, Pattern::kTiger, rgb(0x14100E), rgb(0xC46A1C), rgb(0xE9C27A), 9.0f, 0.20f},
+    {"jade", "Imperial Jade", Quality::kEpic, 600, Pattern::kMarble, rgb(0x0E4A38), rgb(0x3E9A78), rgb(0xE0C06A), 6.0f, 0.45f},
+    {"ocean", "Deep Ocean", Quality::kEpic, 600, Pattern::kScales, rgb(0x08182E), rgb(0x14568A), rgb(0x58C6DA), 26.0f, 0.60f},
+    {"sakura", "Falling Sakura", Quality::kEpic, 700, Pattern::kPetals, rgb(0x3A1C34), rgb(0xE9DCE2), rgb(0xE46A98), 16.0f, 0.25f},
+    {"circuit", "Neon Circuit", Quality::kEpic, 700, Pattern::kCircuit, rgb(0x101319), rgb(0x252B36), rgb(0x22D8FF), 16.0f, 0.50f},
+    {"dragon", "Crimson Dragon", Quality::kLegendary, 1200, Pattern::kScales, rgb(0x22060A), rgb(0x9A1420), rgb(0xF0B040), 22.0f, 0.70f},
+    {"gold", "Royal Gold", Quality::kLegendary, 1500, Pattern::kMetal, rgb(0x6E4410), rgb(0xE0A030), rgb(0xFFE6A0), 8.0f, 1.0f},
+    {"ice", "Frozen Heart", Quality::kLegendary, 1500, Pattern::kIce, rgb(0x1E4C78), rgb(0x8CC8E8), rgb(0xF2FBFF), 7.0f, 0.80f},
+    {"lava", "Volcano", Quality::kLegendary, 1800, Pattern::kLava, rgb(0x120C0A), rgb(0x38221C), rgb(0xFF6A14), 5.0f, 0.15f},
+    {"galaxy", "Star River", Quality::kMythic, 3000, Pattern::kGalaxy, rgb(0x0A0824), rgb(0x4A2A9C), rgb(0x7CE0FF), 5.0f, 0.60f},
+    {"angkor", "Angkor Glory", Quality::kMythic, 3000, Pattern::kMarble, rgb(0x2A0E12), rgb(0x7E1A24), rgb(0xFFC858), 9.0f, 0.75f},
+}};
+
+struct QualityLook {
+    const char* name;
+    Color color;
+};
+constexpr std::array<QualityLook, 4> kQualities{{
+    {"Rare", rgb(0x4A8FE0)}, {"Epic", rgb(0xA24AE0)}, {"Legendary", rgb(0xE0488C)}, {"Mythic", rgb(0xE8782A)}}};
+
+// Small things that hang from a weapon.
+struct Charm {
+    const char* id;  // written to the save file: never change it
+    const char* name;
+    Quality quality;
+    int price;
+};
+constexpr std::array<Charm, 7> kCharms{{
+    {"none", "No ornament", Quality::kRare, 0},
+    {"star", "Lucky Star", Quality::kRare, 0},
+    {"bell", "Temple Bell", Quality::kRare, 150},
+    {"lantern", "Festival Lantern", Quality::kEpic, 300},
+    {"fish", "Golden Carp", Quality::kEpic, 400},
+    {"lotus", "Pink Lotus", Quality::kLegendary, 700},
+    {"moon", "Moon Jade", Quality::kLegendary, 900},
+}};
+
+}  // namespace totoyo

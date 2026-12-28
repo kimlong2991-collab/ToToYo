@@ -81,7 +81,10 @@ struct BattleModels {
     std::array<Mesh, kTintCount> glows;
     Mesh hole;    // middle of a gravity field
     Mesh mist;
-    Mesh flash;
+    std::array<Mesh, 3> flames;  // fire at the end of a barrel, never twice the same
+    Mesh haze;                   // thin smoke of powder
+    Mesh brass;                  // an empty case
+    Mesh scar;                   // the mark of a bullet
     Mesh spark;
     Mesh fire;
     Mesh smoke;
@@ -158,6 +161,9 @@ public:
     std::vector<std::pair<int, float>> takeHeals();
     // 0 to 1 while a bow or railgun is charged.
     float charge() const { return std::min(1.0f, charge_ / kChargeSeconds); }
+    // Cases and marks of bullets, for tests.
+    std::size_t casesOut() const { return cases_.size(); }
+    std::size_t scarsLeft() const { return scars_.size(); }
     std::size_t thingsInTheAir() const { return projectiles_.size(); }
     // Damage to bots since the last call. Damage to the player is done at once.
     std::vector<Hit> takeHits();
@@ -263,7 +269,7 @@ private:
     void sparks(const Touch& touch, Vec3 place, Vec3 way);
 
     struct Puff {
-        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow };
+        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow, kHaze, kChip };
         Kind kind = Kind::kDust;
         Vec3 place;
         Vec3 velocity;
@@ -272,6 +278,25 @@ private:
         float life = 0.3f;
         float turn = 0.0f;
         Tint tint = Tint::kGold;
+    };
+
+    // Empty cases that fly out of the weapon, fall and lie on the ground for a while.
+    struct Case {
+        Vec3 place;
+        Vec3 velocity;
+        float turn = 0.0f;
+        float spin = 0.0f;
+        float size = 1.0f;
+        float age = 0.0f;
+        bool red = false;  // shells of shotguns
+        bool lies = false;
+    };
+    struct Scar {
+        Vec3 place;
+        Vec3 normal;
+        float turn = 0.0f;
+        float size = 1.0f;
+        float age = 0.0f;
     };
 
     static Vec3 throwVelocity(Vec3 look);
@@ -298,7 +323,7 @@ private:
     // gun 0 is a grenade.
     void explode(const WorldMap& world, int by, int gun, Vec3 place, const BattleInput& input, float radius, float damage,
                  std::vector<SoundCue>& cues);
-    void age(float step);
+    void age(const WorldMap& world, float step);
 
     Inventory bag_;
     std::vector<LootItem> loot_;
@@ -315,6 +340,8 @@ private:
     std::vector<Grenade> grenades_;
     std::vector<Streak> streaks_;
     std::vector<Puff> puffs_;
+    std::vector<Case> cases_;
+    std::vector<Scar> scars_;
     std::vector<Number> numbers_;
     std::vector<Note> notes_;
     std::vector<Vec3> arc_;  // way of a grenade that is about to be thrown

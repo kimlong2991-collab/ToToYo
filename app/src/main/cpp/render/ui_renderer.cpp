@@ -144,6 +144,19 @@ void UiRenderer::end() {
     flush();
 }
 
+void UiRenderer::clip(Rect rect) {
+    flush();
+    glEnable(GL_SCISSOR_TEST);
+    // OpenGL counts from the bottom of the screen.
+    glScissor(static_cast<GLint>(rect.x * pixelsPerUnit_), static_cast<GLint>(height_ - rect.bottom() * pixelsPerUnit_),
+              std::max(0, static_cast<GLsizei>(rect.w * pixelsPerUnit_)), std::max(0, static_cast<GLsizei>(rect.h * pixelsPerUnit_)));
+}
+
+void UiRenderer::unclip() {
+    flush();
+    glDisable(GL_SCISSOR_TEST);
+}
+
 void UiRenderer::flush() {
     if (vertices_.empty()) {
         return;

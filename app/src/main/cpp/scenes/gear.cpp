@@ -2,6 +2,7 @@
 
 #include "scenes/guns.h"
 
+#include <algorithm>
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -475,7 +476,103 @@ Vec3 GearModels::muzzleOf(int id) {
     return {0.0f, gun.shot == Shot::kRocket ? 0.085f : gun.slot == Slot::kSide ? 0.050f : 0.055f, gun.muzzle};
 }
 
+namespace {
+
+// A cord with a small ornament of about three centimeters.
+void buildCharm(MeshBuilder& b, std::string_view id) {
+    const Color gold = rgb(0xE0B048);
+    b.material(Material::kCloth);
+    b.paint(rgb(0xA01E28));
+    b.tube({{0.0f, 0.0f, 0.0f}, {0.001f, -0.018f, 0.0f}, {0.0f, -0.036f, 0.0f}}, [](float) { return 0.0012f; }, 5);
+    b.material(Material::kMetal);
+    b.paint(gold);
+    b.ball({0.0f, -0.037f, 0.0f}, {0.0030f, 0.0030f, 0.0030f}, 8, 6);
+    const auto tassel = [&b](float y, Color color) {
+        b.material(Material::kCloth);
+        for (int i = 0; i < 7; ++i) {
+            const float a = static_cast<float>(i) * 0.898f;
+            b.paint(mix(color, rgb(0x201014), 0.12f * static_cast<float>(i % 3)));
+            b.tube({{std::cos(a) * 0.0014f, y, std::sin(a) * 0.0014f}, {std::cos(a) * 0.0034f, y - 0.026f, std::sin(a) * 0.0034f}}, [](float) { return 0.0011f; }, 4);
+        }
+    };
+    if (id == "star") {
+        std::vector<Point2> points;
+        for (int i = 0; i < 10; ++i) {
+            const float a = static_cast<float>(i) * 0.6283185f;
+            const float r = i % 2 == 0 ? 0.0170f : 0.0075f;
+            points.push_back({std::sin(a) * r, std::cos(a) * r - 0.056f});
+        }
+        b.paint(gold);
+        b.plate(points, 0.006f);
+    } else if (id == "bell") {
+        b.paint(rgb(0xC08A3A));
+        b.ball({0.0f, -0.052f, 0.0f}, {0.0135f, 0.0150f, 0.0135f}, 16, 12, true, [](Vec3 p) {
+            const float wide = p.y < 0.0f ? 1.0f + 0.35f * p.y * p.y : 1.0f;
+            return Vec3{p.x * wide, std::max(p.y, -0.8f), p.z * wide};
+        });
+        b.ball({0.0f, -0.067f, 0.0f}, {0.0036f, 0.0036f, 0.0036f}, 8, 6);
+        tassel(-0.070f, rgb(0xA01E28));
+    } else if (id == "lantern") {
+        b.material(Material::kPlain);
+        b.paint(rgb(0xE8402C), 0.55f);
+        b.ball({0.0f, -0.054f, 0.0f}, {0.0150f, 0.0125f, 0.0150f}, 18, 12, true, [](Vec3 p) {
+            const float rib = 1.0f - 0.07f * std::fabs(std::sin(std::atan2(p.z, p.x) * 6.0f));
+            return Vec3{p.x * rib, p.y, p.z * rib};
+        });
+        b.material(Material::kMetal);
+        b.paint(gold);
+        b.cylinder({0.0f, -0.045f, 0.0f}, 0.0035f, 0.0075f, 0.0065f, 12);
+        b.cylinder({0.0f, -0.068f, 0.0f}, 0.0035f, 0.0065f, 0.0075f, 12);
+        tassel(-0.068f, rgb(0xE0B048));
+    } else if (id == "fish") {
+        b.paint(rgb(0xE88A2A));
+        b.ball({0.0f, -0.058f, 0.0f}, {0.0075f, 0.0190f, 0.0110f}, 14, 12, true, [](Vec3 p) {
+            const float thin = p.y < 0.0f ? 1.0f + 0.55f * p.y : 1.0f;
+            return Vec3{p.x * thin, p.y, p.z * thin};
+        });
+        b.paint(rgb(0xF6D9A0));
+        b.place(Mat4::translation({0.0f, -0.076f, 0.0f}) * Mat4::rotationY(1.5707963f));
+        b.plate({{0.0f, 0.006f}, {0.0120f, -0.014f}, {0.0f, -0.008f}, {-0.0120f, -0.014f}}, 0.0018f);
+        b.place(Mat4::translation({0.0f, -0.056f, 0.0f}) * Mat4::rotationY(1.5707963f));
+        b.plate({{0.009f, 0.008f}, {0.018f, -0.004f}, {0.009f, -0.008f}}, 0.0018f);
+        b.place(Mat4::identity());
+    } else if (id == "lotus") {
+        b.material(Material::kCloth);
+        for (int ring = 0; ring < 2; ++ring) {
+            for (int i = 0; i < 7; ++i) {
+                const float a = (static_cast<float>(i) + 0.5f * static_cast<float>(ring)) * 0.8976f;
+                const float open = ring == 0 ? 1.0f : 0.62f;
+                b.sheet([=](float u, float v) {
+                    const float w = 0.0062f * std::sin((0.08f + 0.92f * v) * 2.95f) * (u * 2.0f - 1.0f);
+                    const float out = 0.0165f * open * std::sin(v * 1.35f);
+                    return Vec3{std::cos(a) * out - std::sin(a) * w, -0.066f + 0.020f * v * v + 0.003f * static_cast<float>(ring), std::sin(a) * out + std::cos(a) * w};
+                }, [](float, float v) { return mix(rgb(0xF6DCE4), rgb(0xE0588C), v); }, 4, 6, 0.0006f);
+            }
+        }
+        b.material(Material::kMetal);
+        b.paint(gold);
+        b.ball({0.0f, -0.058f, 0.0f}, {0.0050f, 0.0050f, 0.0050f}, 10, 8);
+        tassel(-0.066f, rgb(0x3E8C6A));
+    } else if (id == "moon") {
+        b.material(Material::kFloor);
+        b.sheet([](float u, float v) {
+            const float a = 0.55f + u * 5.18f;
+            const float r = 0.0048f * std::sin(u * 3.14159f) + 0.0004f;
+            const float c = v * 6.2831853f;
+            return Vec3{std::sin(a) * (0.0130f + r * std::cos(c)), -0.056f + std::cos(a) * (0.0130f + r * std::cos(c)), r * std::sin(c)};
+        }, [](float, float) { return rgb(0x9ED8C0); }, 26, 8, 0.0f, 0.15f);
+        tassel(-0.070f, rgb(0x4A6EA8));
+    }
+}
+
+}  // namespace
+
 void GearModels::build() {
+    for (std::size_t i = 1; i < kCharms.size(); ++i) {
+        MeshBuilder builder;
+        buildCharm(builder, kCharms[i].id);
+        charms_[i].upload(builder);
+    }
     const auto make = [this](Gear gear, const auto& shape) {
         MeshBuilder builder;
         shape(builder);

@@ -3,6 +3,7 @@
 #include <functional>
 
 #include "core/mat4.h"
+#include "game/finishes.h"
 #include "render/mesh.h"
 #include "render/shader_program.h"
 
@@ -39,7 +40,7 @@ struct GroundPictures {
     float heightCells = 1.0f;  // cells per side of the height picture
 };
 
-// Draws the 3D world: anime colors with soft light, real sun shadows and fine surface detail.
+// Draws the 3D world like a photo: real light, sun shadows, relief, shine and haze.
 //
 // A frame goes: begin, shadows, startPicture, then everything visible.
 class SceneRenderer {
@@ -64,7 +65,10 @@ public:
     void sky(GLuint skyTexture);
     // With ground pictures the water knows its depth and gets foam at the beach.
     void water(float height, const GroundPictures* ground = nullptr);
-    void mesh(const Mesh& mesh, const Mat4& model, float outlineWidth = 0.0f);
+    void mesh(const Mesh& mesh, const Mat4& model);
+    // Everything drawn after this gets the finish, until it is called with nullptr. With a number
+    // of a Material only these surfaces get it.
+    void finish(const Finish* finish, int material = 0);
     // Until turned off, everything is drawn upside down below the height, as a reflection.
     void mirror(bool on, float height = 0.0f);
     // A mesh that lets the picture behind it through. opacity 1 is solid.
@@ -99,7 +103,7 @@ private:
     ShaderProgram surfaceProgram_;
     ShaderProgram solidProgram_;
     ShaderProgram solidDepthProgram_;
-    ShaderProgram outlineProgram_;
+    ShaderProgram haloProgram_;
     ShaderProgram spotProgram_;
     ShaderProgram depthProgram_;
     ShaderProgram grassProgram_;
@@ -126,6 +130,8 @@ private:
     float aspect_ = 1.0f;
     float seconds_ = 0.0f;
     float mirrorHeight_ = 0.0f;
+    const Finish* finish_ = nullptr;
+    int finishOn_ = 0;
     int quality_ = 1;
     bool drawingShadows_ = false;
     bool haveShadows_ = false;

@@ -170,8 +170,13 @@ void MeshBuilder::surface(const Surface& shape, const std::function<Vec3(float v
     }
 }
 
+int MeshBuilder::fine(int wanted, int least) const {
+    return std::max(std::min(wanted, least), static_cast<int>(static_cast<float>(wanted) * fineness_ + 0.5f));
+}
+
 void MeshBuilder::cylinder(Vec3 bottom, float height, float bottomRadius, float topRadius,
                            int sides, bool smooth) {
+    sides = fine(sides, 6);
     const auto shape = [=](float u, float v) {
         const float angle = u * 2.0f * kPi;
         const float r = bottomRadius + (topRadius - bottomRadius) * v;
@@ -194,6 +199,8 @@ void MeshBuilder::cylinder(Vec3 bottom, float height, float bottomRadius, float 
 
 void MeshBuilder::ball(Vec3 center, Vec3 radii, int slices, int stacks, bool smooth,
                        const std::function<Vec3(Vec3)>& bend) {
+    slices = fine(slices, 6);
+    stacks = fine(stacks, 4);
     const auto shape = [&](float u, float v) {
         const float around = u * 2.0f * kPi;
         const float down = v * kPi;
@@ -208,6 +215,7 @@ void MeshBuilder::ball(Vec3 center, Vec3 radii, int slices, int stacks, bool smo
 
 void MeshBuilder::tube(const std::vector<Vec3>& points, const std::function<float(float)>& radius,
                        int sides) {
+    sides = fine(sides, 4);
     const auto spans = static_cast<float>(points.size() - 1);
     const auto spine = [&](float v) {
         const float t = std::clamp(v, 0.0f, 1.0f) * spans;
@@ -297,6 +305,38 @@ void MeshBuilder::corners(const Corner& a, const Corner& b, const Corner& c) {
         ids[i++] = add(corner->position, corner->normal, corner->normal);
     }
     triangle(ids[0], ids[1], ids[2]);
+}
+
+void MeshBuilder::sheet(const std::function<Vec3(float u, float v)>& shape, const std::function<Color(float u, float v)>& color,
+                        int slices, int stacks, float thick, float glow) {
+    slices = fine(slices, 4);
+    stacks = fine(stacks, 3);
+    constexpr float kStep = 0.004f;
+    const auto row = static_cast<uint32_t>(slices + 1);
+    for (const float side : {1.0f, -1.0f}) {
+        if (side < 0.0f && thick <= 0.0f) {
+            return;
+        }
+        const auto base = static_cast<uint32_t>(vertices_.size());
+        for (int j = 0; j <= stacks; ++j) {
+            for (int i = 0; i <= slices; ++i) {
+                const float u = static_cast<float>(i) / static_cast<float>(slices);
+                const float v = static_cast<float>(j) / static_cast<float>(stacks);
+                const Vec3 alongU = shape(std::min(u + kStep, 1.0f), v) - shape(std::max(u - kStep, 0.0f), v);
+                const Vec3 alongV = shape(u, std::min(v + kStep, 1.0f)) - shape(u, std::max(v - kStep, 0.0f));
+                const Vec3 normal = normalize(cross(alongU * 100.0f, alongV * 100.0f), {0.0f, 0.0f, 1.0f}) * side;
+                color_ = color(u, v).withAlpha(glow);
+                add(shape(u, v) + normal * (side < 0.0f ? thick : 0.0f), normal, normal);
+            }
+        }
+        for (uint32_t j = 0; j < static_cast<uint32_t>(stacks); ++j) {
+            for (uint32_t i = 0; i < static_cast<uint32_t>(slices); ++i) {
+                const uint32_t a = base + j * row + i;
+                triangle(a, a + 1, a + row + 1);
+                triangle(a, a + row + 1, a + row);
+            }
+        }
+    }
 }
 
 void MeshBuilder::leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle) {

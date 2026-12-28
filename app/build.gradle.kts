@@ -12,7 +12,7 @@ val releaseKeystore: String? = System.getenv("TOTOYO_KEYSTORE_FILE")?.takeIf { i
 // GitHub gives every run a higher number, so a newer build can always replace an older one.
 val buildNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
-val appVersion = "0.7.0"
+val appVersion = "0.8.0"
 
 // The app downloads its game data from the public repo "ToToYo-data" of the same GitHub account.
 val gameData = Properties().apply {

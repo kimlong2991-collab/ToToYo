@@ -82,12 +82,10 @@ void MatchModels::build() {
     parachute.upload(chuteShape);
     battle.build();
     vehicles.build();
-    constexpr Color kHairs[kLooks] = {rgb(0x4A3326), rgb(0x23232E), rgb(0xE8C06A), rgb(0xC24A3A),
-                                      rgb(0x3E6FC4), rgb(0xE58AB8), rgb(0x7A5AC8), rgb(0xD8DCE8)};
     for (std::size_t i = 0; i < kLooks; ++i) {
         const Item& outfit = kOutfits[(i + 1) % kOutfits.size()];
-        fighters[i].build(outfit, kBlades[i % kBlades.size()], kHairs[i]);
-        farFighters[i].buildFar(outfit, kHairs[i]);
+        fighters[i].build(outfit, kBlades[i % kBlades.size()], 1);
+        farFighters[i].buildFar(outfit);
     }
     const auto make = [](Mesh& mesh, const auto& shape) {
         MeshBuilder builder;
@@ -1249,7 +1247,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
             renderer.mesh(models.plane, Mat4::translation(at) * facing(player_.heading()) *
                                             Mat4::rotationY(-kPi * 0.5f));
         } else if (cameraReach_ > 0.75f || renderer.drawingShadows()) {
-            hero.draw(renderer, playerPlace(), pose_, &models.battle.gear);
+            hero.draw(renderer, playerPlace(), pose_, &models.battle.gear, &skins_);
             if (player_.travel() == Travel::kGliding) {
                 constexpr float kScale = 1.5f;
                 renderer.mesh(models.parachute,
@@ -1267,7 +1265,9 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         for (const Vehicle& vehicle : vehicles_) {
             const float far = length(vehicle.position() - camera_.eye) / zoom();
             if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.sees(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
-                models.vehicles.draw(renderer, vehicle);
+                // Only the own vehicle carries the finish of the player.
+                const Finish* finish = &vehicle == driving() ? skins_.rides[vehicle.kind() == Vehicle::Kind::kCar ? 0 : 1] : nullptr;
+                models.vehicles.draw(renderer, vehicle, finish);
             }
         }
         if (phase_ == Phase::kWaiting) {
@@ -1415,7 +1415,7 @@ void Match::drawAirdrops(SceneRenderer& renderer, const MatchModels& models, boo
                 // Sinks a little into the ground, and shakes when it opens.
                 const float since = drop.opened() ? drop.clock - drop.openedAt : 1.0f;
                 const float shake = since < 0.35f ? std::sin(since * 60.0f) * 0.05f * (1.0f - since / 0.35f) : 0.0f;
-                renderer.mesh(models.battle.gear[Gear::kCrate], Mat4::translation(at + Vec3{0.0f, -0.08f, 0.0f}) * Mat4::rotationY(turn) * Mat4::rotationZ(0.06f + shake), 0.010f);
+                renderer.mesh(models.battle.gear[Gear::kCrate], Mat4::translation(at + Vec3{0.0f, -0.08f, 0.0f}) * Mat4::rotationY(turn) * Mat4::rotationZ(0.06f + shake));
             }
             continue;
         }

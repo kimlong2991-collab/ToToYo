@@ -249,50 +249,134 @@ int main(int argc, char** argv) {
     player.tap(middle, 610.0f);
     CHECK(game.save().coins == 1000 + kDailyGift);
 
-    // Buy and wear an outfit from the character panel.
+    // Buy and wear an outfit. The pages are on the right, then the things, then their finishes.
+    const auto item = [&](int place) { player.tap(-253.0f, 253.0f + 134.0f * static_cast<float>(place)); };
+    const auto finish = [&](int place) { player.tap(-599.0f, 349.0f + 208.0f * static_cast<float>(place)); };
+    const auto page = [&](int place) { player.tap(-83.0f, 118.0f + 84.2f * (static_cast<float>(place) + 0.5f)); };
+    const auto back = [&] {
+        game.backPressed();
+        player.wait(0.8f);
+    };
     player.tap(left + 130.0f, 836.0f);
-    player.tap(-351.0f, 290.0f);
+    player.wait(1.0f);
+    item(1);
     player.picture("06-character");
-    player.tap(-350.0f, 810.0f);
+    player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
     CHECK(game.save().coins == 1200 - kOutfits[1].price);
     // Too expensive: nothing changes.
-    player.tap(-146.0f, 474.0f);
-    player.tap(-350.0f, 810.0f);
+    item(4);
+    player.tap(-706.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kOutfit) == 1);
     CHECK(game.save().coins == 1200 - kOutfits[1].price);
+    // A finish for the outfit, bought and put on.
+    item(1);
+    finish(2);
+    player.picture("32-outfit-finish");
+    player.tap(-706.0f, 825.0f);
+    CHECK(game.save().finishOn(SkinKind::kOutfit, 1) == 2);
+    CHECK(game.save().ownsFinish(2));
+    CHECK(game.save().coins == 1200 - kOutfits[1].price - kFinishes[2].price);
 
-    // Skies are free once the data is there.
+    // A free finish on one weapon, then on everything.
+    page(2);
+    player.wait(1.0f);
+    finish(1);
+    player.picture("08-weapon-skins");
+    player.tap(-706.0f, 825.0f);
+    CHECK(game.save().finishOn(SkinKind::kGun, 1) == 1 && game.save().finishOn(SkinKind::kGun, 5) == 0);
+    player.tap(-478.0f, 825.0f);
+    CHECK(game.save().finishOn(SkinKind::kGun, 5) == 1 && game.save().finishOn(SkinKind::kRide, 0) == 1);
+    CHECK(game.save().finishOn(SkinKind::kOutfit, 0) == 0);
+    // A finger that scrolls chooses nothing.
+    const auto spot = [&](float x, float y) {
+        const float scale = static_cast<float>(kHeight) / 900.0f;
+        return Point2{(x < 0.0f ? player.width() + x : x) * scale, y * scale};
+    };
+    player.frame({{PointerEvent::Type::kDown, 0, spot(-599.0f, 700.0f)}});
+    for (int i = 1; i <= 10; ++i) {
+        player.frame({{PointerEvent::Type::kMove, 0, spot(-599.0f, 700.0f - 40.0f * static_cast<float>(i))}});
+    }
+    player.frame({{PointerEvent::Type::kUp, 0, spot(-599.0f, 300.0f)}});
+    player.wait(0.3f);
+    player.picture("34-scrolled");
+    player.tap(-706.0f, 825.0f);
+    CHECK(game.save().finishOn(SkinKind::kGun, 1) == 1);
+    // Another section of weapons, and the ornaments.
+    player.tap(-253.0f, 152.0f);
+    player.picture("35-sections");
+    player.tap(-253.0f, 192.0f + 68.4f * 4.5f);
+    player.picture("36-shotguns");
+    player.tap(-460.0f, 152.0f);
+    finish(0);
+    player.tap(-599.0f, 291.0f + 208.0f);
+    player.picture("37-ornaments");
+    player.tap(-599.0f, 825.0f);
+    CHECK(game.save().charm == 1);
+    // Hair, and a ride.
+    page(1);
+    player.wait(0.8f);
+    player.tap(-385.0f, 499.0f);
+    player.tap(-385.0f, 825.0f);
+    CHECK(game.save().wornOn(Shelf::kHair) == 1);
+    page(4);
+    player.wait(1.0f);
+    player.picture("38-ride");
+    // Backpack designs.
+    page(5);
+    item(1);
+    player.tap(-706.0f, 825.0f);
+    CHECK(game.save().wornOn(Shelf::kPack) == 1);
+    player.picture("26-backpack-designs");
+    item(0);
+    player.tap(-706.0f, 825.0f);
+    CHECK(game.save().wornOn(Shelf::kPack) == 0);
+    back();
+    CHECK(game.screen() == Screen::kLobby && game.popup() == Popup::kNone);
+
+    // The first draw of a day is free, and the prize is kept.
+    const int purse = game.save().coins;
     player.tap(left + 120.0f, 493.0f);
     CHECK(game.popup() == Popup::kLucky);
     player.picture("25-lucky-draw");
-    player.tap(middle, 719.0f);
+    player.tap(middle - 245.0f, 790.0f);
+    CHECK(game.save().coins >= purse && game.save().lastFreeDraw >= 0);
+    player.wait(0.9f);
+    player.picture("39-star");
+    player.wait(3.0f);
+    player.picture("40-prize");
+    player.tap(middle - 175.0f, 817.0f);
+    // Ten draws are too expensive now.
+    const int rest = game.save().coins;
+    if (rest < LuckyDraw::kTen) {
+        player.tap(middle + 125.0f, 790.0f);
+        CHECK(game.save().coins == rest);
+    }
+    player.tap(left - 4.0f, 58.0f);
     CHECK(game.popup() == Popup::kNone);
-    // Backpack designs.
-    player.tap(left + 130.0f + 3.0f * 288.0f, 836.0f);
-    player.tap(-351.0f, 290.0f);
-    player.tap(-350.0f, 810.0f);
-    CHECK(game.save().wornOn(Shelf::kPack) == 1);
-    player.picture("26-backpack-designs");
-    player.tap(-600.0f, 290.0f);
-    player.tap(-350.0f, 810.0f);
-    CHECK(game.save().wornOn(Shelf::kPack) == 0);
 
-    // Drop styles.
+    // Drop styles. Skies are free once the data is there.
     player.tap(left + 120.0f, 649.0f);
+    player.wait(0.8f);
     player.picture("31-drop-style");
-
+    back();
     player.tap(left + 120.0f, 571.0f);
-    player.tap(-146.0f, 290.0f);
-    player.tap(-350.0f, 810.0f);
+    player.wait(0.8f);
+    player.tap(-385.0f, 707.0f);
+    player.tap(-385.0f, 825.0f);
     CHECK(game.save().wornOn(Shelf::kSky) == 2);
     player.picture("07-sky");
-    player.tap(left + 120.0f, 259.0f);
-    player.wait(2.0f);
-    player.picture("08-store");
-    game.backPressed();
-    player.wait(0.8f);
+    back();
     CHECK(game.screen() == Screen::kLobby);
+    // Turn the event slides with a finger.
+    player.frame({{PointerEvent::Type::kDown, 0, spot(-120.0f, 250.0f)}});
+    for (int i = 1; i <= 8; ++i) {
+        player.frame({{PointerEvent::Type::kMove, 0, spot(-120.0f - 25.0f * static_cast<float>(i), 250.0f)}});
+    }
+    player.picture("41-slide");
+    player.frame({{PointerEvent::Type::kUp, 0, spot(-320.0f, 250.0f)}});
+    player.wait(0.6f);
+    CHECK(game.popup() == Popup::kNone);
 
     // The armory shows every section.
     player.tap(left + 120.0f, 337.0f);

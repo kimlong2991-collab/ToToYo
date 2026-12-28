@@ -37,13 +37,13 @@ void LobbyScene::build() {
             for (int x = -9; x < 9; ++x) {
                 const float x0 = static_cast<float>(x) * kTile;
                 const float z0 = static_cast<float>(z) * kTile;
-                b.paint(mix(rgb(0x7C86B4), rgb(0x9AA4D0),
+                b.paint(mix(rgb(0x8E8A84), rgb(0xB4AEA4),
                             ((x + z) & 1) == 0 ? 0.15f
                                                : 0.6f + 0.4f * props::chance(x * 31 + z * 7 + 900)));
                 constexpr float kGap = 0.012f;
                 b.quad({x0 + kGap, 0.0f, z0 + kTile - kGap}, {x0 + kTile - kGap, 0.0f, z0 + kTile - kGap},
                        {x0 + kTile - kGap, 0.0f, z0 + kGap}, {x0 + kGap, 0.0f, z0 + kGap});
-                b.paint(rgb(0x3A4270));
+                b.paint(rgb(0x4A4640));
                 b.quad({x0 - kGap, 0.0f, z0 + kTile}, {x0 + kGap, 0.0f, z0 + kTile}, {x0 + kGap, 0.0f, z0},
                        {x0 - kGap, 0.0f, z0});
                 b.quad({x0, 0.0f, z0 + kGap}, {x0 + kTile, 0.0f, z0 + kGap}, {x0 + kTile, 0.0f, z0 - kGap},
@@ -54,9 +54,9 @@ void LobbyScene::build() {
     make(rail_, [](MeshBuilder& b) {
         // Stone edge at the lake with turned posts.
         b.material(Material::kPlain);
-        b.paint(rgb(0xA9AEC4));
+        b.paint(rgb(0x9C988E));
         b.box({0.0f, -0.55f, -8.15f}, {30.0f, 1.2f, 0.7f});
-        b.paint(rgb(0xD3D6E4));
+        b.paint(rgb(0xBEB8AC));
         for (int i = -15; i <= 15; ++i) {
             const float x = static_cast<float>(i);
             if (i % 5 == 0) {
@@ -85,18 +85,18 @@ void LobbyScene::build() {
         const auto planter = [&](float x, float z) {
             b.place(Mat4::translation({x, 0.0f, z}));
             b.material(Material::kPlain);
-            b.paint(rgb(0xC4C8DA));
+            b.paint(rgb(0xA8A296));
             b.box({0.0f, 0.17f, 0.0f}, {1.42f, 0.34f, 1.42f});
-            b.paint(rgb(0xDDE0EC));
+            b.paint(rgb(0xC2BCB0));
             b.box({0.0f, 0.37f, 0.0f}, {1.56f, 0.08f, 1.56f});
             b.material(Material::kGround);
-            b.paint(rgb(0x4E8A35));
+            b.paint(rgb(0x54683A));
             b.box({0.0f, 0.41f, 0.0f}, {1.36f, 0.06f, 1.36f});
             for (int i = 0; i < 9; ++i) {
                 props::grassTuft(b,
                                  Mat4::translation({x + (props::chance(i * 3) - 0.5f) * 1.1f, 0.42f,
                                                     z + (props::chance(i * 5) - 0.5f) * 1.1f}),
-                                 0.30f, rgb(0x6DA53A), i + 40);
+                                 0.30f, rgb(0x6E7E42), i + 40);
             }
         };
         planter(-3.9f, -4.4f);
@@ -115,7 +115,7 @@ void LobbyScene::build() {
         for (const float x : {-2.0f, 2.6f, -9.5f, 10.0f}) {
             b.place(Mat4::translation({x, 0.0f, -7.3f}));
             b.material(Material::kMetal);
-            b.paint(rgb(0x2C3150));
+            b.paint(rgb(0x26241F));
             b.cylinder({}, 1.7f, 0.05f, 0.035f, 8);
             b.box({0.0f, 2.02f, 0.0f}, {0.34f, 0.06f, 0.34f}, 0.3f, 0.3f);
             b.paintGlowing(rgb(0xFFE6A0));
@@ -127,7 +127,7 @@ void LobbyScene::build() {
             props::rock(b, Mat4::translation(at), size, color, seed);
         };
         b.material(Material::kGround);
-        mound({16.0f, kLake - 5.0f, -106.0f}, {76.0f, 7.0f, 46.0f}, rgb(0x5A9A3C), 4);
+        mound({16.0f, kLake - 5.0f, -106.0f}, {76.0f, 7.0f, 46.0f}, rgb(0x5C6E40), 4);
         props::temple(b, Mat4::translation({19.0f, kLake + 2.6f, -118.0f}) * Mat4::rotationY(-0.10f) *
                              Mat4::scaling({0.92f, 0.92f, 0.92f}));
         for (int i = 0; i < 52; ++i) {
@@ -141,10 +141,10 @@ void LobbyScene::build() {
                 props::palm(b, at, 6.5f + 3.0f * props::chance(i), 1.2f * props::chance(i * 9) - 0.6f);
             } else {
                 props::roundTree(b, at, 5.0f + 2.5f * props::chance(i * 11),
-                                 mix(rgb(0x4C8A32), rgb(0x9CC044), props::chance(i * 13)), i);
+                                 mix(rgb(0x46602E), rgb(0x7E8A46), props::chance(i * 13)), i);
             }
         }
-        mound({-46.0f, kLake - 3.0f, -80.0f}, {34.0f, 9.0f, 22.0f}, rgb(0x5A9A3C), 7);
+        mound({-46.0f, kLake - 3.0f, -80.0f}, {34.0f, 9.0f, 22.0f}, rgb(0x5C6E40), 7);
         // Hazy hills on the horizon need no surface detail.
         b.material(Material::kPlain);
         for (int i = 0; i < 9; ++i) {
@@ -162,17 +162,14 @@ void LobbyScene::destroy() {
     }
 }
 
-void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect,
-                      float seconds, float shift, float turn, std::size_t sky,
-                      GLuint skyTexture, const GearModels* gear, std::size_t packDesign,
-                      int packLevel) const {
+void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect, float seconds, const View& view) const {
     Camera camera;
-    camera.eye = {0.0f, 1.12f, 5.1f};
-    camera.target = {0.0f, 1.04f, 0.0f};
+    camera.eye = {0.0f, view.high + 0.08f, view.far};
+    camera.target = {0.0f, view.high, 0.0f};
     camera.verticalDegrees = 32.0f;
-    camera.shiftX = shift;
+    camera.shiftX = view.shift;
 
-    Environment environment = props::environmentFor(sky);
+    Environment environment = props::environmentFor(view.sky);
     environment.fogStart = 70.0f;
     environment.fogEnd = 520.0f;
     renderer.begin(camera, environment, aspect, seconds);
@@ -195,11 +192,31 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     pose.armOut[1] = 0.40f + pose.breath * 0.01f;
     pose.armSwing[1] = 0.12f;
     pose.elbow[1] = 0.42f;
-    pose.pack = gear != nullptr ? packLevel : 0;
-    pose.packDesign = packDesign;
+    pose.pack = view.gear != nullptr ? 3 : 0;
+    pose.packDesign = view.pack;
+    if (view.gun > 0) {
+        // Shows the weapon: held in front of the body, or in the right hand.
+        const Gun& gun = gunOf(view.gun);
+        pose.gun = view.gun;
+        pose.bladeInHand = false;
+        if (gun.slot == Slot::kMelee) {
+            pose.melee = view.gun;
+            pose.armSwing[1] = 0.75f;
+            pose.elbow[1] = 0.95f;
+        } else {
+            pose.held = gun.slot == Slot::kMain ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
+        }
+    }
+    // The pet turns with the finger while pets are chosen, the vehicle stands on the other side.
+    const Mat4 petPlace = Mat4::translation({0.86f, 0.0f, 0.42f}) * Mat4::rotationY(-0.28f + view.petTurn);
+    const Mat4 ridePlace = Mat4::translation({-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
     const auto drawNear = [&] {
-        hero.draw(renderer, Mat4::rotationY(turn), pose, gear);
-        pet.draw(renderer, Mat4::translation({0.86f, 0.0f, 0.42f}) * Mat4::rotationY(-0.28f), seconds);
+        hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
+        pet.draw(renderer, petPlace, seconds, view.skins != nullptr ? view.skins->pet : nullptr);
+        if (view.vehicles != nullptr) {
+            const Vehicle vehicle(view.ride == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, {}, 0.0f);
+            view.vehicles->drawAt(renderer, vehicle, ridePlace, view.skins != nullptr ? view.skins->rides[static_cast<std::size_t>(view.ride)] : nullptr);
+        }
         renderer.mesh(garden_, Mat4::identity());
         renderer.mesh(rail_, Mat4::identity());
     };
@@ -227,7 +244,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
     drawNear();
     drawFar();
     renderer.water(kLake);
-    renderer.sky(skyTexture);
+    renderer.sky(view.skyTexture);
 }
 
 }  // namespace totoyo

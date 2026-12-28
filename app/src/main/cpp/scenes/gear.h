@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "game/catalog.h"
+#include "game/finishes.h"
 #include "game/weapons.h"
 #include "render/mesh.h"
 
@@ -26,6 +27,8 @@ public:
     const Mesh& gunBody(int id) const { return bodies_[static_cast<std::size_t>(id)]; }
     const Mesh& gunMagazine(int id) const { return magazines_[static_cast<std::size_t>(id)]; }
     static Vec3 muzzleOf(int id);
+    // Something small that hangs down from the origin, a place in kCharms. 0 is empty.
+    const Mesh& charm(std::size_t which) const { return charms_[which]; }
 
     // design is a place in kPacks, level goes from 1 to 3. It stands on y = 0 and looks to +z.
     const Mesh& backpack(std::size_t design, int level) const {
@@ -37,6 +40,7 @@ public:
     static constexpr Vec3 kRifleFront{0.0f, 0.005f, 0.33f};  // place of the other hand
 
 private:
+    std::array<Mesh, kCharms.size()> charms_;
     std::array<Mesh, kGunCount> whole_;
     std::array<Mesh, kGunCount> bodies_;
     std::array<Mesh, kGunCount> magazines_;

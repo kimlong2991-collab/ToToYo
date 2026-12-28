@@ -8,6 +8,7 @@
 #include "audio/mixer.h"
 #include "game/data_pack.h"
 #include "game/host.h"
+#include "game/lucky.h"
 #include "game/match.h"
 #include "game/matchmaking.h"
 #include "game/save_data.h"
@@ -67,12 +68,8 @@ private:
         MatchModels match;
         GLuint sky = 0;
     };
-    // What the side panel in the lobby shows.
-    enum class Wardrobe { kClosed, kStore, kOutfits, kBlades, kPets, kSkies, kPacks, kDrops };
-    struct Choice {
-        Shelf shelf = Shelf::kOutfit;
-        std::size_t item = 0;
-    };
+    // The page of the skins screen.
+    enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kPets, kDrops, kSkies };
 
     void go(Screen next);
     void openPopup(Popup popup);
@@ -98,13 +95,26 @@ private:
     void drawTopBar(Ui& ui);
     void drawModeCard(Ui& ui);
     void drawSearch(Ui& ui);
-    void drawWardrobe(Ui& ui);
-    bool drawCard(Ui& ui, const Choice& choice, Rect rect);
+    // In skins_screen.cpp.
+    void openWardrobe(Wardrobe wardrobe);
+    bool pageKind(SkinKind* kind) const;  // false: this page has no finishes
+    bool pageShelf(Shelf* shelf) const;   // false: these things are not on a shelf
+    SaveData trying() const;              // the save with what is looked at put on
+    void chooseItem(std::size_t item);
+    static float scroll(Ui& ui, Rect area, float value, float content);
+    void refreshPictures();
+    void drawSkins(Ui& ui);
+    void drawSkinAction(Ui& ui, Rect rect);
+    void drawSlides(Ui& ui);
     void drawLogo(Ui& ui, float x, float y, float size, bool subtitle);
     void drawPetals(Ui& ui);
     void drawPopup(Ui& ui);
     void drawSettings(Ui& ui, Rect box);
-    void drawLucky(Ui& ui, Rect box);
+    // In lucky_screen.cpp.
+    void drawLucky(Ui& ui);
+    void drawWins(Ui& ui);
+    void drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity);
+    void startDraw(int count);
     void drawResult(Ui& ui, Rect box);
     void drawArmory(Ui& ui);         // in armory.cpp
     void drawControlEditor(Ui& ui);  // in control_editor.cpp
@@ -135,8 +145,6 @@ private:
     void drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines);
     void drawToast(Ui& ui);
 
-    std::vector<Choice> wardrobeChoices() const;
-    void openWardrobe(Wardrobe wardrobe);
 
     Host& host_;
     SaveData save_;
@@ -152,6 +160,7 @@ private:
     bool backPressed_ = false;
 
     float seconds_ = 0.0f;
+    float stepSeconds_ = 0.0f;
     float loadShown_ = 0.0f;
     int loadStep_ = 0;
     float matchLoad_ = 0.0f;
@@ -165,7 +174,28 @@ private:
     std::size_t editing_ = 1;  // the chosen control in the editor
     bool worldBuilt_ = false;
     Wardrobe wardrobe_ = Wardrobe::kClosed;
-    Choice preview_;
+    std::size_t item_ = 0;      // what is looked at on this page
+    std::size_t finish_ = 0;
+    std::size_t charm_ = 0;
+    std::size_t gunSection_ = 0;
+    int filter_ = 0;            // 0 all, then the qualities
+    bool onlyMine_ = false;
+    bool ornaments_ = false;
+    bool sections_ = false;     // the list of sections is open
+    bool newCards_ = false;     // the large pictures must be drawn again
+    float listScroll_ = 0.0f;
+    float cardScroll_ = 0.0f;
+    LobbyScene::View view_;     // moves softly from page to page
+
+    int slide_ = 0;
+    float slideTime_ = 0.0f;
+    float slideFrom_ = 0.0f;
+    float slideDrag_ = 0.0f;
+
+    std::vector<Win> wins_;     // what the last draw gave, while it is shown
+    float luckyTime_ = 0.0f;
+    bool luckyFlash_ = false;
+    int draws_ = 0;
     Popup armoryBack_ = Popup::kNone;
     std::size_t armorySection_ = 0;
     int armoryGun_ = kDragonId;

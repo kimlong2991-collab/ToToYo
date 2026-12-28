@@ -563,6 +563,28 @@ void gunsAreSwapped(const WorldMap& world) {
     }));
 }
 
+void gunsLeaveMarks(const WorldMap& world) {
+    Battle battle;
+    battle.start(world, 5);
+    // Straight down into the ground.
+    const Vec3 feet{20.0f, world.floorAt(20.0f, 75.0f, 0.1f, 200.0f), 75.0f};
+    const Vec3 hands = feet + Vec3{0.0f, 1.4f, 0.0f};
+    std::vector<SoundCue> cues;
+    for (int i = 0; i < 100; ++i) {
+        battle.shoot(world, 0, kDragonId, hands, normalize({0.4f, -1.0f, 0.1f}), hands, cues);
+    }
+    CHECK(battle.casesOut() > 50 && battle.casesOut() <= 90);
+    CHECK(battle.scarsLeft() > 50 && battle.scarsLeft() <= 70);
+    BattleInput input;
+    input.feet = feet;
+    input.chest = input.eye = input.muzzle = hands;
+    input.look = {0.0f, 0.0f, -1.0f};
+    for (int k = 0; k < 60 * 18; ++k) {
+        battle.update(world, input, 1.0f / 60.0f, cues);
+    }
+    CHECK(battle.casesOut() == 0 && battle.scarsLeft() == 0);
+}
+
 void starsBringTheBest(const WorldMap& world) {
     std::set<int> seen;
     for (uint32_t seed = 1; seed <= 12; ++seed) {
@@ -693,6 +715,7 @@ int main(int argc, char** argv) {
     scopesAndShields(world);
     everyWeaponWorks(world);
     gunsAreSwapped(world);
+    gunsLeaveMarks(world);
     starsBringTheBest(world);
     botsPlayWholeMatches(world);
     mixerIsCleanAndCalm(argv[1]);

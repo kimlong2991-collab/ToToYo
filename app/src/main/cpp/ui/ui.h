@@ -64,6 +64,9 @@ public:
     // The finger that uses the menus, and how far it moved since the last frame.
     Point2 finger() const { return finger_; }
     Point2 fingerMove() const { return fingerMove_; }
+    bool pressed() const { return pointer_ >= 0; }
+    // The whole way of the finger since it went down.
+    float fingerWay() const { return fingerWay_; }
     // A bar to drag. Returns the new value from 0 to 1.
     float slider(std::string_view name, Rect rect, float value);
     // Sideways finger movement that started on no button, in units.
@@ -107,6 +110,7 @@ private:
     int clicks_ = 0;
     Point2 finger_;
     Point2 fingerMove_;
+    float fingerWay_ = 0.0f;
     int pointer_ = -1;
     std::size_t active_ = 0;
     bool enabled_ = true;

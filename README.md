@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Current phase: 5 of 6, version 0.7.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Current phase: 5 of 6, version 0.8.0.** A match has you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
@@ -23,6 +23,14 @@ waiting island to try. Weapons with a gold corner only come with falling stars.
 About every 70 seconds a star falls from the sky and leaves a crate with red smoke. Go near it to
 open it. Marks under the compass show enemies: orange feet for running, a red gun for shots.
 Khmer Phum, a village with stilt houses and sugar palms, is in the south west of the island.
+
+**Skins.** The SKINS button in the lobby opens pages for outfits, hair, weapons, blades, rides,
+backpacks, pets, drop styles and skies. There are 16 finishes in four qualities. A finish that you
+own can be put on one thing or on everything. Weapons can also carry an ornament.
+
+**Lucky Draw.** It uses only coins from the game. There is no way to pay with real money. One draw
+each day is free. The chances are on the screen: 62% rare, 28% epic, 8% legendary, 2% mythic, and a
+legendary or better prize comes within 50 draws. Prizes that you already own give coins back.
 
 | Phase | Content |
 | --- | --- |

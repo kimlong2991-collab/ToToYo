@@ -7,8 +7,8 @@
 
 namespace totoyo {
 
-enum class Shelf { kOutfit, kBlade, kPet, kSky, kPack, kDrop };
-constexpr std::size_t kShelfCount = 6;
+enum class Shelf { kOutfit, kBlade, kPet, kSky, kPack, kDrop, kHair };
+constexpr std::size_t kShelfCount = 7;
 
 // What an item changes in the 3D world. Each shelf uses the colors in its own way.
 struct Item {
@@ -20,14 +20,17 @@ struct Item {
     bool needsGameData = false;
 };
 
-constexpr std::array<Item, 7> kOutfits{{
-    {"crimson", "Crimson Drake", 0, rgb(0x23232E), rgb(0xD9202C)},
-    {"azure", "Azure Storm", 600, rgb(0x1D2C52), rgb(0x2FA8FF)},
-    {"jade", "Jade Ranger", 600, rgb(0x1F3A32), rgb(0x3FD08A)},
-    {"ink", "Shadow Ink", 800, rgb(0x16161C), rgb(0x8A5CF0)},
-    {"sakura", "Sakura Bloom", 900, rgb(0xF2F0F6), rgb(0xF4709E)},
-    {"gold", "Golden Dawn", 1200, rgb(0x3A2B22), rgb(0xFFB91E)},
-    {"captain", "White Captain", 0, rgb(0xECEDF5), rgb(0x4A4390)},
+constexpr std::array<Item, 10> kOutfits{{
+    {"crimson", "Crimson General", 0, rgb(0x211C20), rgb(0xA8202A)},
+    {"azure", "Azure Sword Saint", 600, rgb(0x24344E), rgb(0x3E8CC0)},
+    {"jade", "Jade Fairy", 600, rgb(0xB4CCBC), rgb(0x2E8C68)},
+    {"ink", "Shadow Ink", 800, rgb(0x18161C), rgb(0x6A4CB0)},
+    {"sakura", "Peach Blossom", 900, rgb(0xD4C2C4), rgb(0xD8688C)},
+    {"gold", "Golden Emperor", 1200, rgb(0x7E1C1E), rgb(0xD8982C)},
+    {"captain", "White Captain", 0, rgb(0xCDCFD6), rgb(0x3C3678)},
+    {"snow", "Snow Immortal", 0, rgb(0xC9CFD6), rgb(0x5E8CB4)},
+    {"lotus", "Moon Lotus", 0, rgb(0xC2BAD4), rgb(0x5E50A4)},
+    {"phoenix", "Phoenix Queen", 1500, rgb(0x9A1A22), rgb(0xE07A20)},
 }};
 
 constexpr std::array<Item, 3> kBlades{{
@@ -70,6 +73,19 @@ constexpr std::array<Item, 5> kDrops{{
     {"nova", "Violet Nova", 900, rgb(0x2A1648), rgb(0xC05CFF)},
 }};
 
+// Colors of the hair: from the roots to the tips. The first one belongs to the clothes.
+constexpr std::array<Item, 9> kHairs{{
+    {"own", "Like the clothes", 0, rgb(0x1A171C), rgb(0x1A171C)},
+    {"black", "Black Silk", 0, rgb(0x17141A), rgb(0x1E1A22)},
+    {"silver", "Silver Moon", 300, rgb(0xE2E4EA), rgb(0xA9BCD8)},
+    {"flame", "Crimson Flame", 500, rgb(0x5A1016), rgb(0xF0502A)},
+    {"ice", "Ice River", 500, rgb(0xDCE8F0), rgb(0x3E9AD8)},
+    {"rose", "Rose Petal", 600, rgb(0x7A2E48), rgb(0xF2A0BC)},
+    {"sun", "Golden Sun", 700, rgb(0x8A5A1C), rgb(0xF6D884)},
+    {"jade", "Jade Spring", 900, rgb(0x12302A), rgb(0x54D0A0)},
+    {"star", "Star River", 2000, rgb(0x2C1A6A), rgb(0x66D8FF)},
+}};
+
 struct ItemList {
     const Item* items;
     std::size_t count;
@@ -83,6 +99,7 @@ constexpr ItemList itemsOn(Shelf shelf) {
         case Shelf::kSky: return {kSkies.data(), kSkies.size()};
         case Shelf::kPack: return {kPacks.data(), kPacks.size()};
         case Shelf::kDrop: return {kDrops.data(), kDrops.size()};
+        case Shelf::kHair: return {kHairs.data(), kHairs.size()};
     }
     return {nullptr, 0};
 }

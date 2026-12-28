@@ -3,13 +3,19 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 
 #include "game/catalog.h"
+#include "game/skins.h"
 #include "ui/control_layout.h"
 
 namespace totoyo {
+
+// What a finish can be put on.
+enum class SkinKind { kOutfit, kGun, kBlade, kPack, kPet, kRide };
+constexpr std::size_t kSkinKinds = 6;
 
 // Everything the game remembers between starts.
 struct SaveData {
@@ -31,12 +37,33 @@ struct SaveData {
     bool showFps = false;
     int64_t lastGiftDay = -1;
     bool dataOffered = false;
+    std::map<std::string, std::size_t> skins;     // like "gun/1" to a place in kFinishes
+    std::size_t charm = 0;                        // a place in kCharms
+    int64_t lastFreeDraw = -1;
+    int drawsSinceBest = 0;                       // draws without a legendary prize
 
     std::size_t wornOn(Shelf shelf) const { return worn[static_cast<std::size_t>(shelf)]; }
     void wear(Shelf shelf, std::size_t item) { worn[static_cast<std::size_t>(shelf)] = item; }
     bool owns(Shelf shelf, std::size_t item) const;
     // Pays for the item and keeps it. Returns false, changing nothing, if there are too few coins.
     bool buy(Shelf shelf, std::size_t item);
+
+    // Finishes belong to the player and can be put on everything.
+    bool ownsFinish(std::size_t finish) const;
+    bool buyFinish(std::size_t finish);
+    void winFinish(std::size_t finish);
+    std::size_t finishOn(SkinKind kind, std::size_t item) const;
+    void setFinish(SkinKind kind, std::size_t item, std::size_t finish);
+    // All weapons, blades, backpacks, pets and vehicles at once. Clothes stay as they are.
+    void finishEverywhere(std::size_t finish);
+    static std::size_t itemsOf(SkinKind kind);
+    bool ownsCharm(std::size_t charm) const;
+    bool buyCharm(std::size_t charm);
+    void winCharm(std::size_t charm);
+    void win(Shelf shelf, std::size_t item);
+    void addCoins(int amount);
+    // What is worn now, for drawing.
+    Skins skinsNow() const;
 
     bool giftReady(int64_t today) const { return today > lastGiftDay; }
     void takeGift(int64_t today);

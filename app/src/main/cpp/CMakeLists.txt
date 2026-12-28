@@ -19,10 +19,13 @@ add_library(totoyo_game STATIC
     game/data_pack.cpp
     game/game.cpp
     game/inventory.cpp
+    game/lucky.cpp
+    game/lucky_screen.cpp
     game/match.cpp
     game/matchmaking.cpp
     game/save_data.cpp
     game/screens.cpp
+    game/skins_screen.cpp
     render/font.cpp
     render/mesh.cpp
     render/pictures.cpp
@@ -33,6 +36,7 @@ add_library(totoyo_game STATIC
     scenes/gear.cpp
     scenes/guns.cpp
     scenes/hero.cpp
+    scenes/hero_body.cpp
     scenes/hero_motion.cpp
     scenes/khmer.cpp
     scenes/lobby_scene.cpp

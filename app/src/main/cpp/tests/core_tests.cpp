@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -6,6 +8,7 @@
 #include "core/mat4.h"
 #include "game/data_pack.h"
 #include "game/matchmaking.h"
+#include "game/lucky.h"
 #include "game/save_data.h"
 #include "render/font.h"
 #include "render/mesh.h"
@@ -250,6 +253,64 @@ void damagedFontIsRefused() {
 
 }  // namespace
 
+// The draw keeps its promises: chances, a sure prize, nothing lost.
+void luckyDrawIsFair() {
+    LuckyDraw box(12345);
+    SaveData save;
+    int counts[4] = {0, 0, 0, 0};
+    int longest = 0;
+    int since = 0;
+    constexpr int kDraws = 40000;
+    for (int i = 0; i < kDraws; ++i) {
+        const int coins = save.coins = 1000;
+        const std::vector<Win> wins = box.draw(&save, 1);
+        CHECK(wins.size() == 1);
+        const Win& win = wins[0];
+        ++counts[static_cast<int>(win.prize.quality)];
+        since = win.prize.quality >= Quality::kLegendary ? 0 : since + 1;
+        longest = std::max(longest, since);
+        CHECK(save.coins == coins + win.coins);
+        CHECK(win.fresh || win.coins >= 20);
+    }
+    CHECK(longest < LuckyDraw::kSure);
+    int sum = 0;
+    for (int i = 0; i < 4; ++i) {
+        const float part = 100.0f * static_cast<float>(counts[i]) / kDraws;
+        CHECK(std::fabs(part - static_cast<float>(LuckyDraw::kChances[i])) < 1.2f);
+        sum += LuckyDraw::kChances[i];
+    }
+    CHECK(sum == 100);
+    // After so many draws everything is there.
+    for (const Prize& prize : LuckyDraw::prizes()) {
+        CHECK(prize.kind == Prize::Kind::kCoins || (prize.kind == Prize::Kind::kFinish && save.ownsFinish(prize.item)) ||
+              (prize.kind == Prize::Kind::kCharm && save.ownsCharm(prize.item)) || (prize.kind == Prize::Kind::kItem && save.owns(prize.shelf, prize.item)));
+    }
+    // Ten at once are ten different things.
+    SaveData fresh;
+    for (const Win& a : box.draw(&fresh, 10)) {
+        CHECK(a.prize.price > 0);
+    }
+}
+
+void skinsAreKept() {
+    SaveData save;
+    save.coins = 10000;
+    CHECK(save.buyFinish(14) && save.coins == 10000 - kFinishes[14].price);
+    save.setFinish(SkinKind::kGun, 1, 14);
+    save.setFinish(SkinKind::kRide, 1, 1);
+    CHECK(save.buyCharm(4));
+    save.charm = 4;
+    CHECK(save.buy(Shelf::kHair, 3));
+    save.wear(Shelf::kHair, 3);
+    const SaveData copy = SaveData::fromText(save.toText());
+    CHECK(copy.finishOn(SkinKind::kGun, 1) == 14 && copy.finishOn(SkinKind::kRide, 1) == 1 && copy.finishOn(SkinKind::kGun, 2) == 0);
+    CHECK(copy.charm == 4 && copy.wornOn(Shelf::kHair) == 3 && copy.coins == save.coins);
+    CHECK(copy.skinsNow().guns[1] != nullptr && std::string(copy.skinsNow().guns[1]->id) == kFinishes[14].id && copy.skinsNow().guns[2] == nullptr);
+    // A finish that was never bought cannot come from a changed file.
+    CHECK(SaveData::fromText("version=1\nskin=gun/1:galaxy\ncharm=moon\n").finishOn(SkinKind::kGun, 1) == 0);
+    CHECK(SaveData::fromText("version=1\ncharm=moon\n").charm == 0);
+}
+
 int main(int, char** argv) {
     const std::string folder = argv[1];
     clockMeasuresNormalFrames();
@@ -264,6 +325,8 @@ int main(int, char** argv) {
     damagedSaveStillLoads();
     buyingNeedsEnoughCoins();
     giftComesOncePerDay();
+    luckyDrawIsFair();
+    skinsAreKept();
     saveFileIsWritten(folder);
     matchmakingFillsAndCancels();
     damagedPacksAreRefused(folder);

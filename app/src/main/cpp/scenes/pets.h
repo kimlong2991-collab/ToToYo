@@ -12,7 +12,7 @@ class Pet {
 public:
     void build(std::size_t index);
     void destroy();
-    void draw(SceneRenderer& renderer, const Mat4& place, float seconds) const;
+    void draw(SceneRenderer& renderer, const Mat4& place, float seconds, const Finish* finish = nullptr) const;
 
 private:
     Mesh body_;

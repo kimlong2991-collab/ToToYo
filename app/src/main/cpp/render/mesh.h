@@ -35,6 +35,8 @@ public:
     void material(Material material) { material_ = material; }
     void paintGlowing(Color color) { paint(color, 1.0f); }
     void place(const Mat4& transform) { transform_ = transform; }
+    // Round shapes and sheets get this part of their points, for models that are seen from far away.
+    void fineness(float part) { fineness_ = part; }
 
     // taper is the size of the top compared with the bottom.
     void box(Vec3 center, Vec3 size, float taperX = 1.0f, float taperZ = 1.0f);
@@ -58,6 +60,10 @@ public:
         Color color;
     };
     void corners(const Corner& a, const Corner& b, const Corner& c);
+    // Free smooth surface: shape and color are asked for with u and v from 0 to 1. It looks towards
+    // the side from which u goes right and v goes up. thick > 0 adds a back that far behind it.
+    void sheet(const std::function<Vec3(float u, float v)>& shape, const std::function<Color(float u, float v)>& color,
+               int slices, int stacks, float thick = 0.0f, float glow = 0.0f);
     // Two-sided picture of a leafy twig. Light treats it as part of a round crown around middle.
     void leafCard(Vec3 center, Vec3 right, Vec3 up, Vec3 middle);
 
@@ -76,6 +82,9 @@ private:
     std::vector<MeshVertex> vertices_;
     std::vector<uint32_t> indices_;
     Mat4 transform_ = Mat4::identity();
+    int fine(int wanted, int least) const;
+
+    float fineness_ = 1.0f;
     Color color_{255, 255, 255, 0};
     Material material_ = Material::kPlain;
 };

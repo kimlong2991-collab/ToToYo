@@ -9,12 +9,12 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 
-const Color kGrass = rgb(0x4E9A35);
-const Color kGrassLight = rgb(0x84B943);
-const Color kSand = rgb(0xD8C08C);
-const Color kRoad = rgb(0x9E8159);
-const Color kRock = rgb(0x8C8A92);
-const Color kSeabed = rgb(0xCDBB88);
+const Color kGrass = rgb(0x5A7238);
+const Color kGrassLight = rgb(0x8A9450);
+const Color kSand = rgb(0xC9B48E);
+const Color kRoad = rgb(0x8C7A60);
+const Color kRock = rgb(0x84827E);
+const Color kSeabed = rgb(0xB8A884);
 
 struct Road {
     float x0, z0, x1, z1;
@@ -118,7 +118,7 @@ public:
             at = o.to;
             // Wooden frame that stands out a little on both sides.
             const auto frame = [&](float a, float b, float y0, float y1, float deep) {
-                const Color paint = shutters ? rgb(0x6E3A22) : rgb(0xF3EEE4);
+                const Color paint = shutters ? rgb(0x6E3A22) : rgb(0xDCD6CA);
                 if (alongX) {
                     trim({a, y0, across - deep}, {b, y1, across + deep}, paint, Material::kWood);
                 } else {
@@ -155,6 +155,24 @@ public:
                 const float bar = bottom + o.bottom + (o.top - o.bottom) * 0.62f;
                 frame(o.from, o.to, bar - 0.025f, bar + 0.025f, 0.045f);
                 pane(alongX, across, o.from, o.to, bottom + o.bottom, bottom + o.top);
+                // Curtains hang inside, a little to each side.
+                const float in = across > 0.0f ? -0.19f : 0.19f;
+                const Color cloths[] = {rgb(0xB9A88C), rgb(0x8C5A50), rgb(0x6C7E8C), rgb(0xC8C2B4)};
+                const Color cloth = cloths[static_cast<std::size_t>(std::fabs(o.from * 3.7f + bottom + across)) % 4];
+                const float wide = (o.to - o.from) * 0.20f;
+                for (int side = 0; side < 2; ++side) {
+                    for (int fold = 0; fold < 3; ++fold) {
+                        const float a = (side == 0 ? o.from - 0.06f : o.to + 0.06f - wide) + wide * static_cast<float>(fold) / 3.0f;
+                        const float b = a + wide / 3.0f;
+                        const float deep = fold == 1 ? 0.035f : 0.015f;
+                        const Color shade = fold == 1 ? cloth : mix(cloth, rgb(0x30281E), 0.22f);
+                        if (alongX) {
+                            trim({a, bottom + o.bottom - 0.12f, across + in - deep}, {b, bottom + o.top + 0.06f, across + in + deep}, shade, Material::kCloth);
+                        } else {
+                            trim({across + in - deep, bottom + o.bottom - 0.12f, a}, {across + in + deep, bottom + o.top + 0.06f, b}, shade, Material::kCloth);
+                        }
+                    }
+                }
             }
         }
         piece(at, to, bottom, top);
@@ -283,13 +301,13 @@ Color WorldMap::groundColor(float x, float z) const {
         return mix(kSeabed, rgb(0x5C8F9E), std::min(1.0f, -height * 0.12f));
     }
     if (height < 1.5f) {
-        return mix(kSand, rgb(0xE8D3A0), speck * 0.4f);
+        return mix(kSand, rgb(0xD6C4A0), speck * 0.4f);
     }
     if (roadDistance(x, z) < 3.4f) {
-        return mix(kRoad, rgb(0xB09068), speck * 0.5f);
+        return mix(kRoad, rgb(0x9C8A70), speck * 0.5f);
     }
     if (groundNormalAt(x, z).y < 0.80f) {
-        return mix(kRock, rgb(0xA6A3AC), speck * 0.5f);
+        return mix(kRock, rgb(0x9C9A94), speck * 0.5f);
     }
     for (const Place& place : places_) {
         const float d = std::hypot(x - place.x, z - place.z);
@@ -586,12 +604,12 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
     constexpr float kSlab = 0.2f;
     constexpr int kSteps = 12;
     constexpr float kTread = 0.30f;
-    const Color walls[] = {rgb(0xEDE3D0), rgb(0xE6C6A2), rgb(0xC3D3DC), rgb(0xDDBDB4), rgb(0xCBD6B8)};
-    const Color roofs[] = {rgb(0xC4513D), rgb(0x3F74AE), rgb(0xD08F38), rgb(0x4A8F74)};
+    const Color walls[] = {rgb(0xD8D0C0), rgb(0xC9AF90), rgb(0xB4BCC0), rgb(0xC4A89C), rgb(0xBCBCA4)};
+    const Color roofs[] = {rgb(0x8E4636), rgb(0x4C5C6A), rgb(0x9C7444), rgb(0x586A5C)};
     const Color wall = walls[static_cast<int>(random() * 5.0f)];
     const Color roof = roofs[static_cast<int>(random() * 4.0f)];
     const Color wood = rgb(0xB98A5E);
-    const Color stone = rgb(0xB9B4CC);
+    const Color stone = rgb(0xA8A6A0);
 
     const float hx = width * 0.5f;
     const float hz = depth * 0.5f;
@@ -667,7 +685,7 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
         const float r = random();
         material_ = Material::kWood;
         if (r < 0.6f) {
-            plan.block({hx - 1.15f, y, hz - 2.3f}, {hx - 0.2f, y + 0.55f, hz - 0.35f}, rgb(0x5A86C8));
+            plan.block({hx - 1.15f, y, hz - 2.3f}, {hx - 0.2f, y + 0.55f, hz - 0.35f}, rgb(0x54708C));
             plan.block({hx - 1.15f, y + 0.55f, hz - 0.85f}, {hx - 0.2f, y + 0.70f, hz - 0.40f},
                        rgb(0xF7F7FF));
         } else {
@@ -679,7 +697,7 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
     const float roofTop = kStorey * static_cast<float>(storeys);
     material_ = Material::kPlaster;
     // Stone corners, a plinth and a molding under the roof give the walls some depth.
-    const Color corner = mix(wall, rgb(0x8E8A9C), 0.55f);
+    const Color corner = mix(wall, rgb(0x86847E), 0.55f);
     for (const float sx : {-1.0f, 1.0f}) {
         for (const float sz : {-1.0f, 1.0f}) {
             const float cx = sx * hx;
@@ -694,6 +712,77 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
         plan.trim({-hx, roofTop - kSlab - 0.22f, sz * hz - 0.15f}, {hx, roofTop - kSlab, sz * hz + 0.15f},
                   corner, Material::kPlaster);
     }
+    // A darker base against rain from the ground, and a line of stone between the floors.
+    const Color base = mix(wall, rgb(0x54504A), 0.60f);
+    const float doorAt = hx * 0.35f;
+    for (const float sx : {-1.0f, 1.0f}) {
+        plan.trim({sx * hx - 0.145f, 0.0f, -hz}, {sx * hx + 0.145f, 0.42f, hz}, base, Material::kStone);
+    }
+    plan.trim({-hx, 0.0f, -hz - 0.145f}, {hx, 0.42f, -hz + 0.145f}, base, Material::kStone);
+    plan.trim({-hx, 0.0f, hz - 0.145f}, {doorAt - 0.90f, 0.42f, hz + 0.145f}, base, Material::kStone);
+    plan.trim({doorAt + 0.90f, 0.0f, hz - 0.145f}, {hx, 0.42f, hz + 0.145f}, base, Material::kStone);
+    const Color iron = rgb(0x2E3034);
+    const Color zinc = rgb(0x9AA0A4);
+    for (int s = 1; s < storeys; ++s) {
+        const float y = kStorey * static_cast<float>(s);
+        for (const float side : {-1.0f, 1.0f}) {
+            plan.trim({-hx - 0.17f, y - 0.20f, side * hz - 0.17f}, {hx + 0.17f, y - 0.04f, side * hz + 0.17f}, corner, Material::kStone);
+            plan.trim({side * hx - 0.17f, y - 0.20f, -hz}, {side * hx + 0.17f, y - 0.04f, hz}, corner, Material::kStone);
+        }
+        // A small balcony with an iron rail in front of a window.
+        const float middle = s % 2 == 1 ? -hx * 0.18f : -hx * 0.66f;
+        const float a = middle - 1.10f;
+        const float b = middle + 1.10f;
+        const float out = hz + 0.72f;
+        plan.trim({a, y - 0.12f, hz}, {b, y + 0.02f, out}, stone, Material::kStone);
+        for (const float at : {a + 0.25f, b - 0.40f}) {
+            plan.trim({at, y - 0.42f, hz}, {at + 0.15f, y - 0.12f, hz + 0.45f}, corner, Material::kStone);
+        }
+        plan.trim({a, y + 0.90f, out - 0.05f}, {b, y + 0.95f, out}, iron, Material::kMetal);
+        for (const float at : {a, b - 0.04f}) {
+            plan.trim({at, y + 0.90f, hz}, {at + 0.04f, y + 0.95f, out}, iron, Material::kMetal);
+        }
+        for (int i = 0; i <= 14; ++i) {
+            const float at = a + 0.01f + (b - a - 0.04f) * static_cast<float>(i) / 14.0f;
+            plan.trim({at, y + 0.02f, out - 0.035f}, {at + 0.02f, y + 0.90f, out - 0.015f}, iron, Material::kMetal);
+        }
+    }
+    // A roof of tiles over the door.
+    for (int i = 0; i < 4; ++i) {
+        const float k = static_cast<float>(i);
+        plan.trim({doorAt - 1.25f, 2.92f - 0.10f * k, hz + 0.26f * k}, {doorAt + 1.25f, 3.00f - 0.10f * k, hz + 0.26f * k + 0.34f}, i % 2 == 0 ? roof : mix(roof, rgb(0x201814), 0.16f), Material::kStone);
+    }
+    for (const float at : {doorAt - 1.10f, doorAt + 1.02f}) {
+        plan.trim({at, 2.45f, hz}, {at + 0.08f, 2.54f, hz + 0.85f}, wood, Material::kWood);
+        plan.trim({at, 2.05f, hz}, {at + 0.08f, 2.90f, hz + 0.10f}, wood, Material::kWood);
+    }
+    // Rain pipes, air conditioners with their fan, and a lamp beside the door.
+    plan.trim({-hx + 0.24f, 0.10f, hz + 0.12f}, {-hx + 0.35f, roofTop, hz + 0.23f}, zinc, Material::kMetal);
+    plan.trim({hx - 0.35f, 0.10f, -hz - 0.23f}, {hx - 0.24f, roofTop, -hz - 0.12f}, zinc, Material::kMetal);
+    for (int s = 0; s < storeys; ++s) {
+        const float y = kStorey * static_cast<float>(s) + 0.35f;
+        const float at = s % 2 == 0 ? -hz * 0.28f : hz * 0.86f;
+        plan.trim({-hx - 0.52f, y, at - 0.42f}, {-hx - 0.12f, y + 0.56f, at + 0.42f}, rgb(0xC9CAC6), Material::kMetal);
+        plan.trim({-hx - 0.545f, y + 0.07f, at - 0.32f}, {-hx - 0.52f, y + 0.49f, at + 0.12f}, iron, Material::kMetal);
+        plan.trim({-hx - 0.18f, y + 0.56f, at + 0.30f}, {-hx - 0.12f, y + 1.20f, at + 0.36f}, zinc, Material::kMetal);
+    }
+    plan.trim({doorAt + 1.02f, 1.78f, hz + 0.10f}, {doorAt + 1.16f, 2.00f, hz + 0.24f}, rgb(0xF0D8A0), Material::kFloor);
+    if (climbable) {
+        // A water tank on short legs, and an antenna.
+        const float tx = -hx + 1.1f;
+        const float tz = hz - 1.1f;
+        material_ = Material::kMetal;
+        plan.block({tx - 0.62f, roofTop, tz - 0.62f}, {tx + 0.62f, roofTop + 0.30f, tz + 0.62f}, iron);
+        plan.block({tx - 0.55f, roofTop + 0.30f, tz - 0.55f}, {tx + 0.55f, roofTop + 1.45f, tz + 0.55f}, zinc);
+        plan.trim({tx - 0.58f, roofTop + 0.62f, tz - 0.58f}, {tx + 0.58f, roofTop + 0.68f, tz + 0.58f}, mix(zinc, iron, 0.4f), Material::kMetal);
+        plan.trim({tx - 0.58f, roofTop + 1.08f, tz - 0.58f}, {tx + 0.58f, roofTop + 1.14f, tz + 0.58f}, mix(zinc, iron, 0.4f), Material::kMetal);
+        plan.trim({hx - 0.02f, roofTop, hz - 0.02f}, {hx + 0.03f, roofTop + 3.0f, hz + 0.03f}, iron, Material::kMetal);
+        for (int i = 0; i < 4; ++i) {
+            const float y = roofTop + 2.2f + 0.2f * static_cast<float>(i);
+            plan.trim({hx - 0.42f + 0.06f * static_cast<float>(i), y, hz}, {hx + 0.42f - 0.06f * static_cast<float>(i), y + 0.02f, hz + 0.02f}, iron, Material::kMetal);
+        }
+        material_ = Material::kPlaster;
+    }
     if (climbable) {
         plan.loot({hx * 0.45f, roofTop, hz * 0.35f});
         // Low wall around the roof.
@@ -705,10 +794,23 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
         plan.block({-a, roofTop, -b + 0.2f}, {-a + 0.2f, roofTop + 0.75f, b - 0.2f}, edge);
         plan.block({a - 0.2f, roofTop, -b + 0.2f}, {a, roofTop + 0.75f, b - 0.2f}, edge);
     } else {
-        plan.block({-hx * 0.75f, roofTop, -hz * 0.7f}, {hx * 0.75f, roofTop + 0.45f, hz * 0.7f},
-                   mix(roof, rgb(0xFFFFFF), 0.18f));
-        plan.block({hx * 0.35f, roofTop, -hz * 0.95f}, {hx * 0.35f + 0.6f, roofTop + 1.3f, -hz * 0.95f + 0.6f},
-                   stone);
+        // Rows of tiles, each one a little further in, up to the ridge.
+        constexpr int kRows = 13;
+        const float in = (hz + 0.55f) / (static_cast<float>(kRows) + 0.6f);
+        material_ = Material::kStone;
+        for (int i = 0; i < kRows; ++i) {
+            const float k = static_cast<float>(i);
+            const float low = roofTop + 0.165f * k;
+            const float ax = hx + 0.55f - in * k * 0.72f;
+            const float az = hz + 0.55f - in * k;
+            plan.block({-ax, i == 0 ? low - 0.04f : low - 0.01f, -az}, {ax, low + 0.165f, az}, i % 2 == 0 ? roof : mix(roof, rgb(0x201814), 0.13f));
+        }
+        const float ridge = roofTop + 0.165f * static_cast<float>(kRows);
+        const float ax = hx + 0.55f - in * static_cast<float>(kRows - 1) * 0.72f;
+        plan.trim({-ax, ridge - 0.02f, -0.14f}, {ax, ridge + 0.12f, 0.14f}, mix(roof, rgb(0x201814), 0.30f), Material::kStone);
+        // Chimney of bricks.
+        plan.block({hx * 0.42f, roofTop, -hz * 0.62f}, {hx * 0.42f + 0.62f, ridge + 0.35f, -hz * 0.62f + 0.62f}, rgb(0x8C5442));
+        plan.trim({hx * 0.42f - 0.06f, ridge + 0.35f, -hz * 0.62f - 0.06f}, {hx * 0.42f + 0.68f, ridge + 0.47f, -hz * 0.62f + 0.68f}, stone, Material::kStone);
     }
     const bool sideways = (quarterTurns & 1) != 0;
     const float outX = sideways ? hz : hx;
@@ -722,13 +824,13 @@ void WorldMap::warehouse(float x, float z, int quarterTurns) {
     constexpr float kWidth = 9.0f;
     constexpr float kDepth = 6.5f;
     constexpr float kHeight = 5.6f;
-    const Color wall = random() < 0.5f ? rgb(0x7FA6C9) : rgb(0xC98F7F);
-    const Color roof = rgb(0x5B6A8C);
+    const Color wall = random() < 0.5f ? rgb(0x7C8C98) : rgb(0xA47C6C);
+    const Color roof = rgb(0x566068);
     const float ground = groundAt(x, z);
     const BuildingPlan plan(*this, {x, ground + 0.12f, z}, quarterTurns);
     material_ = Material::kPlaster;
     plan.block({-kWidth - 0.2f, -1.6f, -kDepth - 0.2f}, {kWidth + 0.2f, 0.0f, kDepth + 0.2f},
-               rgb(0xB9B4CC));
+               rgb(0xA8A6A0));
     plan.wall(true, kDepth, -kWidth, kWidth, 0.0f, kHeight, {{-2.2f, 2.2f, 0.0f, 3.6f}}, wall);
     plan.wall(true, -kDepth, -kWidth, kWidth, 0.0f, kHeight, {{-2.2f, 2.2f, 0.0f, 3.6f}}, wall);
     plan.wall(false, -kWidth, -kDepth, kDepth, 0.0f, kHeight,
@@ -749,7 +851,7 @@ void WorldMap::warehouse(float x, float z, int quarterTurns) {
     plan.block({-5.8f, 0.0f, -5.6f}, {-4.4f, 1.1f, -4.2f}, mix(crate, rgb(0xFFFFFF), 0.15f));
     plan.block({-7.6f, 1.4f, -5.4f}, {-6.4f, 2.5f, -4.2f}, mix(crate, rgb(0xFFFFFF), 0.15f));
     plan.block({5.2f, 0.0f, 3.2f}, {7.6f, 1.2f, 5.6f}, crate);
-    plan.block({-7.8f, 0.0f, 3.0f}, {-7.2f, 2.2f, 5.8f}, rgb(0x5B6A8C));
+    plan.block({-7.8f, 0.0f, 3.0f}, {-7.2f, 2.2f, 5.8f}, rgb(0x566068));
     const bool sideways = (quarterTurns & 1) != 0;
     const float outX = sideways ? kDepth : kWidth;
     const float outZ = sideways ? kWidth : kDepth;
@@ -812,7 +914,7 @@ void WorldMap::buildHarbor(const Place& place) {
     warehouse(place.x + 6.0f, place.z - 20.0f, 0);
     warehouse(place.x + 24.0f, place.z + 6.0f, 1);
     // Containers in rows, some two high.
-    const Color colors[] = {rgb(0xE8604C), rgb(0x3E8EDE), rgb(0xF2A93B), rgb(0x46B08C), rgb(0x8A5CF0)};
+    const Color colors[] = {rgb(0xA44434), rgb(0x3C6A94), rgb(0xB8843A), rgb(0x4C7C68), rgb(0x6A6E78)};
     for (int row = 0; row < 3; ++row) {
         for (int i = 0; i < 4; ++i) {
             if (random() < 0.2f) {
@@ -853,9 +955,9 @@ void WorldMap::buildHarbor(const Place& place) {
 
 void WorldMap::buildTemple(const Place& place) {
     // Wide low steps, a colonnade and five towers. Every step can be walked up.
-    const Color stone = rgb(0xC6B7C6);
-    const Color dark = rgb(0x9A8AA8);
-    const Color light = rgb(0xE0D4DA);
+    const Color stone = rgb(0xA8A294);
+    const Color dark = rgb(0x7C766C);
+    const Color light = rgb(0xC4BCAC);
     const float ground = groundAt(place.x, place.z);
     const BuildingPlan plan(*this, {place.x, ground, place.z}, 0);
     constexpr float kRise = 0.36f;
@@ -941,7 +1043,7 @@ void WorldMap::buildCamp(const Place& place) {
     material_ = Material::kWood;
     const float ground = groundAt(place.x, place.z);
     addBlock({place.x - 0.7f, ground - 0.2f, place.z - 0.7f}, {place.x + 0.7f, ground + 0.22f, place.z + 0.7f},
-             rgb(0x7B7690));
+             rgb(0x74726C));
     for (int i = 0; i < 4; ++i) {
         const float a = static_cast<float>(i) * kPi * 0.5f;
         const float x = place.x + std::cos(a) * 2.6f;
@@ -1195,7 +1297,7 @@ void WorldMap::khmerHouse(float x, float z, int quarterTurns) {
     for (const float px : {-4.35f, -1.45f, 1.45f, 4.35f}) {
         for (const float pz : {-3.45f, -1.0f, 1.45f, 3.60f}) {
             material_ = Material::kStone;
-            plan.block({px - 0.26f, -0.6f, pz - 0.26f}, {px + 0.26f, 0.30f, pz + 0.26f}, rgb(0x8C8A92));
+            plan.block({px - 0.26f, -0.6f, pz - 0.26f}, {px + 0.26f, 0.30f, pz + 0.26f}, rgb(0x84827E));
             material_ = Material::kWood;
             // The posts of the porch go up to the roof.
             const bool high = pz > 3.0f;

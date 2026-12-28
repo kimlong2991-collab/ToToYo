@@ -67,6 +67,9 @@ public:
     void setPicture(GLuint texture);
     // u and v go from 0 to 1. A see-through color makes the picture see-through too.
     void picture(Rect rect, float u0, float v0, float u1, float v1, Color color = {});
+    // Until unclip nothing is drawn outside of the rect.
+    void clip(Rect rect);
+    void unclip();
     // Round cut-out around a place in the picture.
     void pictureCircle(float centerX, float centerY, float radius, float u, float v, float reach);
 

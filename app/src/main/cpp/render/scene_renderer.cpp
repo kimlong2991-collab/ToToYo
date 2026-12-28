@@ -37,6 +37,12 @@ uniform vec2 uFog;
 uniform mat4 uShadowMatrix;
 uniform highp sampler2DShadow uShadowMap;
 uniform float uShadowTexel;
+// Light is added up as real light, then a film curve brings it back to what a screen can show.
+vec3 toLight(vec3 color) { return color * color; }
+vec3 film(vec3 x) {
+    x *= 0.92;
+    return sqrt(clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0));
+}
 // 1 in the sun, 0 behind something.
 float sunlight(vec3 world, vec3 normal) {
     if (uShadowTexel <= 0.0) return 1.0;
@@ -53,7 +59,9 @@ float sunlight(vec3 world, vec3 normal) {
     return mix(1.0, lit * 0.25, inside);
 }
 vec3 fogged(vec3 color, float far) {
-    return mix(color, uLow, smoothstep(uFog.x, uFog.y, far) * 0.88);
+    // Air gets thick slowly at first, like haze on a warm day.
+    float t = clamp((far - uFog.x * 0.35) / uFog.y, 0.0, 1.0);
+    return mix(color, uLow, (1.0 - exp(-t * 2.6)) * 0.94);
 }
 )";
 
@@ -87,9 +95,9 @@ uniform sampler2D uNoise;
 out vec4 fragColor;
 // Heaped clouds: large shapes with smaller and smaller puffs on top.
 float heap(vec2 p) {
-    float d = textureLod(uNoise, p, 0.0).r * 0.50 + textureLod(uNoise, p * 2.0 + 0.3, 0.0).r * 0.27 +
+    float d = textureLod(uNoise, p, 0.0).r * 0.46 + textureLod(uNoise, p * 2.0 + 0.3, 0.0).r * 0.27 +
               textureLod(uNoise, p * 4.0 + 0.7, 0.0).r * 0.15 +
-              textureLod(uNoise, p * 8.0, 0.0).r * 0.08;
+              textureLod(uNoise, p * 11.0, 0.0).r * 0.12;
     return d;
 }
 void main() {
@@ -107,23 +115,26 @@ void main() {
         color = mix(color, uTop, smoothstep(0.30, 0.39, angle));
         color += uLow * pow(sun, 60.0) * 0.12;
     } else {
-        color = mix(uLow, uTop, pow(up, 0.50));
-        color = mix(color, uLow * 1.04, exp(-up * 14.0) * 0.6);
+        color = mix(uLow, uTop, 1.0 - exp(-up * 3.2));
+        color = mix(color, mix(uLow, vec3(0.93, 0.94, 0.95), 0.45), exp(-up * 11.0) * 0.75);
         // Low clouds stand upright like towers, so the height is stretched near the horizon.
         // Exactly two pictures around, so the end meets the beginning.
-        vec2 p = vec2(atan(d.x, -d.z) * 0.3183099, d.y * 0.62) + vec2(uTime * 0.0007, 0.0);
-        vec2 sunStep = vec2(-0.010, 0.022);
+        vec2 p = vec2(atan(d.x, -d.z) * 0.3183099, d.y * 0.80) + vec2(uTime * 0.0005, 0.0);
+        vec2 sunStep = vec2(-0.008, 0.020);
         float here = heap(p);
-        float edge = mix(0.50, 0.66, smoothstep(0.05, 0.75, up));
-        float cover = smoothstep(edge, edge + 0.045, here) * smoothstep(0.0, 0.05, d.y);
-        float thick = smoothstep(edge, edge + 0.24, here);
-        float lit = clamp((here - heap(p + sunStep)) * 6.0 + 0.58, 0.0, 1.0);
-        vec3 shade = mix(uCloud * vec3(0.62, 0.74, 0.95), uCloud * 1.03, lit);
-        shade = mix(shade, uCloud * 1.05, (1.0 - thick) * 0.45);
-        color = mix(color, shade, cover * 0.97);
-        color += vec3(1.0, 0.93, 0.75) *
-                 (smoothstep(0.9980, 0.9988, sun) + pow(sun, 220.0) * 0.55 + pow(sun, 18.0) * 0.16) *
-                 (1.0 - cover * 0.75);
+        float edge = mix(0.47, 0.62, smoothstep(0.05, 0.75, up));
+        float cover = smoothstep(edge, edge + 0.17, here) * smoothstep(0.0, 0.10, d.y);
+        float thick = smoothstep(edge + 0.05, edge + 0.34, here);
+        float lit = clamp((here - heap(p + sunStep)) * 4.2 + 0.62, 0.0, 1.0);
+        vec3 shade = mix(uCloud * vec3(0.66, 0.71, 0.78), uCloud * 0.99, lit);
+        shade = mix(uCloud, shade, 0.35 + 0.65 * thick);
+        // Thin high streaks.
+        float streak = textureLod(uNoise, vec2(p.x * 1.5 + p.y, p.y * 7.0), 0.0).r;
+        color = mix(color, uCloud * 0.97, smoothstep(0.55, 0.95, streak) * smoothstep(0.12, 0.5, up) * 0.30);
+        color = mix(color, shade, cover * 0.94);
+        color += vec3(1.0, 0.94, 0.80) *
+                 (smoothstep(0.9990, 0.9996, sun) + pow(sun, 600.0) * 0.45 + pow(sun, 24.0) * 0.13) *
+                 (1.0 - cover * 0.8);
     }
     fragColor = vec4(color, 1.0);
 }
@@ -172,15 +183,15 @@ void main() {
     }
     vec3 shallow = mix(uDeep, uShine, 0.34);
     vec3 body = mix(shallow, uDeep, smoothstep(0.2, 6.5, depth));
-    body *= 0.86 + 0.28 * a.r;
+    body *= (0.80 + 0.28 * a.r) * mix(0.55, 1.0, clamp(uLight.r, 0.0, 1.0));
 
     // Flat views mirror the sky, steep views look into the water.
-    float mirror = 0.03 + 0.80 * pow(1.0 - max(dot(n, v), 0.0), 4.0);
+    float mirror = 0.04 + 0.90 * pow(1.0 - max(dot(n, v), 0.0), 4.0);
     vec3 r = reflect(-v, n);
     vec3 reflected = mix(uLow, uTop, pow(clamp(r.y, 0.0, 1.0), 0.55));
     vec3 color = mix(body, reflected, clamp(mirror, 0.0, 0.85));
 
-    float shine = pow(max(dot(normalize(uSun + v), n), 0.0), 160.0);
+    float shine = pow(max(dot(normalize(uSun + v), n), 0.0), 260.0);
     color += uLight * shine * 1.1;
     float crest = smoothstep(0.62, 0.78, a.r * 0.55 + c.g * 0.45) * calm;
     color += uShine * crest * 0.06;
@@ -191,7 +202,7 @@ void main() {
     foam *= smoothstep(0.30, 0.62, c.r + 0.22);
     color = mix(color, uLight * vec3(0.96, 0.99, 1.0), clamp(foam, 0.0, 0.92));
 
-    color = mix(color, uLow, smoothstep(140.0, 1400.0, far));
+    color = fogged(color, far * 0.45);
     fragColor = vec4(color, 1.0);
 }
 )";
@@ -242,9 +253,116 @@ uniform vec3 uEye;
 uniform vec3 uTop;
 uniform float uOpacity;
 uniform float uTopmost;
+uniform float uTime;
+uniform float uRelief;
 uniform sampler2D uNoise;
 uniform sampler2D uLeaves;
+// The finish, see game/finishes.h.
+uniform int uFinish;
+uniform int uFinishOn;
+uniform vec3 uFinishDark;
+uniform vec3 uFinishMain;
+uniform vec3 uFinishLight;
+uniform vec2 uFinishForm;
 out vec4 fragColor;
+
+float soft(vec2 p) { return texture(uNoise, p).r; }
+
+// Color of the finish at a place on the model. glow says how much shines by itself.
+vec3 finishAt(vec2 p, out float glow) {
+    glow = 0.0;
+    vec2 q = p * uFinishForm.x;
+    float n = soft(q * 0.11);
+    if (uFinish == 1) return uFinishMain;
+    if (uFinish == 2) {
+        float a = soft(q * 0.075 + 0.13);
+        float b = soft(q * 0.095 + vec2(0.57, 0.31));
+        vec3 c = mix(uFinishMain, uFinishDark, smoothstep(0.53, 0.55, a));
+        return mix(c, uFinishLight, smoothstep(0.58, 0.60, b));
+    }
+    if (uFinish == 3) {
+        float wave = q.x + q.y * 0.35 + (n - 0.5) * 3.2;
+        float stripe = abs(fract(wave) - 0.5) * 2.0 + (soft(q * 0.31) - 0.5) * 0.7;
+        vec3 c = mix(uFinishMain, uFinishLight, smoothstep(0.4, 0.9, n));
+        return mix(uFinishDark, c, smoothstep(0.36, 0.44, stripe));
+    }
+    if (uFinish == 4) {
+        // Rows of overlapping round scales with a bright rim.
+        q.y *= 1.6;
+        float line = floor(q.y);
+        vec2 cell = vec2(fract(q.x + mod(line, 2.0) * 0.5) - 0.5, fract(q.y));
+        float d = length(vec2(cell.x * 1.25, cell.y - 0.18));
+        vec3 c = mix(uFinishMain * 1.25, uFinishDark, smoothstep(0.05, 0.72, d));
+        c = mix(c, uFinishLight, smoothstep(0.54, 0.60, d) * (1.0 - smoothstep(0.62, 0.70, d)) * 0.85);
+        return mix(c, uFinishMain, (n - 0.5) * 0.7);
+    }
+    if (uFinish == 5) {
+        vec2 cell = floor(q);
+        vec2 f = fract(q);
+        float weave = mod(cell.x + cell.y, 2.0) < 1.0 ? f.x : f.y;
+        vec3 c = mix(uFinishDark, uFinishMain, 0.25 + 0.75 * weave);
+        float band = smoothstep(0.47, 0.48, fract(q.x * 0.045 + q.y * 0.020)) * (1.0 - smoothstep(0.53, 0.54, fract(q.x * 0.045 + q.y * 0.020)));
+        return mix(c, uFinishLight, band);
+    }
+    if (uFinish == 6) {
+        float cut = smoothstep(0.0, 0.16, abs(soft(q * 0.13) - 0.5));
+        return mix(uFinishDark, mix(uFinishMain, uFinishLight, texture(uNoise, q * vec2(0.4, 0.05)).b * 0.5), 0.35 + 0.65 * cut);
+    }
+    if (uFinish == 7) {
+        float vein = abs(soft(q * 0.10) - soft(q * 0.17 + 0.4) * 0.6 - 0.2);
+        float thin = abs(soft(q * 0.23 + 0.7) - 0.5);
+        vec3 c = mix(uFinishDark, uFinishMain, 0.25 + 1.0 * n);
+        c = mix(uFinishLight, c, smoothstep(0.008, 0.030, vein));
+        return mix(mix(c, uFinishLight, 0.8), c, smoothstep(0.004, 0.016, thin));
+    }
+    if (uFinish == 8) {
+        float cloud = soft(q * 0.09 + vec2(uTime * 0.004, 0.0));
+        float dust = soft(q * 0.21 + 0.4);
+        vec3 c = mix(uFinishDark, uFinishMain, smoothstep(0.35, 0.75, cloud));
+        c = mix(c, uFinishLight, smoothstep(0.58, 0.92, cloud * 0.6 + dust * 0.5) * 0.75);
+        vec2 cell = floor(q * 3.4);
+        vec2 f = fract(q * 3.4) - 0.5;
+        float chance = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+        float star = (1.0 - smoothstep(0.03, 0.17, length(f))) * step(0.80, chance) * (0.55 + 0.45 * sin(uTime * 2.5 + chance * 90.0));
+        glow = clamp(star + smoothstep(0.62, 0.90, cloud) * 0.22, 0.0, 1.0);
+        return mix(c, vec3(1.0), star);
+    }
+    if (uFinish == 9) {
+        float crack = 1.0 - smoothstep(0.0, 0.055, abs(soft(q * 0.12) * 0.7 + soft(q * 0.27) * 0.3 - 0.5));
+        float pulse = 0.72 + 0.28 * sin(uTime * 1.6 + q.x * 0.8);
+        glow = crack * pulse;
+        vec3 c = mix(uFinishDark, uFinishMain, texture(uNoise, q * 0.5).g);
+        return mix(c, mix(uFinishLight, vec3(1.0, 0.86, 0.42), crack * crack * 0.7), crack);
+    }
+    if (uFinish == 10) {
+        vec2 cell = floor(q);
+        vec2 f = abs(fract(q) - 0.5);
+        float chance = fract(sin(dot(cell, vec2(41.3, 289.1))) * 43758.5453);
+        float line = chance < 0.5 ? f.x : f.y;
+        float on = (1.0 - smoothstep(0.035, 0.075, line)) * step(0.22, fract(chance * 7.0));
+        on = max(on, (1.0 - smoothstep(0.12, 0.17, length(f))) * step(0.7, fract(chance * 13.0)));
+        glow = on * (0.65 + 0.35 * sin(uTime * 3.0 - q.x * 0.7));
+        return mix(mix(uFinishDark, uFinishMain, n), uFinishLight, on);
+    }
+    if (uFinish == 11) {
+        vec2 cell = floor(q);
+        vec2 f = fract(q) - 0.5;
+        float chance = fract(sin(dot(cell, vec2(17.1, 61.7))) * 43758.5453);
+        f += (vec2(chance, fract(chance * 9.0)) - 0.5) * 0.35;
+        float a = atan(f.y, f.x) + chance * 6.28;
+        float flower = 0.20 + 0.11 * abs(cos(a * 2.5));
+        float on = (1.0 - smoothstep(flower - 0.03, flower, length(f))) * step(0.42, chance);
+        vec3 c = mix(uFinishMain, uFinishLight, smoothstep(0.55, 0.95, n) * 0.7);
+        c = mix(c, uFinishLight * mix(0.75, 1.15, length(f) * 4.0), on);
+        return mix(c, vec3(0.98, 0.86, 0.45), (1.0 - smoothstep(0.03, 0.06, length(f))) * on);
+    }
+    float split = 1.0 - smoothstep(0.0, 0.030, abs(soft(q * 0.12) - 0.5));
+    float fine = 1.0 - smoothstep(0.0, 0.020, abs(soft(q * 0.31 + 0.2) - 0.5));
+    vec3 c = mix(uFinishDark, uFinishMain, 0.3 + 0.9 * n);
+    glow = split * 0.35;
+    return mix(c, uFinishLight, clamp(split + fine * 0.5, 0.0, 1.0));
+}
+
 void main() {
 #ifndef SOLID
     // A reflection ends at the mirror.
@@ -255,122 +373,197 @@ void main() {
     float far = length(toEye);
     vec3 v = toEye / far;
     vec3 base = vColor.rgb;
+    float ownGlow = vColor.a;
 
     // Flat place on the surface for the detail pictures.
     vec3 side = abs(vLocalNormal);
     vec2 p = side.y > max(side.x, side.z) ? vLocal.xz : (side.x > side.z ? vLocal.zy : vLocal.xy);
-    float shine = 0.0;
-    float polish = 24.0;
-    float softness = 0.30;
-    float back = 0.0;
+    float detail = 1.0 - smoothstep(18.0, 90.0, far);
+    float metal = 0.0;
+    float rough = 0.85;
+    float back = 0.0;      // light that comes through, for leaves
+    float relief = 0.0;    // height of the surface in meters
+    float rich = 0.80;     // how strong colors are. Real things are less colorful than paint
     if (vMaterial == 1) {
-        vec4 wide = texture(uNoise, p * 0.021);
+        vec4 wide = texture(uNoise, p * 0.019);
         vec4 near = texture(uNoise, p * 0.17);
         vec4 fine = texture(uNoise, p * 0.71);
-        float detail = 1.0 - smoothstep(20.0, 110.0, far);
-        base *= 0.80 + 0.40 * wide.r;
-        base *= mix(1.0, 0.68 + 0.36 * near.r + 0.28 * fine.g, detail);
-        base += vec3(0.05, 0.05, -0.01) * (near.g - 0.5) * detail;
-        softness = 0.55;
+        base *= 0.74 + 0.46 * wide.r;
+        // Dry patches and bare earth between the plants.
+        base = mix(base, base * vec3(1.18, 0.98, 0.70), smoothstep(0.45, 0.85, texture(uNoise, p * 0.007 + 0.3).r) * 0.8);
+        base *= mix(1.0, 0.56 + 0.48 * near.r + 0.42 * fine.g, detail);
+        relief = (near.r * 0.10 + fine.g * 0.030);
+        rough = 0.95;
     } else if (vMaterial == 2) {
         vec4 near = texture(uNoise, p * 0.23);
         vec4 fine = texture(uNoise, p * 0.9);
-        base *= 0.72 + 0.34 * near.r + 0.20 * fine.g;
-        base *= 0.80 + 0.20 * near.a;
-        shine = 0.05;
+        base *= 0.62 + 0.42 * near.r + 0.30 * fine.g;
+        base *= 0.72 + 0.28 * near.a;
+        relief = near.r * 0.10 + fine.g * 0.022 + near.a * 0.018;
+        rough = 0.80;
     } else if (vMaterial == 3) {
         vec4 grain = texture(uNoise, vec2(p.x * 0.22, p.y * 0.95));
-        base *= 0.70 + 0.45 * grain.b + 0.12 * texture(uNoise, p * 0.8).g;
-        base *= 0.78 + 0.22 * smoothstep(0.0, 0.07, abs(fract(p.y * 3.1) - 0.5));
+        vec4 fine = texture(uNoise, vec2(p.x * 1.1, p.y * 5.5));
+        float gap = smoothstep(0.0, 0.05, abs(fract(p.y * 3.1) - 0.5));
+        base *= 0.58 + 0.50 * grain.b + 0.24 * fine.b;
+        base *= 0.42 + 0.58 * gap;
+        relief = gap * 0.012 + grain.b * 0.006 + fine.b * 0.003;
+        rough = 0.66;
     } else if (vMaterial == 4) {
         vec4 leaf = texture(uLeaves, vLeaf);
 #ifndef SOLID
         if (leaf.g < 0.42) discard;
 #endif
-        base *= 0.55 + 0.68 * leaf.r;
-        softness = 0.80;
-        back = 0.35;
+        base *= 0.42 + 0.72 * leaf.r;
+        back = 0.55;
+        rough = 0.60;
+        rich = 0.72;
     } else if (vMaterial == 5) {
         vec4 folds = texture(uNoise, p * vec2(1.9, 1.1));
-        base *= 0.84 + 0.22 * folds.r + 0.12 * texture(uNoise, p * 9.0).g;
-        softness = 0.40;
+        float weave = texture(uNoise, p * 13.0).g;
+        base *= 0.82 + 0.20 * folds.r + 0.14 * weave;
+        relief = folds.r * 0.010 + weave * 0.0006;
+        rough = 0.72;
+        rich = 0.92;
     } else if (vMaterial == 6) {
-        base *= 0.86 + 0.20 * texture(uNoise, p * vec2(2.0, 0.4)).b;
-        shine = 0.85;
-        polish = 46.0;
-        base = mix(base, mix(uLow, uTop, clamp(reflect(-v, n).y * 0.5 + 0.5, 0.0, 1.0)), 0.16);
+        vec4 scratch = texture(uNoise, p * vec2(2.0, 0.4));
+        base *= 0.84 + 0.24 * scratch.b;
+        metal = 0.75;
+        rough = 0.30 + 0.22 * texture(uNoise, p * 1.7).r;
+        relief = texture(uNoise, p * 6.0).g * 0.0003;
+        rich = 0.95;
     } else if (vMaterial == 7) {
-        softness = 0.26;
-        back = 0.10;
+        rough = 0.48;
+        rich = 1.0;
+        relief = texture(uNoise, p * 24.0).g * 0.00012;
     } else if (vMaterial == 8) {
         vec4 wide = texture(uNoise, p * 0.11);
         vec4 near = texture(uNoise, p * 0.53);
-        base *= 0.84 + 0.14 * wide.r + 0.14 * near.g;
-        // Weather marks: old plaster gets darker in stains.
-        base *= mix(vec3(1.0), vec3(0.80, 0.78, 0.76), smoothstep(0.60, 0.82, wide.r) * 0.55);
-        base *= 0.92 + 0.08 * near.a;
+        vec4 run = texture(uNoise, vec2(p.y * 0.05, p.x * 0.7));
+        base *= 0.76 + 0.18 * wide.r + 0.20 * near.g;
+        // Weather marks: old plaster gets darker in stains, and rain leaves lines.
+        base *= mix(vec3(1.0), vec3(0.66, 0.62, 0.56), smoothstep(0.52, 0.86, wide.r) * 0.75);
+        base *= 1.0 - 0.26 * smoothstep(0.50, 0.90, run.b);
+        base *= 0.86 + 0.14 * near.a;
+        relief = near.g * 0.010 + near.a * 0.006;
+        rough = 0.90;
     } else if (vMaterial == 9) {
-        base *= 0.88 + 0.18 * texture(uNoise, p * vec2(7.0, 1.2)).b;
-        shine = 0.30;
-        polish = 30.0;
-        softness = 0.34;
+        base *= 0.60 + 0.60 * texture(uNoise, p * vec2(9.0, 1.0)).b;
+        rough = 0.42;
+        rich = 0.95;
     } else if (vMaterial == 10) {
-        base *= 0.90 + 0.14 * texture(uNoise, p * 0.17).r;
-        shine = 0.55;
-        polish = 90.0;
+        vec4 wide = texture(uNoise, p * 0.17);
+        base *= 0.78 + 0.22 * wide.r + 0.10 * texture(uNoise, p * 1.3).g;
+        rough = 0.16 + 0.30 * wide.r;
     }
 
+    if (uFinish > 0 && (uFinishOn == 0 || vMaterial == uFinishOn) && vMaterial != 7 && ownGlow < 0.5) {
+        float glow;
+        vec3 cover = finishAt(p + vLocal.zx * 0.05, glow);
+        // The own light and dark of the model stays visible below the paint.
+        float shade = dot(base, vec3(0.3, 0.59, 0.11));
+        cover *= 0.62 + 0.62 * smoothstep(0.0, 0.55, shade);
+        float amount = uFinishOn == 0 ? smoothstep(0.015, 0.09, shade) : 0.92;
+        base = mix(base, cover, amount);
+        ownGlow = max(ownGlow, glow * amount);
+        metal = mix(metal, uFinishForm.y, amount);
+        rough = mix(rough, 0.62 - 0.40 * uFinishForm.y, amount);
+        rich = 1.0;
+    }
+
+    // Small relief: the light sees bumps that the model does not have.
+    if (uRelief > 0.0 && relief > 0.0 && far < 60.0) {
+        vec3 dx = dFdx(vWorld);
+        vec3 dy = dFdy(vWorld);
+        vec3 a = cross(dy, n);
+        vec3 b = cross(n, dx);
+        float size = dot(dx, a);
+        vec3 push = sign(size) * (dFdx(relief) * a + dFdy(relief) * b);
+        n = normalize(abs(size) * n - push * uRelief * detail * (1.0 - smoothstep(25.0, 60.0, far)));
+    }
+
+    base = mix(vec3(dot(base, vec3(0.30, 0.59, 0.11))), base, rich);
+    vec3 albedo = toLight(base);
     float facing = dot(n, uSun);
-    float sun = smoothstep(-0.06 - back, softness, facing);
     float open = sunlight(vWorld, n);
-    // Locks of hair would throw harsh stripes on each other.
-    if (vMaterial == 9) open = 0.45 + 0.55 * open;
-    sun *= open;
+    if (vMaterial == 9) open = 0.35 + 0.65 * open;
+    vec3 sunColor = toLight(uLight) * 1.9;
+    vec3 skyColor = toLight(mix(uTop, uLow, 0.5));
     // The sky lights from above, sunny ground lights a little from below.
-    vec3 shade = uShadow * (0.80 + 0.26 * n.y) + vec3(0.05, 0.06, 0.02) * max(-n.y, 0.0);
-    vec3 color = base * mix(shade, uLight * 1.05, sun);
-    float gloss = pow(max(dot(normalize(uSun + v), n), 0.0), polish) * shine;
-    color += uLight * gloss * (0.25 + 0.75 * sun);
-    float rim = pow(1.0 - max(dot(n, v), 0.0), 3.5);
-    color += uTop * rim * 0.16 * (0.4 + 0.6 * max(n.y + 0.3, 0.0));
-    color = mix(color, vColor.rgb, vColor.a);
+    vec3 around = toLight(uShadow) * (1.05 + 0.65 * n.y) + skyColor * 0.10 * max(n.y, 0.0) +
+                  sunColor * vec3(0.060, 0.052, 0.034) * (1.0 - n.y) * 0.8;
+
+    vec3 sun = vec3(max(facing, 0.0));
+    if (vMaterial == 7) {
+        // Light travels through skin and comes out red at the edge of the shade.
+        sun = clamp((vec3(facing) + vec3(0.42, 0.17, 0.10)) / vec3(1.42, 1.17, 1.10), 0.0, 1.0);
+        sun *= sun * 0.35 + 0.72;
+    } else if (vMaterial == 4) {
+        sun = vec3(clamp(facing * 0.65 + 0.35, 0.0, 1.0));
+        sun += vec3(0.75, 0.90, 0.25) * back * pow(max(dot(-v, uSun), 0.0), 3.0);
+    } else if (vMaterial == 5) {
+        sun = vec3(max((facing + 0.12) / 1.12, 0.0));
+    }
+    sun *= open;
+
+    vec3 color = albedo * (1.0 - metal * 0.72) * (sunColor * sun + around);
+    // Shine: sharp on polished things, wide on dull ones.
+    vec3 h = normalize(uSun + v);
+    float nh = max(dot(n, h), 0.0);
+    float nv = max(dot(n, v), 0.0);
+    float power = exp2(9.5 * (1.0 - rough) + 1.0);
+    vec3 mirror = mix(vec3(0.04), albedo, metal);
+    vec3 fresnel = mirror + (max(vec3(1.0 - rough), mirror) - mirror) * pow(1.0 - nv, 5.0);
+    if (vMaterial == 9) {
+        // Hair shines in bands across the strands.
+        vec3 along = normalize(vec3(0.0, 1.0, 0.0) - n * n.y + vec3(0.001));
+        float shift = (texture(uNoise, p * vec2(9.0, 1.0)).b - 0.5) * 0.35;
+        float th = dot(normalize(along + n * shift), h);
+        float band = pow(max(1.0 - th * th, 0.0), 40.0);
+        color += (sunColor * open * max(facing + 0.3, 0.0) + around) * (albedo * 1.6 + 0.045) * band * 0.75;
+    } else {
+        float gloss = pow(nh, power) * (power + 8.0) * 0.040;
+        color += sunColor * open * step(0.0, facing) * mirror * gloss * max(facing, 0.0);
+        if (rough < 0.70) {
+            // The world around in the surface: sky above, ground below.
+            vec3 r = reflect(-v, n);
+            float up = smoothstep(-0.25 - rough, 0.25 + rough, r.y);
+            vec3 seen = mix(toLight(uShadow) * 0.55, toLight(mix(uLow, uTop, clamp(r.y, 0.0, 1.0))) * 1.25, up);
+            color += seen * fresnel * (1.0 - rough * 0.8);
+        }
+    }
+    // Soft light from the sky around the edge of people and cloth.
+    if (vMaterial == 5 || vMaterial == 7 || vMaterial == 9) {
+        color += skyColor * albedo * pow(1.0 - nv, 3.0) * 0.55 * (0.5 + 0.5 * n.y);
+    }
+
+    vec3 shown = mix(film(color), base, ownGlow);
     float opacity = uOpacity;
-    if (uOpacity < 1.0) opacity = clamp(uOpacity + rim * -0.5, 0.35, 1.0);
-    fragColor = vec4(fogged(color, far), opacity);
+    if (uOpacity < 1.0) opacity = clamp(uOpacity + pow(1.0 - nv, 3.5) * -0.5, 0.35, 1.0);
+    fragColor = vec4(fogged(shown, far), opacity);
 }
 )";
 
-// Grows the mesh along its outline directions. Also used for soft halos.
-constexpr char kOutlineVertex[] = R"(#version 300 es
+// Grows the mesh for soft halos around it.
+constexpr char kHaloVertex[] = R"(#version 300 es
 layout(location = 0) in vec3 aPosition;
 layout(location = 2) in vec4 aOutline;
-layout(location = 3) in vec4 aColor;
 uniform mat4 uViewProjection;
 uniform mat4 uModel;
-uniform vec3 uEye;
 uniform float uWidth;
-uniform float uFixed;
-out vec4 vColor;
 void main() {
     vec4 world = uModel * vec4(aPosition, 1.0);
-    vec3 direction = normalize(mat3(uModel) * aOutline.xyz);
-    // Keeps the line about as thick on screen near and far.
-    float size = mix(uWidth * clamp(length(uEye - world.xyz) * 0.22, 0.6, 4.0), uWidth, uFixed);
-    world.xyz += direction * size;
-    vColor = aColor;
+    world.xyz += normalize(mat3(uModel) * aOutline.xyz) * uWidth;
     gl_Position = uViewProjection * world;
 }
 )";
 
-constexpr char kOutlineFragment[] = R"(#version 300 es
+constexpr char kHaloFragment[] = R"(#version 300 es
 precision highp float;
-in vec4 vColor;
 uniform vec3 uHalo;
-uniform float uFixed;
 out vec4 fragColor;
 void main() {
-    vec3 ink = vColor.rgb * 0.30 + vec3(0.02, 0.02, 0.05);
-    fragColor = vec4(mix(ink, uHalo, uFixed), 1.0);
+    fragColor = vec4(uHalo, 1.0);
 }
 )";
 
@@ -447,7 +640,7 @@ void main() {
     vec4 cover = textureLod(uCover, unit, 0.0);
     float far = distance(root, uEye.xz);
     float clump = textureLod(uNoise, root * 0.045, 0.0).r;
-    float size = (0.20 + 0.34 * aRandom.y) * (0.55 + 0.95 * clump);
+    float size = (0.13 + 0.27 * aRandom.y) * (0.50 + 1.0 * clump);
     size *= smoothstep(0.35, 0.75, cover.a) * (1.0 - smoothstep(uRange * 0.62, uRange, far));
     // No blades right in front of the camera.
     size *= smoothstep(1.1, 2.4, distance(vec3(root.x, ground + 0.25, root.y), uEye));
@@ -459,12 +652,14 @@ void main() {
                  sin(uTime * 3.1 + root.y * 0.9) * 0.22;
     vec2 bend = lean * (0.32 + 0.25 * aRandom.y) + vec2(0.30, 0.12) * (gust + 0.4);
     // Far blades get wider, so fewer of them fill the picture.
-    float width = (0.013 + 0.010 * aRandom.y) * (1.0 + far * 0.055) * (1.0 - t * 0.85);
+    float width = (0.0075 + 0.0060 * aRandom.y) * (1.0 + far * 0.055) * (1.0 - t * 0.85);
     vWorld = vec3(root.x, ground - 0.02, root.y);
     vWorld.xz += bend * t * t * size + across * aBlade.w * width * step(0.02, size);
     vWorld.y += size * t * (1.0 - 0.14 * t);
-    vec3 fresh = cover.rgb * vec3(1.06, 1.14, 0.72) + vec3(0.03, 0.05, 0.0);
-    vColor = mix(cover.rgb * 0.62, fresh, t) * (0.84 + 0.32 * aRandom.x);
+    vec3 fresh = cover.rgb * vec3(1.12, 1.12, 0.78);
+    // Some blades are dry.
+    fresh = mix(fresh, vec3(0.58, 0.52, 0.32), step(0.80, aRandom.x) * 0.55 + 0.25 * smoothstep(0.55, 0.9, clump));
+    vColor = mix(cover.rgb * 0.45, fresh, t) * (0.80 + 0.36 * aRandom.y);
     gl_Position = uViewProjection * vec4(vWorld, 1.0);
 }
 )";
@@ -476,8 +671,11 @@ uniform vec3 uEye;
 out vec4 fragColor;
 void main() {
     float sun = sunlight(vWorld, vec3(0.0, 1.0, 0.0));
-    vec3 color = vColor * mix(uShadow * 1.02, uLight * 1.05, sun);
-    fragColor = vec4(fogged(color, distance(uEye, vWorld)), 1.0);
+    vec3 v = normalize(uEye - vWorld);
+    vec3 albedo = toLight(mix(vec3(dot(vColor, vec3(0.30, 0.59, 0.11))), vColor, 0.78));
+    float through = pow(max(dot(-v, uSun), 0.0), 4.0);
+    vec3 color = albedo * (toLight(uLight) * 1.9 * (0.58 + 0.9 * through) * sun + toLight(uShadow) * 1.5);
+    fragColor = vec4(fogged(film(color), distance(uEye, vWorld)), 1.0);
 }
 )";
 
@@ -507,7 +705,7 @@ bool SceneRenderer::create() {
         !surfaceProgram_.create(kSurfaceVertex, lit(kSurfaceFragment).c_str()) ||
         !solidProgram_.create(kSurfaceVertex, solid(lit(kSurfaceFragment)).c_str()) ||
         !solidDepthProgram_.create(kDepthVertex, solid(kDepthFragment).c_str()) ||
-        !outlineProgram_.create(kOutlineVertex, kOutlineFragment) ||
+        !haloProgram_.create(kHaloVertex, kHaloFragment) ||
         !spotProgram_.create(kSpotVertex, kSpotFragment) ||
         !depthProgram_.create(kDepthVertex, kDepthFragment) ||
         !grassProgram_.create(kGrassVertex, lit(kGrassFragment).c_str())) {
@@ -537,7 +735,7 @@ bool SceneRenderer::create() {
 }
 
 void SceneRenderer::destroy() {
-    for (ShaderProgram* program : {&skyProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &solidDepthProgram_, &outlineProgram_,
+    for (ShaderProgram* program : {&skyProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &solidDepthProgram_, &haloProgram_,
                                    &spotProgram_, &depthProgram_, &grassProgram_}) {
         program->destroy();
     }
@@ -787,9 +985,23 @@ void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) con
     program.set("uTopmost", mirror_ ? mirrorHeight_ : 1.0e6f);
     program.set("uNoise", kNoiseUnit);
     program.set("uLeaves", kLeafUnit);
+    program.set("uRelief", quality_ > 0 ? 1.0f : 0.0f);
+    program.set("uFinish", finish_ != nullptr ? static_cast<int>(finish_->pattern) : 0);
+    if (finish_ != nullptr) {
+        program.set("uFinishOn", finishOn_);
+        program.set("uFinishDark", finish_->dark.toVec3());
+        program.set("uFinishMain", finish_->main.toVec3());
+        program.set("uFinishLight", finish_->light.toVec3());
+        program.set("uFinishForm", finish_->size, finish_->metal);
+    }
 }
 
-void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place, float outlineWidth) {
+void SceneRenderer::finish(const Finish* finish, int material) {
+    finish_ = finish != nullptr && finish->pattern != Pattern::kNone ? finish : nullptr;
+    finishOn_ = material;
+}
+
+void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place) {
     if (drawingShadows_) {
         const ShaderProgram& program = mesh.hasLeaves() ? depthProgram_ : solidDepthProgram_;
         program.use();
@@ -799,18 +1011,6 @@ void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place, float outlineWidth
     }
     const Mat4 model = mirrored(place);
     glEnable(GL_CULL_FACE);
-    if (outlineWidth > 0.0f && !mirror_) {
-        useCamera(outlineProgram_);
-        outlineProgram_.set("uModel", model);
-        outlineProgram_.set("uWidth", outlineWidth);
-        outlineProgram_.set("uFixed", 0.0f);
-        glCullFace(GL_FRONT);
-        // Pushed back a little, so lines show around shapes but not between joined blocks.
-        glEnable(GL_POLYGON_OFFSET_FILL);
-        glPolygonOffset(2.0f, 12.0f);
-        mesh.draw();
-        glDisable(GL_POLYGON_OFFSET_FILL);
-    }
     useSurface(model, 1.0f, mesh.hasLeaves());
     glCullFace(GL_BACK);
     mesh.draw();
@@ -834,9 +1034,8 @@ void SceneRenderer::halo(const Mesh& mesh, const Mat4& place, Vec3 color, float 
     if (drawingShadows_) {
         return;
     }
-    useCamera(outlineProgram_);
-    outlineProgram_.set("uModel", mirrored(place));
-    outlineProgram_.set("uFixed", 1.0f);
+    useCamera(haloProgram_);
+    haloProgram_.set("uModel", mirrored(place));
     glEnable(GL_BLEND);
     glBlendFunc(GL_ONE, GL_ONE);
     glDepthMask(GL_FALSE);
@@ -845,8 +1044,8 @@ void SceneRenderer::halo(const Mesh& mesh, const Mat4& place, Vec3 color, float 
     constexpr int kLayers = 5;
     for (int i = 1; i <= kLayers; ++i) {
         const float t = static_cast<float>(i) / kLayers;
-        outlineProgram_.set("uWidth", width * t);
-        outlineProgram_.set("uHalo", color * (0.16f * (1.15f - t)));
+        haloProgram_.set("uWidth", width * t);
+        haloProgram_.set("uHalo", color * (0.16f * (1.15f - t)));
         mesh.draw();
     }
     glDisable(GL_CULL_FACE);
@@ -877,7 +1076,7 @@ void SceneRenderer::buildGrassPatch() {
         float turn, size;
     };
     std::vector<Vertex> vertices;
-    constexpr int kBlades = 300;
+    constexpr int kBlades = 420;
     for (int i = 0; i < kBlades; ++i) {
         const float x = chance(i * 4) * kGrassPatch;
         const float z = chance(i * 4 + 1) * kGrassPatch;
