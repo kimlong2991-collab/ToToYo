@@ -10,6 +10,10 @@
 
 namespace totoyo {
 
+// Ways to change a magazine: calm, with a throw to the side, or with a spin of the weapon.
+constexpr int kReloadStyles = 3;
+constexpr const char* kReloadNames[kReloadStyles] = {"Classic", "Flip", "Spin"};
+
 // Joint angles in radians. X swings forward and back, Z swings out to the side.
 struct HeroPose {
     Vec3 hips{0.0f, 0.93f, 0.0f};
@@ -42,6 +46,11 @@ struct HeroPose {
     float aimPitch = 0.0f;  // up is positive
     float kick = 0.0f;      // recoil, 0 to 1
     float reload = 0.0f;    // 0 to 1 while the other hand changes the magazine
+    int reloadStyle = 0;    // a place in kReloadNames
+    int sight = 0;          // on the rifle: 0 red dot, 1 to 3 a scope
+    // Hands on a steering wheel or handle bar, at these places seen from the hero's own place.
+    bool gripping = false;
+    Vec3 grip[2];
     bool rifleOnBack = false;
     int pack = 0;            // level of the backpack, 0: none
     std::size_t packDesign = 0;

@@ -12,6 +12,8 @@ namespace {
 
 constexpr float kPi = 3.14159265f;
 constexpr float kMiniMapReach = 95.0f;  // meters from the middle to the edge
+constexpr float kRadarSeconds = 2.4f;   // for one turn
+constexpr float kBlipSeconds = 2.6f;
 
 Vec3 lookDirection(float yaw, float pitch) {
     return {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
@@ -79,6 +81,7 @@ void MatchModels::build() {
     props::parachute(chuteShape, rgb(0xE8483C));
     parachute.upload(chuteShape);
     battle.build();
+    vehicles.build();
     constexpr Color kHairs[kLooks] = {rgb(0x4A3326), rgb(0x23232E), rgb(0xE8C06A), rgb(0xC24A3A),
                                       rgb(0x3E6FC4), rgb(0xE58AB8), rgb(0x7A5AC8), rgb(0xD8DCE8)};
     for (std::size_t i = 0; i < kLooks; ++i) {
@@ -187,6 +190,7 @@ void Match::start(uint32_t seed, int teamSize, BotLevel level) {
     constexpr float kDamage[] = {0.35f, 0.52f, 0.80f};
     battle_.setBotDamage(kDamage[static_cast<int>(level)]);
     battle_.start(waiting_, seed, true);
+    parkVehicles();
     player_.placeOnGround(waiting_, 0.0f, 8.0f);
     bots_.gather(seed, teamSize, level);
     teamsAtStart_ = bots_.teamsAlive(true);
@@ -212,6 +216,7 @@ void Match::beginFlight() {
     flash_ = 1.0f;
     const Flight flight = Flight::across(static_cast<float>(seed_ % 1000) / 1000.0f);
     battle_.start(island_, seed_);
+    parkVehicles();
     zone_.start(island_, seed_);
     inZone_ = true;
     outside_ = 0.0f;
@@ -230,6 +235,198 @@ void Match::beginFlight() {
     cameraNew_ = true;
     placeName_.clear();
     placeShown_ = 0.0f;
+}
+
+void Match::parkVehicles() {
+    vehicles_.clear();
+    driving_ = nearVehicle_ = -1;
+    blips_.clear();
+    lag_ = {};
+    dip_ = 0.0f;
+    const auto& places = here().parkingPlaces();
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        // On the big island the seed decides, on the small one both kinds are there.
+        const bool car = phase_ == Phase::kWaiting ? i % 2 == 0 : random() < 0.52f;
+        vehicles_.emplace_back(car ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle,
+                               phase_ == Phase::kWaiting ? static_cast<int>(i) : static_cast<int>(random() * static_cast<float>(VehicleModels::kPaints)),
+                               places[i].place, places[i].turn);
+    }
+}
+
+void Match::enter(std::size_t vehicle) {
+    driving_ = static_cast<int>(vehicle);
+    nearVehicle_ = -1;
+    aimOn_ = sprintOn_ = throwing_ = false;
+    leanTo_ = 0;
+    battle_.bag().stopHealing();
+    sinceLook_ = 10.0f;
+    cues_.push_back({Sound::kSwitch, 1.0f, false, {}});
+}
+
+void Match::getOut() {
+    const Vehicle& vehicle = vehicles_[static_cast<std::size_t>(driving_)];
+    const Vehicle::Data& d = vehicle.data();
+    const float speed = std::fabs(vehicle.speed());
+    const float out = d.halfWidth + Player::kRadius + 0.12f;
+    const float behind = d.halfLength + Player::kRadius + 0.12f;
+    // Left, right, behind, in front: the first free place. On top if there is none.
+    Vec3 place = vehicle.position() + Vec3{0.0f, d.side + 0.6f, 0.0f};
+    for (const Vec3 way : {Vec3{out, 0.0f, 0.0f}, Vec3{-out, 0.0f, 0.0f}, Vec3{0.0f, 0.0f, -behind}, Vec3{0.0f, 0.0f, behind}}) {
+        Vec3 to = vehicle.position() + facing(vehicle.heading()).transformDirection(way);
+        const float floor = here().floorAt(to.x, to.z, Player::kRadius * 0.7f, to.y + 0.9f);
+        to.y = std::max(floor, -Player::kSwimDepth);
+        const Vec3 free = here().pushOut(to, Player::kRadius, 1.8f, 0.3f);
+        const Vec3 middle = vehicle.position() + Vec3{0.0f, 1.2f, 0.0f};
+        if (std::hypot(free.x - to.x, free.z - to.z) < 0.02f && std::fabs(to.y - vehicle.position().y) < 1.2f &&
+            here().clearPath(middle, to + Vec3{0.0f, 1.0f, 0.0f}, 0.15f) >= 1.0f) {
+            place = to;
+            break;
+        }
+    }
+    player_.leave(here(), place);
+    driving_ = -1;
+    cues_.push_back({Sound::kSwitch, 0.8f, false, {}});
+    // Jumping out at speed hurts.
+    if (speed > 9.0f) {
+        battle_.hurtPlayer((speed - 9.0f) * 4.0f, cues_);
+    }
+}
+
+float Match::engineVolume() const {
+    return driving_ < 0 || finished() ? 0.0f : 0.55f + 0.45f * std::min(1.0f, std::fabs(driving()->speed()) / 16.0f);
+}
+
+float Match::enginePitch() const {
+    if (driving_ < 0) {
+        return 1.0f;
+    }
+    // Four gears: the pitch climbs, then falls back at each change.
+    const bool car = driving()->kind() == Vehicle::Kind::kCar;
+    const float part = std::fabs(driving()->speed()) / driving()->data().topSpeed;
+    const float gear = std::min(3.0f, std::floor(part * 4.0f));
+    return (car ? 0.80f : 1.45f) * (1.0f + 0.16f * gear + 0.75f * (part * 4.0f - gear) * (gear > 0.0f ? 0.55f : 1.0f));
+}
+
+void Match::updateVehicles(float stepSeconds) {
+    const bool driver = driving_ >= 0;
+    std::vector<Shield>& shields = battle_.shields();
+    shields.clear();
+    nearVehicle_ = -1;
+    float nearest = 1.7f;
+    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        Vehicle& vehicle = vehicles_[i];
+        const bool mine = static_cast<int>(i) == driving_;
+        DriveInput input;
+        if (mine && !finished()) {
+            // Pushing the stick to the side also drives, so one thumb is enough.
+            const float push = std::min(1.0f, std::hypot(controls_.moveX(), controls_.moveY()));
+            input.gas = controls_.moveY() < -0.35f ? controls_.moveY() : push > 0.1f ? std::max(controls_.moveY(), push * 0.6f) : 0.0f;
+            input.steer = controls_.moveX() * (controls_.moveY() < -0.35f ? 0.8f : 1.0f);
+            input.brake = controls_.held(MatchButton::kBrake) || controls_.pressed(MatchButton::kBrake);
+        }
+        vehicle.update(here(), input, mine, stepSeconds, vehicles_);
+        const float bump = vehicle.takeBump();
+        if (bump > 3.5f) {
+            cues_.push_back({Sound::kCrash, std::min(1.0f, bump / 14.0f), !mine, vehicle.position()});
+            if (mine && bump > 15.0f) {
+                battle_.hurtPlayer((bump - 15.0f) * 4.5f, cues_);
+            }
+        }
+        const Vehicle::Data& d = vehicle.data();
+        const Vec3 at = vehicle.position();
+        shields.push_back({at + Vec3{0.0f, d.side * 0.5f + 0.12f, 0.0f}, {d.halfWidth * 0.92f, d.side * 0.5f - 0.10f, d.halfLength * 0.96f},
+                           vehicle.heading()});
+        if (!driver && onFeet() && player_.stance() != Stance::kProne) {
+            const float far = std::hypot(player_.position().x - at.x, player_.position().z - at.z) - d.halfLength;
+            if (far < nearest && std::fabs(player_.position().y - at.y) < 1.6f) {
+                nearest = far;
+                nearVehicle_ = static_cast<int>(i);
+            }
+        }
+    }
+    for (float& wait : runOver_) {
+        wait = std::max(0.0f, wait - stepSeconds);
+    }
+    // Nobody walks through metal.
+    auto& list = bots_.list();
+    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        const Vehicle& vehicle = vehicles_[i];
+        const bool mine = static_cast<int>(i) == driving_;
+        const auto keepOut = [&](Player& body) {
+            const Vec3 feet = body.position();
+            const Vec3 free = vehicle.pushOut(feet, Player::kRadius, body.height());
+            if (free.x != feet.x || free.z != feet.z) {
+                body.pushTo(here().pushOut(free, Player::kRadius, body.height(), 0.42f));
+            }
+        };
+        if (!mine && !driver && (onFeet() || player_.travel() == Travel::kSwimming)) {
+            keepOut(player_);
+        }
+        for (std::size_t k = 0; k < list.size(); ++k) {
+            Bot& bot = list[k];
+            const Travel travel = bot.body.travel();
+            if (!bot.alive || !bot.there || (travel != Travel::kGround && travel != Travel::kAir) ||
+                length(bot.body.position() - vehicle.position()) > 6.0f) {
+                continue;
+            }
+            const float speed = length(vehicle.velocity());
+            if (mine && speed > 5.0f && bot.team != 0 && runOver_[k + 1] <= 0.0f && phase_ == Phase::kPlaying &&
+                vehicle.touches(bot.body.position(), bot.body.height(), Player::kRadius + 0.10f)) {
+                runOver_[k + 1] = 0.8f;
+                Hit hit;
+                hit.victim = static_cast<int>(k) + 1;
+                hit.damage = speed * 9.5f;
+                hit.place = bot.body.position() + Vec3{0.0f, 1.2f, 0.0f};
+                hit.vehicle = true;
+                battle_.addHit(hit, cues_);
+                cues_.push_back({Sound::kCrash, 0.5f, false, {}});
+            }
+            keepOut(bot.body);
+        }
+    }
+    if (driver) {
+        const Vehicle& vehicle = vehicles_[static_cast<std::size_t>(driving_)];
+        const Vehicle::Data& d = vehicle.data();
+        // Seen from the seat the feet are below the hips.
+        const Vec3 seat = vehicle.matrix().transformPoint({d.seat.x, d.seat.y - 0.80f, d.seat.z});
+        player_.ride(seat, vehicle.heading(), vehicle.velocity());
+    }
+}
+
+void Match::updateRadar(float stepSeconds) {
+    for (Blip& blip : blips_) {
+        blip.age += stepSeconds;
+    }
+    blips_.erase(std::remove_if(blips_.begin(), blips_.end(), [](const Blip& b) { return b.age > kBlipSeconds; }), blips_.end());
+    const float turned = stepSeconds / kRadarSeconds * 2.0f * kPi;
+    const float before = radarTurn_;
+    radarTurn_ = std::fmod(radarTurn_ + turned, 2.0f * kPi);
+    if (player_.travel() == Travel::kPlane || finished()) {
+        return;
+    }
+    // The line finds enemies that make noise: everybody who shoots, and runners nearby.
+    const Vec3 at = player_.position();
+    for (const Bot& bot : bots_.list()) {
+        if (!bot.alive || !bot.there || bot.team == 0) {
+            continue;
+        }
+        const Vec3 gap = bot.body.position() - at;
+        const float far = std::hypot(gap.x, gap.z);
+        const bool shot = bot.loud() && far < 170.0f;
+        const bool steps = far < 48.0f && bot.body.speed() > 3.2f && bot.body.stance() == Stance::kStand;
+        const float angle = std::fmod(std::atan2(gap.x, -gap.z) + 2.0f * kPi, 2.0f * kPi);
+        if ((shot || steps) && std::fmod(angle - before + 4.0f * kPi, 2.0f * kPi) < turned) {
+            blips_.push_back({bot.body.position(), shot, 0.0f});
+        }
+    }
+}
+
+bool Match::scoped() const {
+    return aimOn_ && aim_ > 0.55f && battle_.bag().current() == Weapon::kRifle && battle_.bag().sight() > 0;
+}
+
+float Match::zoom() const {
+    return scoped() ? Inventory::kZooms[battle_.bag().sight()] : 1.0f;
 }
 
 void Match::finish(bool won) {
@@ -274,7 +471,8 @@ void Match::applyHits() {
             ++bots_.list()[static_cast<std::size_t>(hit.by - 1)].kills;
         }
         cues_.push_back({Sound::kTargetDown, 1.0f, true, place});
-        const Icon icon = hit.grenade                          ? Icon::kGrenade
+        const Icon icon = hit.vehicle                          ? Icon::kCar
+                          : hit.grenade                        ? Icon::kGrenade
                           : hit.weapon == Weapon::kRifle       ? Icon::kRifle
                           : hit.weapon == Weapon::kPistol      ? Icon::kPistol
                                                                : Icon::kFist;
@@ -451,7 +649,17 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     if (phase_ == Phase::kWaiting) {
         buttons.push_back({MatchButton::kSkip, ui.width() * 0.5f, 196.0f, 30.0f, 128.0f});
     }
-    if (canJumpOut() || player_.travel() == Travel::kFalling) {
+    // While driving, other jobs take the places of buttons that are not needed.
+    const auto instead = [&](MatchButton id, MatchButton of) {
+        Button button = layout_.place(ui, of);
+        button.id = id;
+        return button;
+    };
+    if (driving_ >= 0) {
+        buttons.push_back(instead(MatchButton::kBrake, MatchButton::kFire));
+        buttons.push_back(instead(MatchButton::kHorn, MatchButton::kAim));
+        buttons.push_back(instead(MatchButton::kExit, MatchButton::kJump));
+    } else if (canJumpOut() || player_.travel() == Travel::kFalling) {
         buttons.push_back(layout_.place(ui, MatchButton::kAct));
     } else if (onFeet()) {
         // The big fire button first: where buttons touch, it wins.
@@ -460,6 +668,12 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
               MatchButton::kProne, MatchButton::kReload, MatchButton::kSprint, MatchButton::kLeanLeft,
               MatchButton::kLeanRight, MatchButton::kBag, MatchButton::kMedkit}) {
             buttons.push_back(layout_.place(ui, id));
+        }
+        if (nearVehicle_ >= 0) {
+            buttons.push_back(layout_.place(ui, MatchButton::kDrive));
+        }
+        if (aimOn_ && bag.current() == Weapon::kRifle && bag.scopeLevel() > 0) {
+            buttons.push_back(layout_.place(ui, MatchButton::kZoom));
         }
         if (bag.grenades() > 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kGrenade));
@@ -507,9 +721,11 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     if (finished()) {
         sinceFinished_ += stepSeconds;
     }
+    updateRadar(stepSeconds);
     if (eliminated_) {
         // Lies still while the others play on.
         controls_.release();
+        updateVehicles(stepSeconds);
         updateBattle(stepSeconds);
         applyHits();
         updateCamera(stepSeconds);
@@ -517,9 +733,26 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
 
     // Aiming moves slower, for small corrections.
-    const float turn = lookSpeed * (1.0f - 0.52f * aim_);
+    // The more a scope enlarges, the slower.
+    const float turn = lookSpeed * (scoped() ? 0.62f / std::pow(zoom(), 0.75f) : 1.0f - 0.52f * aim_);
+    sinceLook_ = controls_.lookX() != 0.0f || controls_.lookY() != 0.0f ? 0.0f : sinceLook_ + stepSeconds;
     yaw_ = std::remainder(yaw_ + controls_.lookX() * 0.0042f * turn, 2.0f * kPi);
     pitch_ = std::clamp(pitch_ - controls_.lookY() * 0.0034f * turn, -1.25f, 0.95f);
+
+    if (controls_.pressed(MatchButton::kZoom)) {
+        battle_.bag().nextSight();
+        cues_.push_back({Sound::kSwitch, 0.7f, false, {}});
+    }
+    if (driving_ >= 0) {
+        if (controls_.pressed(MatchButton::kHorn)) {
+            cues_.push_back({Sound::kHorn, 1.0f, false, {}});
+        }
+        if (controls_.pressed(MatchButton::kExit) || (vehicles_[static_cast<std::size_t>(driving_)].position().y < -1.03f)) {
+            getOut();
+        }
+    } else if (nearVehicle_ >= 0 && controls_.pressed(MatchButton::kDrive)) {
+        enter(static_cast<std::size_t>(nearVehicle_));
+    }
 
     PlayerInput input;
     input.moveX = controls_.moveX();
@@ -561,7 +794,14 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     lean_ += (static_cast<float>(leanTo_) - lean_) * std::min(1.0f, stepSeconds * 13.0f);
     input.face = input.face || leanTo_ != 0;
     input.slow = bag.healing() ? 0.40f : aimOn_ || leanTo_ != 0 ? 0.62f : 1.0f;
-    player_.update(here(), input, stepSeconds);
+    const bool slid = player_.sliding() > 0.0f;
+    if (driving_ < 0) {
+        player_.update(here(), input, stepSeconds);
+    }
+    updateVehicles(stepSeconds);
+    if (!slid && player_.sliding() > 0.0f) {
+        cues_.push_back({Sound::kSlide, 0.9f, false, {}});
+    }
 
     // Running uses energy. Empty, it needs a moment to come back.
     if (player_.sprinting()) {
@@ -581,7 +821,8 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
             cues_.push_back({Sound::kStepWater, 1.0f, false, {}});
         } else if (travel == Travel::kAir && input.jump) {
             cues_.push_back({Sound::kJump, 0.6f, false, {}});
-        } else if (travel == Travel::kGround && lastTravel_ != Travel::kSwimming) {
+        } else if (travel == Travel::kGround && lastTravel_ != Travel::kSwimming && lastTravel_ != Travel::kDriving) {
+            dip_ = 1.0f;
             cues_.push_back({Sound::kLand, 0.8f, false, {}});
         }
         lastTravel_ = travel;
@@ -609,6 +850,12 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
                    (firing || aimOn_ || sinceShot_ < 0.7f);
     hands.pitch = pitch_;
     hands.reload = bag.reloadProgress();
+    hands.reloadStyle = reloadStyle_;
+    hands.sight = bag.sight();
+    if (const Vehicle* vehicle = driving()) {
+        hands.driving = vehicle->kind() == Vehicle::Kind::kCar ? 1 : 2;
+        hands.steer = vehicle->steer();
+    }
     hands.rifleOnBack = bag.owns(Weapon::kRifle) && bag.current() != Weapon::kRifle;
     hands.pack = bag.packLevel();
     hands.packDesign = packDesign_;
@@ -674,6 +921,7 @@ void Match::updateBattle(float stepSeconds) {
     // A tap can start and end within one frame.
     input.fire = input.fire || input.fireNew;
     input.aiming = aimOn_;
+    input.scoped = scoped();
     input.reload = controls_.pressed(MatchButton::kReload);
     input.heal = controls_.pressed(MatchButton::kMedkit);
     const bool holding = controls_.held(MatchButton::kGrenade) || controls_.pressed(MatchButton::kGrenade);
@@ -723,21 +971,28 @@ void Match::updateBattle(float stepSeconds) {
 }
 
 void Match::updateCamera(float stepSeconds) {
-    float reach = 2.75f;
-    float height = 1.42f;
-    float shoulder = 0.50f;
+    // Close behind and above the shoulders: the hero stands low in the picture, and the way
+    // ahead is free.
+    float reach = 2.15f;
+    float height = 1.93f;
+    float shoulder = 0.34f;
     switch (player_.travel()) {
         case Travel::kPlane: reach = 34.0f; height = 2.0f; shoulder = 0.0f; break;
         case Travel::kFalling: reach = 6.0f; height = 1.1f; shoulder = 0.0f; break;
         case Travel::kGliding: reach = 10.0f; height = 3.0f; shoulder = 0.0f; break;
-        case Travel::kSwimming: reach = 3.2f; height = 1.50f; break;
+        case Travel::kSwimming: reach = 3.0f; height = 1.70f; break;
+        case Travel::kDriving:
+            reach = driving()->kind() == Vehicle::Kind::kCar ? 5.6f : 3.9f;
+            height = driving()->kind() == Vehicle::Kind::kCar ? 2.25f : 2.05f;
+            shoulder = 0.0f;
+            break;
         default:
             if (player_.stance() == Stance::kCrouch) {
-                height = 1.05f;
-                reach = 2.45f;
+                height = 1.42f;
+                reach = 2.05f;
             } else if (player_.stance() == Stance::kProne) {
-                height = 0.66f;
-                reach = 2.9f;
+                height = 0.86f;
+                reach = 2.5f;
             }
             break;
     }
@@ -745,28 +1000,76 @@ void Match::updateCamera(float stepSeconds) {
     aim_ += ((aimOn_ ? 1.0f : 0.0f) - aim_) * (cameraNew_ ? 1.0f : 1.0f - std::exp(-stepSeconds * 14.0f));
     // With a backpack on, the camera needs to go further to the side.
     const bool loadedBack = battle_.bag().packLevel() > 0;
-    reach += ((loadedBack ? 2.30f : 1.95f) - reach) * aim_;
-    shoulder += (loadedBack ? 0.36f : 0.18f) * aim_;
+    reach += ((loadedBack ? 1.95f : 1.65f) - reach) * aim_;
+    shoulder += (loadedBack ? 0.30f : 0.20f) * aim_;
+    height -= 0.16f * aim_;
     shoulder += 0.55f * lean_;
     if (eliminated_) {
-        height = 0.9f;
+        height = 1.1f;
         reach = 5.5f;
     }
     pivotHeight_ += (height - pivotHeight_) * ease;
     // A wider view makes speed feel faster.
-    const float wide = player_.sprinting() || player_.travel() == Travel::kFalling ? 59.0f : 55.0f;
-    const float zoomed = battle_.bag().current() == Weapon::kRifle ? 30.0f : 38.0f;
+    const float speed = player_.speed();
+    const float wide = player_.travel() == Travel::kDriving                               ? 58.0f + 0.45f * std::min(speed, 28.0f)
+                       : player_.travel() == Travel::kFalling || player_.sliding() > 0.0f ? 64.0f
+                       : player_.sprinting()                                              ? 63.0f
+                                                                                          : 58.0f;
+    const bool through = scoped();
+    const float zoomed = through ? 2.0f * std::atan(std::tan(27.0f * kPi / 180.0f) / zoom()) * 180.0f / kPi
+                         : battle_.bag().current() == Weapon::kRifle ? 32.0f
+                                                                     : 40.0f;
     camera_.verticalDegrees += (wide + (zoomed - wide) * aim_ - camera_.verticalDegrees) *
-                               (aimOn_ ? ease : ease * 0.6f);
+                               (through ? 1.0f - std::exp(-stepSeconds * 22.0f) : aimOn_ ? ease : ease * 0.6f);
 
-    const Vec3 pivot = player_.position() + Vec3{0.0f, pivotHeight_, 0.0f};
+    // Behind a vehicle the camera turns by itself when no finger moves it.
+    if (const Vehicle* vehicle = driving(); vehicle != nullptr && sinceLook_ > 0.7f && std::fabs(vehicle->speed()) > 2.0f) {
+        const float follow = 1.0f - std::exp(-stepSeconds * 3.2f);
+        const float to = vehicle->speed() > 0.0f ? vehicle->heading() : vehicle->heading() + kPi;
+        yaw_ = std::remainder(yaw_ + std::remainder(to - yaw_, 2.0f * kPi) * follow, 2.0f * kPi);
+        pitch_ += (-0.13f - pitch_) * follow;
+    }
+
     const Vec3 look = lookDirection(yaw_, pitch_);
     const Vec3 side{std::cos(yaw_), 0.0f, std::sin(yaw_)};
+    const Vec3 feet = player_.position();
+    if (through) {
+        // The eye is at the scope.
+        const float eye = player_.stance() == Stance::kStand ? 1.60f : player_.stance() == Stance::kCrouch ? 1.12f : 0.46f;
+        const Vec3 middle = feet + Vec3{0.0f, eye, 0.0f};
+        const Vec3 wanted = middle + side * (0.10f + lean_ * 0.36f);
+        camera_.eye = mix(middle, wanted, here().clearPath(middle, wanted, 0.12f));
+        camera_.target = camera_.eye + look * 10.0f;
+        cameraReach_ = 0.0f;
+        cameraNew_ = false;
+        return;
+    }
+
+    // The body starts and stops before the camera does. Landing pushes it down, running shakes it a little.
+    const bool walks = onFeet();
+    const Vec3 behind = walks ? Vec3{player_.velocity().x, 0.0f, player_.velocity().z} * (-0.042f * (1.0f - aim_)) : Vec3{};
+    lag_ = lag_ + (behind - lag_) * (1.0f - std::exp(-stepSeconds * 7.0f));
+    dip_ *= std::exp(-stepSeconds * 7.5f);
+    float shake = -0.13f * dip_;
+    float sway = 0.0f;
+    if (player_.sprinting() && player_.travel() == Travel::kGround) {
+        const float phase = player_.walked() * 2.0f * kPi / 3.4f;
+        shake += 0.020f * std::sin(phase * 2.0f);
+        sway = 0.016f * std::sin(phase);
+    }
+    Vec3 pivot = feet + Vec3{0.0f, pivotHeight_ + shake, 0.0f} + side * sway;
     constexpr float kBall = 0.20f;
     const bool nearThings = player_.travel() != Travel::kPlane;
+    if (walks) {
+        // Low rooms.
+        const float ceiling = here().ceilingAt(feet.x, feet.z, 0.25f, feet.y + 1.2f);
+        pivot.y = std::min(pivot.y, std::max(feet.y + 0.6f, ceiling - kBall - 0.03f));
+        const Vec3 later = pivot + lag_;
+        pivot = mix(pivot, later, here().clearPath(pivot, later, kBall));
+    }
     // First to the shoulder, then back. Walls stop both, so the camera never sees through one.
     Vec3 over = pivot + side * shoulder;
-    if (nearThings && shoulder > 0.0f) {
+    if (nearThings && shoulder != 0.0f) {
         over = mix(pivot, over, here().clearPath(pivot, over, kBall));
     }
     const Vec3 wanted = over - look * reach;
@@ -809,6 +1112,12 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     const WorldView& view = phase_ == Phase::kWaiting ? models.waiting : models.world;
     const auto drawOthers = [&] {
         drawFighters(renderer, models, seconds);
+        for (const Vehicle& vehicle : vehicles_) {
+            const float far = length(vehicle.position() - camera_.eye) / zoom();
+            if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.sees(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
+                models.vehicles.draw(renderer, vehicle);
+            }
+        }
         if (phase_ == Phase::kWaiting) {
             // The cargo plane that will take everybody.
             renderer.mesh(models.plane, Mat4::translation({29.0f, waiting_.groundAt(29.0f, 24.0f) + 1.75f, 24.0f}));
@@ -823,14 +1132,14 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         drawPlayer();
         drawOthers();
         battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
-        view.draw(renderer, camera_.eye);
+        view.draw(renderer, camera_.eye, zoom());
     });
     renderer.startPicture();
     drawPlayer();
     drawOthers();
     battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
     battle_.drawFlying(renderer, models.battle, at + Vec3{0.0f, 1.1f, 0.0f}, packDesign_);
-    view.draw(renderer, camera_.eye);
+    view.draw(renderer, camera_.eye, zoom());
     if (high < 30.0f) {
         constexpr float kGrassRange[] = {0.0f, 26.0f, 42.0f};
         if (renderer.quality() > 0) {
@@ -839,6 +1148,15 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     }
     renderer.water(0.0f, &view.ground());
     renderer.sky(skyTexture);
+    if (renderer.quality() == 0) {
+        // Without real shadows, vehicles need a dark spot too.
+        for (const Vehicle& vehicle : vehicles_) {
+            if (vehicle.onGround() && length(vehicle.position() - camera_.eye) < 70.0f) {
+                renderer.groundShadow(vehicle.position() + Vec3{0.0f, 0.05f, 0.0f}, vehicle.data().halfLength * 0.85f,
+                                      here().groundNormalAt(vehicle.position().x, vehicle.position().z));
+            }
+        }
+    }
     if (player_.travel() == Travel::kGround || player_.travel() == Travel::kAir) {
         const float floor = here().floorAt(at.x, at.z, 0.2f, at.y + 0.3f);
         const float spot = player_.stance() == Stance::kProne ? 0.85f : 0.52f;
@@ -846,6 +1164,12 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         const bool open = floor - here().groundAt(at.x, at.z) < 0.02f;
         const Vec3 normal = open ? here().groundNormalAt(at.x, at.z) : Vec3{0.0f, 1.0f, 0.0f};
         renderer.groundShadow({at.x, floor + 0.04f, at.z}, spot, normal);
+    }
+    view.drawGlass(renderer, camera_.eye);
+    for (const Vehicle& vehicle : vehicles_) {
+        if (length(vehicle.position() - camera_.eye) < 60.0f) {
+            models.vehicles.drawGlass(renderer, vehicle);
+        }
     }
     if (phase_ == Phase::kPlaying) {
         drawZone(renderer, models, seconds);
@@ -868,7 +1192,7 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
             continue;
         }
         const Vec3 at = bot.body.position();
-        const float far = length(at - camera_.eye);
+        const float far = length(at - camera_.eye) / zoom();
         if (far > 330.0f || (renderer.drawingShadows() && far > 42.0f) ||
             !renderer.sees(at + Vec3{0.0f, 1.0f, 0.0f}, travel == Travel::kGliding ? 4.0f : 1.5f)) {
             continue;
@@ -967,6 +1291,9 @@ void Match::drop(Loot loot, int amount) {
 
 Mat4 Match::playerPlace() const {
     const Vec3 at = player_.position();
+    if (const Vehicle* vehicle = driving(); vehicle != nullptr && !eliminated_) {
+        return vehicle->matrix() * Mat4::translation(vehicle->data().seat);
+    }
     if (eliminated_) {
         // Falls onto the back.
         const float t = std::min(1.0f, sinceFinished_ / 0.55f);
@@ -1053,8 +1380,107 @@ void Match::drawMiniMap(Ui& ui, GLuint mapPicture) const {
             }
         }
     }
+    drawRadar(ui, x, kY, kRadius, reach);
     arrow(ui.draw(), x, kY, yaw_, 14.0f, colors::kGoldLight);
     ui.title("N", x, kY - kRadius + 14.0f, 22.0f, colors::kWhite);
+}
+
+void Match::drawRadar(Ui& ui, float x, float y, float radius, float reach) const {
+    UiRenderer& draw = ui.draw();
+    const Vec3 at = player_.position();
+    const auto on = [&](float angle, float r) { return Point2{x + std::sin(angle) * r, y - std::cos(angle) * r}; };
+    // Rings, and a line of light with a fading tail behind it.
+    const auto everywhere = [](Point2) { return true; };
+    for (const float part : {0.34f, 0.67f}) {
+        circleLine(draw, {x, y}, radius * part, 1.5f, rgb(0x7CFFB2).withAlpha(0.22f), everywhere);
+    }
+    constexpr int kSlices = 14;
+    constexpr float kSlice = 0.065f;
+    for (int i = 0; i < kSlices; ++i) {
+        const float a = radarTurn_ - static_cast<float>(i) * kSlice;
+        const float light = 1.0f - static_cast<float>(i) / kSlices;
+        draw.polygon({{x, y}, on(a - kSlice, radius - 3.0f), on(a, radius - 3.0f)}, rgb(0x5CFF9E).withAlpha(0.34f * light * light));
+    }
+    draw.polygon({on(radarTurn_ + kPi * 0.5f, 1.2f), on(radarTurn_ - kPi * 0.5f, 1.2f), on(radarTurn_ - 0.010f, radius - 3.0f),
+                  on(radarTurn_ + 0.010f, radius - 3.0f)}, rgb(0xC8FFDD).withAlpha(0.85f));
+    // Vehicles that nobody uses.
+    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        const float dx = (vehicles_[i].position().x - at.x) / reach * radius;
+        const float dy = (vehicles_[i].position().z - at.z) / reach * radius;
+        if (static_cast<int>(i) != driving_ && std::hypot(dx, dy) < radius - 13.0f) {
+            draw.icon(vehicles_[i].kind() == Vehicle::Kind::kCar ? Icon::kCar : Icon::kMotorcycle, x + dx, y + dy, 21.0f, colors::kWhite);
+        }
+    }
+    for (const Blip& blip : blips_) {
+        const float left = 1.0f - blip.age / kBlipSeconds;
+        const Vec3 gap = blip.place - at;
+        const float far = std::hypot(gap.x, gap.z) / reach * radius;
+        const float angle = std::atan2(gap.x, -gap.z);
+        const Color red = rgb(0xFF4030).withAlpha(std::min(1.0f, left * 1.6f));
+        if (far > radius - 10.0f) {
+            // Too far for this map: a mark at the edge shows the direction.
+            draw.polygon({on(angle, radius - 4.0f), on(angle - 0.10f, radius - 20.0f), on(angle + 0.10f, radius - 20.0f)}, red);
+            continue;
+        }
+        const Point2 p = on(angle, far);
+        const float ring = 6.0f + 20.0f * std::min(1.0f, blip.age / 0.7f);
+        circleLine(draw, p, ring, 2.0f, red.withAlpha(std::max(0.0f, 1.0f - blip.age / 0.7f)), everywhere);
+        const float size = blip.shot ? 7.5f : 5.5f;
+        draw.panel({p.x - size, p.y - size, size * 2.0f, size * 2.0f}, {red, red, colors::kInk.withAlpha(left), 1.5f, size, 0.0f});
+    }
+}
+
+void Match::drawScope(Ui& ui) const {
+    // Black around a round view, with a cross inside.
+    UiRenderer& draw = ui.draw();
+    const float x = ui.width() * 0.5f;
+    const float y = ui.height() * 0.5f;
+    const float radius = ui.height() * 0.46f;
+    const float far = std::hypot(x, y) + 40.0f;
+    constexpr int kSides = 72;
+    const auto on = [&](int i, float r) {
+        const float a = static_cast<float>(i) / kSides * 2.0f * kPi;
+        return Point2{x + std::cos(a) * r, y + std::sin(a) * r};
+    };
+    const Color black{4, 5, 9, 255};
+    for (int i = 0; i < kSides; ++i) {
+        draw.polygon({on(i, radius), on(i, far), on(i + 1, far), on(i + 1, radius)}, black);
+        // The edge gets dark softly.
+        for (int k = 0; k < 5; ++k) {
+            draw.polygon({on(i, radius - 9.0f * static_cast<float>(k + 1)), on(i, radius), on(i + 1, radius),
+                          on(i + 1, radius - 9.0f * static_cast<float>(k + 1))}, black.withAlpha(0.20f));
+        }
+    }
+    circleLine(draw, {x, y}, radius + 5.0f, 5.0f, rgb(0x3A4152), [](Point2) { return true; });
+    const Color line{8, 10, 14, 235};
+    const float gap = 26.0f;
+    for (const float side : {-1.0f, 1.0f}) {
+        const auto across = [&](float from, float to, float thick) {
+            draw.panel({x + (side > 0.0f ? from : -to), y - thick * 0.5f, to - from, thick}, {line, line});
+        };
+        across(gap, radius * 0.55f, 2.0f);
+        across(radius * 0.55f, radius, 7.0f);
+    }
+    draw.panel({x - 1.0f, y + gap, 2.0f, radius * 0.55f - gap}, {line, line});
+    draw.panel({x - 3.5f, y + radius * 0.55f, 7.0f, radius * 0.45f}, {line, line});
+    draw.panel({x - 1.0f, y - radius * 0.55f, 2.0f, radius * 0.55f - gap}, {line, line});
+    for (int i = 1; i <= 4; ++i) {
+        const float wide = 22.0f - 3.0f * static_cast<float>(i);
+        draw.panel({x - wide, y + gap + 34.0f * static_cast<float>(i), wide * 2.0f, 2.0f}, {line, line});
+    }
+    const Color red = rgb(0xFF3A2A);
+    draw.panel({x - 3.0f, y - 3.0f, 6.0f, 6.0f}, {red, red, {}, 0.0f, 3.0f, 0.0f});
+    ui.title(std::to_string(static_cast<int>(zoom())) + "x", x + radius * 0.60f, y + radius * 0.62f, 34.0f, colors::kGoldLight);
+}
+
+void Match::drawSpeed(Ui& ui) const {
+    const Vehicle& vehicle = *driving();
+    const float middle = ui.width() * 0.5f;
+    const float speed = std::fabs(vehicle.speed());
+    // Low and small, so the vehicle stays visible.
+    const std::string number = std::to_string(static_cast<int>(speed * 3.6f + 0.5f));
+    ui.title(number, middle - 6.0f, 782.0f, 54.0f, colors::kWhite, Align::kRight);
+    ui.title("km/h", middle + 6.0f, 790.0f, 27.0f, colors::kSoft, Align::kLeft);
 }
 
 void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
@@ -1098,6 +1524,17 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
             }
         }
     }
+    for (std::size_t i = 0; i < vehicles_.size(); ++i) {
+        if (static_cast<int>(i) != driving_) {
+            const Point2 q = on(vehicles_[i].position().x, vehicles_[i].position().z);
+            ui.draw().icon(vehicles_[i].kind() == Vehicle::Kind::kCar ? Icon::kCar : Icon::kMotorcycle, q.x, q.y, 24.0f, colors::kWhite);
+        }
+    }
+    for (const Blip& blip : blips_) {
+        const Point2 q = on(blip.place.x, blip.place.z);
+        const Color red = rgb(0xFF4030).withAlpha(1.0f - blip.age / kBlipSeconds);
+        ui.draw().panel({q.x - 7.0f, q.y - 7.0f, 14.0f, 14.0f}, {red, red, {}, 0.0f, 7.0f, 0.0f});
+    }
     const Vec3 at = player_.position();
     const Point2 p = on(std::clamp(at.x, -kShown, kShown), std::clamp(at.z, -kShown, kShown));
     arrow(ui.draw(), p.x, p.y, yaw_, 17.0f, rgb(0xFF5A4A));
@@ -1112,7 +1549,9 @@ void Match::drawCrosshair(Ui& ui) const {
         draw.panel(rect.grown(1.5f), {colors::kInk.withAlpha(0.55f), colors::kInk.withAlpha(0.55f)});
         draw.panel(rect, {color, color});
     };
-    if (bag.current() == Weapon::kFists) {
+    if (scoped()) {
+        // The scope has its own cross.
+    } else if (bag.current() == Weapon::kFists) {
         draw.panel({x - 4.0f, y - 4.0f, 8.0f, 8.0f},
                    {colors::kWhite, colors::kWhite, colors::kInk.withAlpha(0.6f), 1.5f, 4.0f, 0.0f});
     } else {
@@ -1140,8 +1579,9 @@ void Match::drawCrosshair(Ui& ui) const {
     }
     const bool heals = bag.healing();
     if (heals || bag.reloading()) {
-        const Rect bar{x - 130.0f, y + 128.0f, 260.0f, 20.0f};
-        ui.title(heals ? "Healing" : "Reloading", x, y + 104.0f, 28.0f, colors::kWhite);
+        // Beside the hero, not on him.
+        const Rect bar{x + 36.0f, y + 62.0f, 220.0f, 16.0f};
+        ui.title(heals ? "Healing" : "Reloading", bar.centerX(), y + 42.0f, 25.0f, colors::kWhite);
         ui.progressBar(bar, heals ? bag.healProgress() : bag.reloadProgress());
     } else if (bag.data().magazine > 0 && bag.loaded(bag.current()) == 0) {
         ui.title(bag.spare(bag.current()) > 0 ? "Reload" : "No ammo", x, y + 104.0f, 30.0f, rgb(0xFF7A6A));
@@ -1171,7 +1611,7 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
     for (auto note = battle_.notes().rbegin(); note != battle_.notes().rend(); ++note) {
         const float alpha = std::min(1.0f, (2.6f - note->age) * 2.5f);
         constexpr Icon kIcons[kLootCount] = {Icon::kRifle, Icon::kPistol, Icon::kBullet, Icon::kBullet,
-                                             Icon::kGrenade, Icon::kMedkit, Icon::kCan, Icon::kBag};
+                                             Icon::kGrenade, Icon::kMedkit, Icon::kCan, Icon::kBag, Icon::kScope};
         const float width = ui.font().measure(Face::kBody, 25.0f, note->text) + 74.0f;
         const Rect box{ui.width() * 0.5f - width * 0.5f, y - 20.0f, width, 40.0f};
         const Color back = Color{9, 16, 44, 255}.withAlpha(alpha * 0.62f);
@@ -1272,6 +1712,8 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const float opacity = bag.room(item.loot, item.amount) > 0 ? 1.0f : 0.45f;
         if (item.loot == Loot::kBackpack) {
             pictures.drawPack(ui.draw(), square, packDesign_, item.amount, opacity);
+        } else if (item.loot == Loot::kScope) {
+            pictures.drawScope(ui.draw(), square, item.amount, opacity);
         } else {
             pictures.draw(ui.draw(), square, item.loot, opacity);
         }
@@ -1280,14 +1722,17 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const LootItem& item = battle_.loot()[nearby[i]];
         const Rect row = nearbyRow(ui, static_cast<int>(i));
         const bool weapon = item.loot == Loot::kRifle || item.loot == Loot::kPistol;
+        const bool scope = item.loot == Loot::kScope;
         const bool pack = item.loot == Loot::kBackpack;
         const bool fits = bag.room(item.loot, item.amount) > 0;
         const Color ink = fits ? colors::kWhite : colors::kSoft.withAlpha(0.65f);
         std::string right;
         if (!fits) {
-            right = weapon ? "Owned" : pack ? "Worse" : "Full";
+            right = weapon ? "Owned" : pack || scope ? "Worse" : "Full";
         } else if (pack) {
             right = "Lv." + std::to_string(item.amount);
+        } else if (scope) {
+            right = std::to_string(static_cast<int>(Inventory::kZooms[item.amount])) + "x";
         } else if (!weapon) {
             right = "x" + std::to_string(item.amount);
         }
@@ -1457,6 +1902,9 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     if (eliminated_) {
         return;
     }
+    if (scoped()) {
+        drawScope(ui);
+    }
     drawTeam(ui, renderer);
     drawStatus(ui);
     if (onFeet()) {
@@ -1465,7 +1913,11 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         drawWeapons(ui);
         drawNearby(ui, models.pictures);
     }
-    if (onFeet() || player_.travel() == Travel::kSwimming) {
+    if (driving_ >= 0) {
+        drawSpeed(ui);
+        drawHits(ui, renderer);
+    }
+    if (onFeet() || player_.travel() == Travel::kSwimming || driving_ >= 0) {
         drawHealth(ui);
     }
     drawCompass(ui);
@@ -1511,6 +1963,15 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                 on = sprintOn_ || controls_.wantsSprint();
                 break;
             case MatchButton::kAct: icon = Icon::kParachute; on = true; break;
+            case MatchButton::kDrive:
+                icon = nearVehicle_ >= 0 && vehicles_[static_cast<std::size_t>(nearVehicle_)].kind() == Vehicle::Kind::kMotorcycle
+                           ? Icon::kMotorcycle : Icon::kCar;
+                on = true;
+                break;
+            case MatchButton::kExit: icon = Icon::kExit; break;
+            case MatchButton::kHorn: icon = Icon::kHorn; break;
+            case MatchButton::kBrake: break;  // a word instead of a picture
+            case MatchButton::kZoom: icon = Icon::kScope; on = bag.sight() > 0; break;
             case MatchButton::kRifle:
             case MatchButton::kPistol:
             case MatchButton::kFists: continue;  // drawn with their ammo
@@ -1557,7 +2018,12 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                 on = leanTo_ == 1;
                 break;
         }
-        const float opacity = layout_.opacity(button.id);
+        // Buttons for driving look like the ones whose places they take.
+        const MatchButton like = button.id == MatchButton::kBrake  ? MatchButton::kFire
+                                 : button.id == MatchButton::kHorn ? MatchButton::kAim
+                                 : button.id == MatchButton::kExit ? MatchButton::kJump
+                                                                   : button.id;
+        const float opacity = layout_.opacity(like);
         const auto faded = [opacity](Color color) {
             return color.withAlpha(static_cast<float>(color.a) / 255.0f * opacity);
         };
@@ -1570,13 +2036,23 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         const Color fill = faded(held ? Color{70, 110, 190, 210} : Color{9, 16, 44, 150});
         draw.panel(circle, {fill, fill, faded(on ? colors::kGold : colors::kWhite.withAlpha(0.60f)),
                             on ? 5.0f : 3.0f, r, 0.0f});
-        draw.icon(icon, button.x, button.y, r * iconSize,
+        if (button.id == MatchButton::kBrake) {
+            ui.label("BRAKE", button.x, button.y, r * 0.40f, faded(colors::kWhite), Align::kCenter, Face::kTitle);
+        } else {
+            draw.icon(icon, button.x, button.y, r * iconSize,
                   faded((on ? colors::kGoldLight : colors::kWhite).withAlpha(useful ? 1.0f : 0.35f)));
+        }
         if (count >= 0) {
             const Rect badge{button.x + r * 0.45f, button.y + r * 0.35f, 36.0f, 32.0f};
             draw.panel(badge, {colors::kInk, colors::kInk, colors::kWhite.withAlpha(0.6f), 2.0f, 8.0f, 0.0f});
             ui.label(std::to_string(count), badge.centerX(), badge.centerY(), 23.0f,
                      count > 0 ? colors::kGoldLight : colors::kSoft, Align::kCenter);
+        }
+        if (button.id == MatchButton::kDrive) {
+            ui.title("DRIVE", button.x, button.y + r + 20.0f, 28.0f, colors::kGoldLight);
+        }
+        if (button.id == MatchButton::kZoom) {
+            ui.title(std::to_string(static_cast<int>(Inventory::kZooms[bag.sight()])) + "x", button.x, button.y - r - 14.0f, 26.0f, colors::kGoldLight);
         }
         if (button.id == MatchButton::kAct) {
             ui.title(player_.travel() == Travel::kPlane ? "JUMP" : "OPEN", button.x, button.y + r + 26.0f,

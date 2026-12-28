@@ -24,7 +24,8 @@ void sidePlate(MeshBuilder& b, const std::vector<Point2>& outline, float thickne
     b.place(Mat4::identity());
 }
 
-void rifle(MeshBuilder& b) {
+// Without magazine and sight, because those can be changed.
+void rifleBody(MeshBuilder& b) {
     b.material(Material::kMetal);
     b.paint(kDark);
     sidePlate(b, {{-0.13f, 0.02f}, {0.17f, 0.02f}, {0.17f, 0.095f}, {-0.10f, 0.095f}, {-0.13f, 0.08f}}, 0.050f);
@@ -42,9 +43,7 @@ void rifle(MeshBuilder& b) {
     b.paint(kDark);
     barrel(b, {0.0f, 0.055f, 0.60f}, 0.065f, 0.0175f);
     b.box({0.0f, 0.100f, 0.50f}, {0.010f, 0.060f, 0.022f}, 0.6f, 0.4f);
-    // Curved magazine, grip and trigger guard.
-    sidePlate(b, {{0.055f, 0.025f}, {0.125f, 0.025f}, {0.150f, -0.085f}, {0.180f, -0.165f},
-                  {0.110f, -0.180f}, {0.078f, -0.090f}}, 0.030f);
+    // Grip and trigger guard.
     sidePlate(b, {{-0.052f, 0.030f}, {0.010f, 0.030f}, {-0.012f, -0.100f}, {-0.066f, -0.095f}}, 0.036f);
     sidePlate(b, {{0.005f, 0.022f}, {0.058f, 0.022f}, {0.052f, -0.014f}, {0.012f, -0.014f}}, 0.010f);
     // Stock with a red cheek rest.
@@ -54,13 +53,72 @@ void rifle(MeshBuilder& b) {
     b.box({0.0f, 0.094f, -0.255f}, {0.040f, 0.016f, 0.130f});
     b.paint(rgb(0x15161B));
     b.box({0.0f, 0.032f, -0.356f}, {0.042f, 0.130f, 0.020f});
-    // Sight with a glowing lens.
+}
+
+// Curved, as it sits in the rifle.
+void rifleMagazine(MeshBuilder& b) {
+    b.material(Material::kMetal);
+    b.paint(rgb(0x2C313C));
+    sidePlate(b, {{0.055f, 0.025f}, {0.125f, 0.025f}, {0.150f, -0.085f}, {0.180f, -0.165f},
+                  {0.110f, -0.180f}, {0.078f, -0.090f}}, 0.030f);
+    b.paint(kRed);
+    sidePlate(b, {{0.082f, -0.100f}, {0.153f, -0.092f}, {0.160f, -0.112f}, {0.086f, -0.122f}}, 0.033f);
+    b.paint(rgb(0xE2B04A));
+    b.box({0.0f, 0.030f, 0.090f}, {0.012f, 0.014f, 0.055f});
+}
+
+void pistolMagazine(MeshBuilder& b) {
+    b.material(Material::kMetal);
+    b.paint(rgb(0x2C313C));
+    sidePlate(b, {{-0.046f, 0.006f}, {0.000f, 0.006f}, {-0.020f, -0.094f}, {-0.064f, -0.090f}}, 0.022f);
+    b.paint(kRed);
+    sidePlate(b, {{-0.074f, -0.088f}, {-0.010f, -0.094f}, {-0.012f, -0.106f}, {-0.076f, -0.100f}}, 0.032f);
+    b.paint(rgb(0xE2B04A));
+    b.box({0.0f, 0.012f, -0.022f}, {0.010f, 0.012f, 0.036f});
+}
+
+// Small sight with a glowing lens.
+void redDot(MeshBuilder& b) {
+    b.material(Material::kMetal);
     b.paint(kDark);
     b.box({0.0f, 0.118f, 0.030f}, {0.026f, 0.020f, 0.080f});
     barrel(b, {0.0f, 0.150f, -0.045f}, 0.15f, 0.0245f, 12);
     b.paintGlowing(rgb(0x5FE8FF));
     b.ball({0.0f, 0.150f, 0.104f}, {0.020f, 0.020f, 0.004f}, 10, 6);
     b.ball({0.0f, 0.150f, -0.046f}, {0.018f, 0.018f, 0.003f}, 10, 6);
+}
+
+// Longer and wider with every level.
+void scope(MeshBuilder& b, int level) {
+    const float size = static_cast<float>(level - 1) * 0.5f;  // 0 to 1
+    const float back = -0.075f - 0.030f * size;
+    const float front = 0.085f + 0.105f * size;
+    const float bell = 0.029f + 0.012f * size;
+    const float y = 0.158f + 0.006f * size;
+    const Color lens = level == 1 ? rgb(0x5FE8FF) : level == 2 ? rgb(0x8A7BFF) : rgb(0xFF7A4F);
+    b.material(Material::kMetal);
+    b.paint(kDark);
+    // Two mounts, the tube, and the wider ends.
+    for (const float z : {-0.030f, 0.055f}) {
+        b.box({0.0f, 0.122f, z}, {0.030f, 0.036f, 0.022f});
+    }
+    b.tube({{0.0f, y, back}, {0.0f, y, back + 0.05f}, {0.0f, y, back + 0.07f}, {0.0f, y, front - 0.07f},
+            {0.0f, y, front - 0.045f}, {0.0f, y, front}},
+           [bell](float t) { return t < 0.28f ? 0.027f : t > 0.72f ? bell : 0.0195f; }, 14);
+    b.paint(kSteel);
+    b.cylinder({0.0f, y + 0.016f, 0.004f}, 0.024f, 0.011f, 0.011f, 10);
+    b.box({0.020f, y, 0.004f}, {0.024f, 0.018f, 0.018f});
+    b.paint(kRed);
+    b.tube({{0.0f, y, front - 0.040f}, {0.0f, y, front - 0.032f}}, [bell](float) { return bell + 0.0015f; }, 14);
+    b.paintGlowing(lens);
+    b.ball({0.0f, y, front}, {bell * 0.86f, bell * 0.86f, 0.004f}, 12, 6);
+    b.ball({0.0f, y, back - 0.001f}, {0.022f, 0.022f, 0.003f}, 12, 6);
+}
+
+void rifle(MeshBuilder& b) {
+    rifleBody(b);
+    rifleMagazine(b);
+    redDot(b);
 }
 
 void pistol(MeshBuilder& b) {
@@ -442,6 +500,13 @@ void GearModels::build() {
         meshes_[static_cast<std::size_t>(gear)].upload(builder);
     };
     make(Gear::kRifle, rifle);
+    make(Gear::kRifleBody, rifleBody);
+    make(Gear::kRifleMagazine, rifleMagazine);
+    make(Gear::kPistolMagazine, pistolMagazine);
+    make(Gear::kRedDot, redDot);
+    make(Gear::kScope2, [](MeshBuilder& b) { scope(b, 1); });
+    make(Gear::kScope4, [](MeshBuilder& b) { scope(b, 2); });
+    make(Gear::kScope6, [](MeshBuilder& b) { scope(b, 3); });
     make(Gear::kPistol, pistol);
     make(Gear::kGrenade, grenade);
     make(Gear::kMedkit, medkit);

@@ -247,6 +247,64 @@ HeroPose swimming(float seconds, float speed) {
     return p;
 }
 
+// Hips are at the origin, which is the seat.
+HeroPose sitting(int kind, float steer) {
+    HeroPose p;
+    p.hips = {};
+    p.gripping = true;
+    if (kind == 1) {
+        p.spineLean = -0.10f;
+        p.headTurn = -steer * 0.25f;
+        const float turn = steer * 0.9f;
+        for (int i = 0; i < 2; ++i) {
+            const float a = (i == 0 ? 0.25f : kPi - 0.25f) - turn;
+            p.grip[i] = {std::cos(a) * 0.18f, 0.27f + std::sin(a) * 0.16f, 0.53f + std::sin(a) * 0.06f};
+            p.legSwing[i] = 1.60f - 0.05f * static_cast<float>(i);
+            p.legOut[i] = 0.10f;
+            p.knee[i] = 0.48f;
+            p.ankle[i] = 0.20f;
+        }
+        return p;
+    }
+    p.hipsLean = 0.22f;
+    p.spineLean = 0.34f;
+    p.headNod = -0.42f;
+    p.headTurn = -steer * 0.18f;
+    for (int i = 0; i < 2; ++i) {
+        const float sign = i == 0 ? 1.0f : -1.0f;
+        const float turn = steer * 0.26f;
+        p.grip[i] = {sign * 0.29f * std::cos(turn), 0.17f, 0.63f + sign * 0.29f * std::sin(turn)};
+        p.legSwing[i] = 1.16f;
+        p.legOut[i] = 0.34f;
+        p.knee[i] = 1.62f;
+        p.ankle[i] = 0.18f;
+    }
+    return p;
+}
+
+// Low on one leg, the other one stretched ahead.
+HeroPose slidingPose(float left) {
+    HeroPose p;
+    p.hips = {0.0f, 0.36f, -0.10f};
+    p.hipsLean = -0.42f;
+    p.spineLean = -0.12f;
+    p.headNod = 0.36f;
+    p.roll = 0.16f;
+    p.legSwing[0] = 1.62f;
+    p.knee[0] = 0.16f;
+    p.ankle[0] = 0.25f;
+    p.legSwing[1] = 1.55f;
+    p.knee[1] = 2.05f;
+    p.legOut[1] = 0.45f;
+    p.armSwing[0] = 0.35f;
+    p.armOut[0] = 0.85f - 0.2f * left;
+    p.elbow[0] = 0.35f;
+    p.armSwing[1] = -0.75f;
+    p.armOut[1] = 0.45f;
+    p.elbow[1] = 0.45f;
+    return p;
+}
+
 }  // namespace
 
 const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, float stepSeconds) {
@@ -301,8 +359,15 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
             state = 4;
             target = jumping(player.velocity().y);
             break;
+        case Travel::kDriving:
+            state = 9;
+            target = sitting(hands.driving, hands.steer);
+            break;
         case Travel::kGround:
-            if (player.stance() == Stance::kCrouch) {
+            if (player.sliding() > 0.0f) {
+                state = 8;
+                target = slidingPose(player.sliding());
+            } else if (player.stance() == Stance::kCrouch) {
                 state = 5;
                 target = crouching(legs_, speed);
             } else if (player.stance() == Stance::kProne) {
@@ -325,7 +390,8 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
             break;
     }
     if (state != state_) {
-        from_ = state_ < 0 ? target : pose_;
+        // The seat is another origin, so that change is at once.
+        from_ = state_ < 0 || state == 9 || state_ == 9 ? target : pose_;
         state_ = state;
         sinceChange_ = 0.0f;
     }
@@ -362,6 +428,14 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     pose_.ready = ready_;
     pose_.kick = kick_;
     pose_.reload = hands.reload;
+    pose_.reloadStyle = hands.reloadStyle;
+    pose_.sight = hands.sight;
+    if (hands.reload > 0.0f && free && hands.held != HeroPose::Held::kNothing) {
+        // The body turns so that both hands reach the weapon, and the eyes follow them.
+        const float work = std::sin(hands.reload * kPi);
+        pose_.spineTurn += (-0.42f - pose_.spineTurn) * std::min(1.0f, work * 2.0f);
+        pose_.headNod += 0.16f * work;
+    }
     pose_.aimPitch = hands.pitch;
     if (hands.punch) {
         punch_ = 1.0f;

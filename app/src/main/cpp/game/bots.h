@@ -43,6 +43,8 @@ struct Bot {
                                             : body.stance() == Stance::kCrouch ? 1.00f
                                                                                : 0.38f, 0.0f};
     }
+    // Fired a moment ago, so others can hear where it is.
+    bool loud() const { return sinceShot < 1.8f; }
     bool armed() const { return bag.owns(Weapon::kRifle) || bag.owns(Weapon::kPistol); }
 
 private:

@@ -35,6 +35,7 @@ add_library(totoyo_game STATIC
     scenes/pets.cpp
     scenes/props.cpp
     scenes/thumbnails.cpp
+    scenes/vehicles.cpp
     scenes/title_scene.cpp
     ui/control_layout.cpp
     ui/match_controls.cpp
@@ -42,6 +43,7 @@ add_library(totoyo_game STATIC
     world/navigation.cpp
     world/player.cpp
     world/safe_zone.cpp
+    world/vehicle.cpp
     world/world_map.cpp
     world/world_view.cpp)
 target_include_directories(totoyo_game PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})

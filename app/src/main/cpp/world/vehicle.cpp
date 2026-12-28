@@ -1,0 +1,255 @@
+#include "world/vehicle.h"
+
+#include <algorithm>
+#include <cmath>
+
+namespace totoyo {
+namespace {
+
+constexpr float kPi = 3.14159265f;
+constexpr float kGravity = 16.0f;
+constexpr float kStep = 0.45f;       // wheels roll over anything lower than this
+constexpr float kDeepest = 0.95f;    // the engine does not go deeper into water
+
+float ease(float rate, float dt) {
+    return 1.0f - std::exp(-rate * dt);
+}
+
+float towards(float from, float to, float most) {
+    return from + std::clamp(to - from, -most, most);
+}
+
+}  // namespace
+
+const Vehicle::Data& Vehicle::dataOf(Kind kind) {
+    static constexpr Data kAll[] = {
+        {"Car", 23.0f, 9.5f, 0.98f, 2.05f, 0.98f, 0.42f, 1.30f, 0.20f, {0.42f, 0.86f, -0.28f}},
+        {"Motorcycle", 28.0f, 13.0f, 0.36f, 1.05f, 0.62f, 0.34f, 0.72f, 0.30f, {0.0f, 0.90f, -0.26f}},
+    };
+    return kAll[static_cast<int>(kind)];
+}
+
+Vec3 Vehicle::forward() const {
+    return {std::sin(heading_), 0.0f, -std::cos(heading_)};
+}
+
+float Vehicle::speed() const {
+    return dot(velocity_, forward());
+}
+
+float Vehicle::takeBump() {
+    const float bump = bump_;
+    bump_ = 0.0f;
+    return bump;
+}
+
+void Vehicle::update(const WorldMap& world, const DriveInput& input, bool driven, float stepSeconds,
+                     std::vector<Vehicle>& all) {
+    // Parked ones cost nothing.
+    if (!driven && settled_ && !moving()) {
+        return;
+    }
+    const int steps = std::max(1, static_cast<int>(std::ceil(stepSeconds / 0.0125f - 0.01f)));
+    for (int i = 0; i < steps; ++i) {
+        step(world, input, driven, stepSeconds / static_cast<float>(steps), all);
+    }
+}
+
+void Vehicle::step(const WorldMap& world, const DriveInput& input, bool driven, float dt, std::vector<Vehicle>& all) {
+    const Data& d = data();
+    const float depth = world.floorAt(position_.x, position_.z, 0.3f, position_.y + 0.5f) < 0.0f
+                            ? world.waterDepthAt(position_.x, position_.z) : 0.0f;
+    const float top = d.topSpeed * (depth > 0.25f ? 0.25f : 1.0f);
+    const float gas = driven ? std::clamp(input.gas, -1.0f, 1.0f) : 0.0f;
+    steer_ += ((driven ? std::clamp(input.steer, -1.0f, 1.0f) : 0.0f) - steer_) * ease(9.0f, dt);
+
+    if (onGround_) {
+        const Vec3 ahead = forward();
+        const Vec3 right{-ahead.z, 0.0f, ahead.x};
+        float along = dot(velocity_, ahead);
+        float across = dot(velocity_, right);
+        if (gas > 0.02f && along > -0.5f) {
+            along += d.push * gas * std::max(0.0f, 1.0f - along / top) * dt;
+        } else if (gas < -0.02f && along < 0.5f) {
+            along += d.push * 0.6f * gas * std::max(0.0f, 1.0f + along / 6.5f) * dt;
+        } else if (std::fabs(gas) > 0.02f) {
+            along = towards(along, 0.0f, 24.0f * std::fabs(gas) * dt);
+        }
+        // Rolling and air slow it down. Nobody inside: it stops soon.
+        const float drag = (gas == 0.0f ? (driven ? 1.8f : 6.0f) : 0.2f) + (std::fabs(along) > top ? 12.0f : 0.0f);
+        along = towards(along, 0.0f, drag * dt);
+        // Hills pull, but not on a parked one.
+        if (driven || std::fabs(along) > 1.0f) {
+            along -= std::sin(pitch_) * kGravity * 0.55f * dt * (std::fabs(gas) > 0.02f || std::fabs(along) > 0.4f ? 1.0f : 0.0f);
+        }
+        const bool slide = input.brake && driven;
+        if (slide) {
+            along = towards(along, 0.0f, 13.0f * dt);
+        }
+        across *= 1.0f - ease(slide ? 1.8f : 9.0f, dt);
+        velocity_ = ahead * along + right * across;
+        // Fast driving needs wider curves.
+        const float bend = d.sharpest / (1.0f + along * along / 130.0f) * (slide ? 1.7f : 1.0f);
+        const float turn = steer_ * bend * along;
+        heading_ = std::remainder(heading_ + turn * dt, 2.0f * kPi);
+        // Tires turn the way with the car.
+        const Vec3 now = forward();
+        const float keep = slide ? 0.55f : 1.0f;
+        velocity_ = velocity_ * (1.0f - keep) + (now * along + Vec3{-now.z, 0.0f, now.x} * across) * keep;
+        const float lean = kind_ == Kind::kMotorcycle ? std::clamp(turn * along * 0.055f, -0.62f, 0.62f)
+                                                      : std::clamp(-turn * along * 0.006f, -0.07f, 0.07f);
+        lean_ += (lean - lean_) * ease(7.0f, dt);
+        wheelTurn_ = std::remainder(wheelTurn_ + along * dt / d.wheelRadius, 2.0f * kPi);
+    }
+
+    const Vec3 before = position_;
+    position_.x += velocity_.x * dt;
+    position_.z += velocity_.z * dt;
+    const bool touched = collide(world, all);
+    // Rock faces and deep water stop it.
+    const Vec3 normal = world.groundNormalAt(position_.x, position_.z);
+    const Vec3 moved = position_ - before;
+    const float ground = world.groundAt(position_.x, position_.z);
+    const float floor = world.floorAt(position_.x, position_.z, 0.3f, position_.y + kStep);
+    const bool cliff = normal.y < 0.70f && dot(normal, moved) < 0.0f && ground > position_.y - 0.5f;
+    const bool deep = floor < -kDeepest && floor < world.groundAt(before.x, before.z);
+    const bool edge = std::hypot(position_.x, position_.z) > 400.0f;
+    if (cliff || deep || edge) {
+        bump_ = std::max(bump_, length(velocity_) * (deep ? 0.0f : 0.7f));
+        position_.x = before.x;
+        position_.z = before.z;
+        velocity_ = velocity_ * -0.12f;
+    }
+
+    // Height and slope under the wheels.
+    const Vec3 ahead = forward();
+    const Vec3 right{-ahead.z, 0.0f, ahead.x};
+    const float half = kind_ == Kind::kCar ? d.halfWidth * 0.80f : 0.0f;
+    const auto under = [&](float z, float x) {
+        const Vec3 p = position_ + ahead * z + right * x;
+        return world.floorAt(p.x, p.z, 0.12f, position_.y + kStep + 0.15f);
+    };
+    const float fl = under(d.axle, -half);
+    const float fr = half > 0.0f ? under(d.axle, half) : fl;
+    const float bl = under(-d.axle, -half);
+    const float br = half > 0.0f ? under(-d.axle, half) : bl;
+    const float height = std::max((fl + fr + bl + br) * 0.25f, -kDeepest - 0.1f);
+    if (onGround_) {
+        const float rise = height - position_.y;
+        if (rise < -0.10f - 0.02f * length(velocity_)) {
+            onGround_ = false;
+            velocity_.y = std::clamp(climb_, 0.0f, 7.0f);
+        } else {
+            position_.y += rise * ease(24.0f, dt);
+            climb_ += (std::sin(pitch_) * speed() - climb_) * ease(12.0f, dt);
+        }
+    }
+    if (!onGround_) {
+        velocity_.y -= kGravity * dt;
+        position_.y += velocity_.y * dt;
+        if (position_.y <= height) {
+            position_.y = height;
+            bump_ = std::max(bump_, (-velocity_.y - 5.0f) * 0.8f);
+            velocity_.y = 0.0f;
+            onGround_ = true;
+            climb_ = 0.0f;
+        }
+    }
+    const float limit = 0.75f;
+    const float pitch = std::clamp(std::atan2((fl + fr - bl - br) * 0.5f, 2.0f * d.axle), -limit, limit);
+    const float roll = half > 0.0f ? std::clamp(std::atan2((fl + bl - fr - br) * 0.5f, 2.0f * half), -limit, limit) : 0.0f;
+    const float follow = onGround_ ? ease(14.0f, dt) : ease(1.2f, dt);
+    pitch_ += (pitch - pitch_) * follow;
+    roll_ += (roll - roll_) * follow;
+    settled_ = onGround_ && !touched && std::fabs(pitch - pitch_) < 0.01f && std::fabs(roll - roll_) < 0.01f &&
+               std::fabs(height - position_.y) < 0.02f && std::fabs(lean_) < 0.01f;
+    if (!driven && onGround_ && length(velocity_) < 0.25f) {
+        velocity_ = {};
+        lean_ *= 1.0f - ease(6.0f, dt);
+    }
+}
+
+bool Vehicle::collide(const WorldMap& world, std::vector<Vehicle>& all) {
+    const Data& d = data();
+    const float radius = d.halfWidth * (kind_ == Kind::kCar ? 1.0f : 1.15f);
+    const float reach = d.halfLength - radius;
+    bool touched = false;
+    const auto shove = [&](Vec3 push, float offset, float bounce) {
+        const float size = std::hypot(push.x, push.z);
+        if (size < 1e-4f) {
+            return;
+        }
+        touched = true;
+        position_.x += push.x;
+        position_.z += push.z;
+        const Vec3 normal{push.x / size, 0.0f, push.z / size};
+        const float into = dot(velocity_, normal);
+        if (into < 0.0f) {
+            bump_ = std::max(bump_, -into);
+            velocity_ = velocity_ - normal * (into * bounce);
+        }
+        // A touch at the front or back turns it along the wall.
+        const Vec3 ahead = forward();
+        const float side = push.z * ahead.x - push.x * ahead.z;
+        heading_ += std::clamp(side * offset * 0.35f, -0.03f, 0.03f);
+    };
+    for (const float offset : {reach, 0.0f, -reach}) {
+        const Vec3 at = position_ + forward() * offset;
+        const Vec3 free = world.pushOut(at, radius, 1.25f, kStep);
+        shove(free - at, offset, 1.15f);
+        for (Vehicle& other : all) {
+            if (&other == this || length(other.position_ - position_) > 6.0f) {
+                continue;
+            }
+            const Data& o = other.data();
+            const float otherRadius = o.halfWidth;
+            for (const float far : {o.halfLength - otherRadius, 0.0f, otherRadius - o.halfLength}) {
+                const Vec3 here = position_ + forward() * offset;
+                Vec3 gap = here - (other.position_ + other.forward() * far);
+                gap.y = 0.0f;
+                const float inside = radius + otherRadius - length(gap);
+                if (inside > 0.0f) {
+                    const Vec3 way = normalize(gap, {1.0f, 0.0f, 0.0f});
+                    const float into = -dot(velocity_, way);
+                    if (into > 0.5f) {
+                        other.velocity_ = other.velocity_ - way * (into * 0.55f);
+                        other.settled_ = false;
+                    }
+                    shove(way * inside, offset, 0.8f);
+                }
+            }
+        }
+    }
+    return touched;
+}
+
+Mat4 Vehicle::matrix() const {
+    // Leaning turns around the place where the wheels touch the ground.
+    return Mat4::translation(position_) * Mat4::rotationY(kPi - heading_) * Mat4::rotationX(-pitch_) *
+           Mat4::rotationZ(roll_ + lean_);
+}
+
+Vec3 Vehicle::pushOut(Vec3 feet, float radius, float height) const {
+    const Data& d = data();
+    if (feet.y > position_.y + d.side + 0.4f || feet.y + height < position_.y) {
+        return feet;
+    }
+    const Vec3 ahead = forward();
+    const Vec3 right{-ahead.z, 0.0f, ahead.x};
+    const Vec3 gap = feet - position_;
+    const float x = dot(gap, right);
+    const float z = dot(gap, ahead);
+    const float overX = d.halfWidth + radius - std::fabs(x);
+    const float overZ = d.halfLength + radius - std::fabs(z);
+    if (overX <= 0.0f || overZ <= 0.0f) {
+        return feet;
+    }
+    return overX < overZ ? feet + right * (x < 0.0f ? -overX : overX) : feet + ahead * (z < 0.0f ? -overZ : overZ);
+}
+
+bool Vehicle::touches(Vec3 feet, float height, float extra) const {
+    const Vec3 free = pushOut(feet, extra, height);
+    return free.x != feet.x || free.z != feet.z;
+}
+
+}  // namespace totoyo

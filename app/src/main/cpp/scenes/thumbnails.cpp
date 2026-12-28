@@ -10,8 +10,9 @@ namespace totoyo {
 namespace {
 
 constexpr Gear kGear[] = {Gear::kRifle, Gear::kPistol, Gear::kRifleAmmo, Gear::kPistolAmmo,
-                          Gear::kGrenade, Gear::kMedkit, Gear::kDrink};
-constexpr int kGearCount = 7;  // the backpacks follow after these
+                          Gear::kGrenade, Gear::kMedkit, Gear::kDrink, Gear::kScope2, Gear::kScope4, Gear::kScope6};
+constexpr int kGearCount = 10;  // the backpacks follow after these
+constexpr int kFirstScope = 7;
 
 struct Look {
     Vec3 middle;
@@ -24,6 +25,8 @@ constexpr Look kLooks[kGearCount] = {
     {{0.0f, 0.09f, 0.0f}, 0.170f, 0.55f, 0.35f},  {{0.0f, 0.09f, 0.0f}, 0.170f, 0.55f, 0.35f},
     {{0.0f, 0.02f, 0.0f}, 0.105f, 0.50f, 0.20f},  {{0.0f, 0.11f, 0.0f}, 0.205f, 0.50f, 0.30f},
     {{0.0f, 0.077f, 0.0f}, 0.100f, 0.35f, 0.20f},
+    {{0.0f, 0.145f, 0.005f}, 0.105f, -1.05f, 0.22f}, {{0.0f, 0.145f, 0.025f}, 0.135f, -1.05f, 0.22f},
+    {{0.0f, 0.145f, 0.045f}, 0.165f, -1.05f, 0.22f},
 };
 
 }  // namespace
@@ -126,6 +129,10 @@ void Thumbnails::cell(UiRenderer& ui, Rect square, int id, float opacity) const 
 
 void Thumbnails::draw(UiRenderer& ui, Rect square, Loot loot, float opacity) const {
     cell(ui, square, static_cast<int>(loot), opacity);
+}
+
+void Thumbnails::drawScope(UiRenderer& ui, Rect square, int level, float opacity) const {
+    cell(ui, square, kFirstScope + level - 1, opacity);
 }
 
 void Thumbnails::drawPack(UiRenderer& ui, Rect square, std::size_t design, int level, float opacity) const {

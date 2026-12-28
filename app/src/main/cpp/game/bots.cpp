@@ -261,6 +261,9 @@ bool Bots::hurt(int number, float damage, int by, const Scene& scene) {
             leave(loot, bot.bag.count(loot));
         }
     }
+    if (bot.bag.scopeLevel() > 0) {
+        leave(Loot::kScope, bot.bag.scopeLevel());
+    }
     if (bot.bag.packLevel() > 0) {
         leave(Loot::kBackpack, bot.bag.packLevel());
     }
@@ -350,6 +353,7 @@ bool Bots::chooseLoot(const Scene& scene, Bot& bot, float reach) {
             case Loot::kGrenade: worth = bag.grenades() < 2 ? 20.0f : 0.0f; break;
             case Loot::kMedkit: worth = bag.medkits() < 3 ? 38.0f : 0.0f; break;
             case Loot::kDrink: worth = bag.drinks() < 3 ? 20.0f : 0.0f; break;
+            case Loot::kScope: worth = bag.owns(Weapon::kRifle) ? 18.0f : 6.0f; break;
             case Loot::kBackpack: worth = 26.0f + 9.0f * static_cast<float>(item.amount); break;
         }
         const float score = worth / (6.0f + distance);
@@ -891,6 +895,8 @@ void Bots::animate(Bot& bot, float step) {
     hands.aiming = hands.held != HeroPose::Held::kNothing && (bot.sinceShot < 1.0f || (bot.visible && bot.target >= 0));
     hands.pitch = bot.pitch;
     hands.reload = bot.bag.reloadProgress();
+    hands.reloadStyle = static_cast<int>(bot.look) % kReloadStyles;
+    hands.sight = bot.bag.sight();
     hands.rifleOnBack = bot.bag.owns(Weapon::kRifle) && weapon != Weapon::kRifle;
     hands.pack = bot.bag.packLevel();
     hands.packDesign = bot.packDesign;

@@ -110,6 +110,39 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
             things.box(middle, trim.high - trim.low);
         }
     }
+    MeshBuilder glass;
+    glass.material(Material::kPlain);
+    for (const Block& pane : world.panes()) {
+        const Vec3 middle = (pane.low + pane.high) * 0.5f;
+        if (!inside(middle.x, middle.z)) {
+            continue;
+        }
+        const Vec3 size = pane.high - pane.low;
+        glass.paint(pane.color, 0.55f);
+        glass.box(middle, size);
+        // Two slanted streaks of light on both sides.
+        const bool alongX = size.x > size.z;
+        const float wide = std::max(size.x, size.z);
+        glass.paintGlowing(rgb(0xFFFFFF));
+        for (const float side : {-1.0f, 1.0f}) {
+            for (const auto& [from, thick] : {std::pair{0.12f, 0.16f}, std::pair{0.36f, 0.06f}}) {
+                const auto at = [&](float u, float v) {
+                    const float along = (u - 0.5f) * wide;
+                    const float off = 0.020f * side;
+                    return middle + (alongX ? Vec3{along, (v - 0.5f) * size.y, off} : Vec3{off, (v - 0.5f) * size.y, along});
+                };
+                const Vec3 a = at(from, 0.03f);
+                const Vec3 c = at(from + thick, 0.03f);
+                const Vec3 d = at(from + thick + 0.32f, 0.97f);
+                const Vec3 e = at(from + 0.32f, 0.97f);
+                if ((side > 0.0f) == alongX) {
+                    glass.quad(a, c, d, e);
+                } else {
+                    glass.quad(e, d, c, a);
+                }
+            }
+        }
+    }
     simple.material(Material::kPlaster);
     for (const Building& building : world.buildings()) {
         const Vec3 middle = (building.low + building.high) * 0.5f;
@@ -123,7 +156,7 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         simple.box({middle.x, building.high.y + 0.15f, middle.z}, {size.x + 0.7f, 0.5f, size.z + 0.7f});
         // Dark windows, so houses still look like houses from far away.
         simple.paint(rgb(0x3A4660));
-        for (float y = building.low.y + 2.65f; y < building.high.y - 0.8f; y += 3.0f) {
+        for (float y = building.low.y + 2.78f; y < building.high.y - 0.8f; y += 3.3f) {
             for (const float side : {-0.27f, 0.27f}) {
                 simple.box({middle.x + side * size.x, y, middle.z}, {size.x * 0.13f, 1.15f, size.z + 0.06f});
                 simple.box({middle.x, y, middle.z + side * size.z}, {size.x + 0.06f, 1.15f, size.z * 0.13f});
@@ -192,6 +225,9 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     }
     piece.things.upload(things);
     piece.thingsFar.upload(simple);
+    if (!glass.indices().empty()) {
+        piece.glass.upload(glass);
+    }
     piece.center = {(x0 + x1) * 0.5f, (lowest + highest) * 0.5f, (z0 + z1) * 0.5f};
     // A little more than the corner, because trees and roofs reach over the edge.
     piece.radius = length({kPieceSize * 0.5f, (highest - lowest) * 0.5f, kPieceSize * 0.5f}) + 5.0f;
@@ -336,6 +372,20 @@ void WorldView::buildMountains() {
     mountains_.upload(b);
 }
 
+void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye) const {
+    constexpr float kReach[] = {34.0f, 60.0f, 90.0f};
+    for (const Piece& piece : pieces_) {
+        if (piece.glass.triangleCount() == 0 || !renderer.sees(piece.center, piece.radius)) {
+            continue;
+        }
+        const float dx = std::max(0.0f, std::fabs(eye.x - piece.center.x) - kPieceSize * 0.5f);
+        const float dz = std::max(0.0f, std::fabs(eye.z - piece.center.z) - kPieceSize * 0.5f);
+        if (std::hypot(dx, dz) < kReach[renderer.quality()]) {
+            renderer.clearMesh(piece.glass, Mat4::identity(), 0.26f, false);
+        }
+    }
+}
+
 bool WorldView::buildSome(const WorldMap& world, int pieces) {
     if (next_ == 0) {
         pieces_ = std::vector<Piece>(static_cast<std::size_t>(kPieces * kPieces));
@@ -360,10 +410,10 @@ void WorldView::destroy() {
     ground_ = {};
 }
 
-void WorldView::draw(SceneRenderer& renderer, Vec3 eye) const {
+void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
     // Low quality changes to simple models earlier.
     constexpr float kNear[] = {70.0f, 100.0f, 150.0f};
-    const float limit = kNear[renderer.quality()];
+    const float limit = kNear[renderer.quality()] * zoom;
     for (const Piece& piece : pieces_) {
         if (piece.radius <= 0.0f || !renderer.sees(piece.center, piece.radius)) {
             continue;

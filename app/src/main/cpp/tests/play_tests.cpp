@@ -298,28 +298,34 @@ int main(int argc, char** argv) {
     player.tap(690.0f, 58.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
-    player.tap(middle - 83.0f, 236.0f);
+    player.tap(middle - 83.0f, 204.0f);
     CHECK(game.fpsLimit() == 30);
-    player.tap(middle + 260.0f, 236.0f);
+    player.tap(middle + 260.0f, 204.0f);
     CHECK(game.fpsLimit() == 120);
     host.screenRate = 90;  // for example on another screen
     CHECK(game.fpsLimit() == 90);
     host.screenRate = 144;
-    player.tap(middle + 375.0f, 236.0f);
+    player.tap(middle + 375.0f, 204.0f);
     CHECK(game.fpsLimit() == 144 && game.save().fps == 0);
-    player.tap(middle + 337.0f, 168.0f);
+    player.tap(middle + 337.0f, 146.0f);
     CHECK(game.save().quality == 2);
-    player.tap(middle - 45.0f, 304.0f);
+    player.tap(middle - 45.0f, 262.0f);
     CHECK(game.save().sound == 0);
-    player.tap(middle + 337.0f, 304.0f);
+    player.tap(middle + 337.0f, 262.0f);
     CHECK(game.save().sound == 2);
-    player.tap(middle - 45.0f, 372.0f);
+    player.tap(middle - 45.0f, 378.0f);
     CHECK(game.save().bots == 0);
-    player.tap(middle + 337.0f, 440.0f);
+    player.tap(middle + 337.0f, 436.0f);
     CHECK(game.save().lookSpeed == 2);
+    player.tap(middle + 3.0f, 320.0f);
+    CHECK(!game.save().music);
+    player.tap(middle + 280.0f, 320.0f);
+    CHECK(game.save().music);
+    player.tap(middle + 146.0f, 494.0f);
+    CHECK(game.save().reloadStyle == 1);
 
     // Move the fire button, make it larger and more see-through.
-    player.tap(middle + 146.0f, 644.0f);
+    player.tap(middle + 146.0f, 668.0f);
     CHECK(game.popup() == Popup::kControls);
     const auto place = [&](float x, float y) {
         const float scale = static_cast<float>(kHeight) / 900.0f;
@@ -341,7 +347,7 @@ int main(int argc, char** argv) {
     CHECK(moved.isNormal());
     player.tap(middle + 188.0f, 301.0f);
     CHECK(game.popup() == Popup::kSettings);
-    player.tap(middle, 790.0f);
+    player.tap(middle, 806.0f);
     CHECK(game.popup() == Popup::kNone);
 
     // Team size, then search, cancel and search again until the match loads.
@@ -446,7 +452,7 @@ int main(int argc, char** argv) {
     }
     player.tap(bag + 1098.0f, 654.0f);
     CHECK(game.popup() == Popup::kSettings);
-    player.tap(middle, 790.0f);
+    player.tap(middle, 806.0f);
     CHECK(game.popup() == Popup::kBag);
     player.tap(bag + 1130.0f, 60.0f);
     CHECK(game.popup() == Popup::kNone);
@@ -459,6 +465,52 @@ int main(int argc, char** argv) {
     player.tap(-444.0f, 742.0f);
     CHECK(battle.bag().grenades() == 1);
     player.wait(3.0f);
+    // A scope: looking through it, changing how much it enlarges.
+    {
+        Inventory& bag = game.match().battle().bag();
+        bag.take(Loot::kRifle, 30);
+        bag.take(Loot::kScope, 2);
+        bag.select(Weapon::kRifle);
+        player.wait(0.4f);
+        player.tap(-80.0f, 470.0f);
+        player.wait(0.4f);
+        CHECK(game.match().scoped() && bag.sight() == 2);
+        player.picture("37-scope");
+        player.tap(-190.0f, 440.0f);
+        CHECK(bag.sight() == 0 && !game.match().scoped());
+        player.tap(-190.0f, 440.0f);
+        player.tap(-190.0f, 440.0f);
+        CHECK(bag.sight() == 2);
+        player.tap(-80.0f, 470.0f);
+        player.wait(0.3f);
+        CHECK(!game.match().scoped());
+    }
+    // Cars and motorcycles: get in, drive, honk, get out.
+    for (const std::size_t number : {std::size_t{0}, std::size_t{1}}) {
+        Match& match = game.match();
+        const Vehicle& vehicle = match.vehicles()[number];
+        const Vec3 start = vehicle.position();
+        match.player().placeOnGround(game.waitingWorld(), start.x, start.z - vehicle.data().halfWidth - 0.7f);
+        player.wait(0.2f);
+        player.tap(-590.0f, 650.0f);
+        CHECK(match.driving() == &vehicle);
+        CHECK(match.player().travel() == Travel::kDriving);
+        player.frame({{PointerEvent::Type::kDown, 1, at(270.0f, 690.0f)}});
+        player.frame({{PointerEvent::Type::kMove, 1, at(270.0f, 570.0f)}});
+        player.wait(1.6f);
+        CHECK(vehicle.speed() > 6.0f);
+        CHECK(length(match.player().position() - vehicle.position()) < 1.2f);
+        player.picture(number == 0 ? "38-car" : "39-motorcycle");
+        player.frame({{PointerEvent::Type::kUp, 1, at(270.0f, 570.0f)}});
+        player.tap(-80.0f, 470.0f);
+        // Rolls out by itself.
+        player.wait(5.0f);
+        player.tap(-74.0f, 620.0f);
+        CHECK(match.driving() == nullptr);
+        CHECK(match.player().travel() == Travel::kGround);
+        CHECK(!vehicle.touches(match.player().position(), 1.8f, Player::kRadius * 0.5f));
+        player.wait(0.3f);
+    }
     // Lean to both sides and back.
     player.tap(60.0f + 178.0f, 344.0f);
     CHECK(game.match().lean() < -0.9f);
@@ -500,7 +552,7 @@ int main(int argc, char** argv) {
     CHECK(hero.travel() == Travel::kPlane);
     player.wait(8.0f);
     player.picture("12-plane");
-    player.tap(-274.0f, 390.0f);
+    player.tap(-444.0f, 392.0f);
     CHECK(hero.travel() == Travel::kFalling);
     player.wait(0.5f);
     player.picture("13-falling");

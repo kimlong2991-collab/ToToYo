@@ -87,6 +87,31 @@ void Player::placeOnGround(const WorldMap& world, float x, float z) {
     position_ = {x, world.floorAt(x, z, kRadius * 0.7f, 1000.0f), z};
 }
 
+void Player::ride(Vec3 seat, float heading, Vec3 velocity) {
+    position_ = seat;
+    heading_ = heading;
+    velocity_ = velocity;
+    travel_ = Travel::kDriving;
+    stance_ = Stance::kStand;
+    sprinting_ = false;
+    slide_ = 0.0f;
+}
+
+void Player::leave(const WorldMap& world, Vec3 place) {
+    position_ = place;
+    velocity_ = {velocity_.x * 0.25f, 0.0f, velocity_.z * 0.25f};
+    const float floor = world.floorAt(place.x, place.z, kRadius * 0.7f, place.y + 0.5f);
+    travel_ = Travel::kAir;
+    if (floor > place.y - 0.3f) {
+        position_.y = floor;
+        travel_ = Travel::kGround;
+    }
+    if (position_.y < -kSwimDepth) {
+        position_.y = -kSwimDepth;
+        travel_ = Travel::kSwimming;
+    }
+}
+
 void Player::update(const WorldMap& world, const PlayerInput& input, float stepSeconds) {
     // Short steps, so nothing is fast enough to pass through a wall.
     const int steps = std::max(1, static_cast<int>(std::ceil(stepSeconds / 0.0167f - 0.01f)));
@@ -103,6 +128,8 @@ void Player::update(const WorldMap& world, const PlayerInput& input, float stepS
                 travel_ = Travel::kFalling;
                 position_ = position_ + Vec3{0.0f, -4.0f, 0.0f};
             }
+        } else if (travel_ == Travel::kDriving) {
+            break;
         } else if (travel_ == Travel::kFalling || travel_ == Travel::kGliding) {
             updateAir(world, now, step);
         } else {
@@ -183,9 +210,15 @@ void Player::moveSideways(const WorldMap& world, float step, float stepHeight) {
 
 void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float step) {
     if (travel_ == Travel::kGround) {
-        if (input.crouch) {
+        if (input.crouch && sprinting_ && speed() > 5.5f) {
+            slide_ = kSlideSeconds;
+            slideWay_ = normalize({velocity_.x, 0.0f, velocity_.z});
+            tryStance(world, Stance::kCrouch);
+        } else if (input.crouch) {
+            slide_ = 0.0f;
             tryStance(world, stance_ == Stance::kCrouch ? Stance::kStand : Stance::kCrouch);
         } else if (input.prone) {
+            slide_ = 0.0f;
             tryStance(world, stance_ == Stance::kProne ? Stance::kStand : Stance::kProne);
         }
     }
@@ -198,7 +231,7 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
 
     // Sprinting works forwards only, and stands the player up.
     sprinting_ = input.sprint && push > 0.6f && input.moveY > 0.4f && travel_ != Travel::kSwimming;
-    if (sprinting_ && travel_ == Travel::kGround && stance_ != Stance::kStand) {
+    if (sprinting_ && slide_ <= 0.0f && travel_ == Travel::kGround && stance_ != Stance::kStand) {
         tryStance(world, Stance::kStand);
     }
     sprinting_ = sprinting_ && stance_ == Stance::kStand;
@@ -210,12 +243,22 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
     } else if (stance_ == Stance::kProne) {
         top = 1.35f;
     }
-    const Vec3 wanted = push > 0.05f ? wish * (top * input.slow) : Vec3{};
+    Vec3 wanted = push > 0.05f ? wish * (top * input.slow) : Vec3{};
+    slide_ = travel_ == Travel::kGround && stance_ == Stance::kCrouch ? std::max(0.0f, slide_ - step) : 0.0f;
+    if (slide_ > 0.0f) {
+        // Fast at first, then the ground slows it down. The stick bends the way a little.
+        const float t = slide_ / kSlideSeconds;
+        slideWay_ = normalize(slideWay_ + wish * (1.4f * step), slideWay_);
+        wanted = slideWay_ * (3.4f + 6.2f * t);
+        sprinting_ = false;
+    }
     const Vec3 flat = towards({velocity_.x, 0.0f, velocity_.z}, wanted,
                               (travel_ == Travel::kAir ? 10.0f : 46.0f) * step);
     velocity_ = {flat.x, velocity_.y, flat.z};
     if (input.face) {
         heading_ = turnTowards(heading_, input.lookYaw, 16.0f * step);
+    } else if (slide_ > 0.0f) {
+        heading_ = turnTowards(heading_, std::atan2(slideWay_.x, -slideWay_.z), 14.0f * step);
     } else if (push > 0.05f) {
         heading_ = turnTowards(heading_, std::atan2(wish.x, -wish.z),
                                (stance_ == Stance::kProne ? 4.0f : 14.0f) * step);

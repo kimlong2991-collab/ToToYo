@@ -170,6 +170,130 @@ def parachute():
                   (0.30, 0.35, band(noise(0.6), 300, 1800) * fade(0.6, 0.18, 0.1)))
 
 
+def car_engine():
+    """Even firing of four cylinders. The game changes the pitch with the speed."""
+    length = 2.0
+    t = seconds(length)
+    base = 40  # whole waves fit into the length, so it repeats without a gap
+    hum = sum(np.sin(2 * np.pi * base * k * t + k * k * 0.7) * v
+              for k, v in ((1, 0.55), (2, 1.0), (3, 0.42), (4, 0.70), (6, 0.36), (8, 0.24), (12, 0.12), (16, 0.07)))
+    pulse = 0.72 + 0.28 * np.sin(2 * np.pi * base * 2 * t) ** 3
+    hiss = band(noise(length), 300, 2600, 0.8)
+    n = int(0.1 * RATE)
+    hiss[:n] = hiss[:n] * np.linspace(0, 1, n)
+    hiss[-n:] = hiss[-n:] * np.linspace(1, 0, n)
+    return np.tanh(hum * pulse * 0.8) + 0.10 * hiss / np.max(np.abs(hiss)) * pulse
+
+
+def horn():
+    length = 0.55
+    t = seconds(length)
+    out = sum(np.sign(np.sin(2 * np.pi * f * t)) * 0.4 + np.sin(2 * np.pi * f * t) for f in (392, 494))
+    return band(out, 250, 3200) * np.minimum(1, t / 0.015) * np.minimum(1, (length - t) / 0.05)
+
+
+def crash():
+    return layers(0.75, (0, 1.2, band(noise(0.3), 90, 1100) * fade(0.3, 0.06)),
+                  (0, 0.9, tone(0.3, 120, 45) * fade(0.3, 0.07)),
+                  (0.01, 0.6, metal(0.6, (310, 523, 870, 1410, 2120), 0.12)),
+                  (0.05, 0.4, band(noise(0.6), 1800, 8000) * fade(0.6, 0.12, 0.02)))
+
+
+def music():
+    """Original tune for the home screen: 16 bars that go round and round."""
+    beat = 60 / 104
+    bars = 16
+    total = int(round(bars * 4 * beat * RATE))
+    out = np.zeros(total)
+
+    def put(at_beat, sound, volume):
+        """What rings over the end goes on at the start, so there is no gap."""
+        i = int(round(at_beat * beat * RATE)) % total
+        places = (i + np.arange(len(sound))) % total
+        np.add.at(out, places, sound * volume)
+
+    def pitch(note):
+        return 440 * 2 ** ((note - 69) / 12)
+
+    def pluck(note, length=1.5):
+        t = seconds(length)
+        f = pitch(note)
+        body = sum(np.sin(2 * np.pi * f * k * (1 + 0.0004 * k * k) * t) * np.exp(-t * (2.4 + 1.9 * k)) / k ** 1.15
+                   for k in range(1, 9) if f * k < 10000)
+        return body * np.minimum(1, t / 0.002)
+
+    def flute(note, beats):
+        length = beats * beat + 0.25
+        t = seconds(length)
+        f = pitch(note)
+        shake = 1 + 0.0045 * np.sin(2 * np.pi * 5.2 * t) * np.minimum(1, t / 0.35)
+        phase = 2 * np.pi * np.cumsum(f * shake) / RATE
+        shape = np.minimum(1, t / 0.045) * np.clip((length - t) / 0.24, 0, 1)
+        air = band(noise(length), 1500, 5000)
+        return (np.sin(phase) + 0.42 * np.sin(2 * phase) + 0.24 * np.sin(3 * phase) + 0.10 * np.sin(4 * phase) + 0.05 * air) * shape
+
+    def pad(note, beats):
+        length = beats * beat + 0.8
+        t = seconds(length)
+        f = pitch(note)
+        shape = np.minimum(1, t / 0.5) * np.clip((length - t) / 0.8, 0, 1)
+        return sum(np.sin(2 * np.pi * f * (1 + d) * t + d * 900) + 0.35 * np.sin(4 * np.pi * f * (1 + d) * t)
+                   for d in (-0.0025, 0.0, 0.0028)) * shape
+
+    def bass(note, beats):
+        length = beats * beat
+        t = seconds(length)
+        f = pitch(note)
+        return (np.sin(2 * np.pi * f * t) + 0.45 * np.sin(4 * np.pi * f * t) + 0.15 * np.sin(6 * np.pi * f * t)) * \
+            np.minimum(1, t / 0.008) * np.exp(-t * 1.5) * np.clip((length - t) / 0.05, 0, 1)
+
+    drum = layers(0.5, (0, 1, tone(0.45, 105, 44) * fade(0.45, 0.13, 0.002)), (0, 0.25, band(noise(0.05), 300, 2500) * fade(0.05, 0.01)))
+    rim = layers(0.16, (0, 0.8, band(noise(0.16), 900, 5500) * fade(0.16, 0.035)), (0, 0.5, tone(0.06, 420, 300) * fade(0.06, 0.015)))
+    shaker = band(noise(0.07), 5000, 11000) * fade(0.07, 0.016, 0.006)
+
+    # Lowest note first. C major and A minor side by side.
+    f, g, em, am, c, dm = (41, 57, 60, 65, 69), (43, 59, 62, 67, 71), (40, 55, 59, 64, 67), (45, 57, 60, 64, 69), (36, 55, 60, 64, 67), (38, 57, 62, 65, 69)
+    chords = [am, f, c, g, am, f, dm, em, f, g, am, c, f, g, c, em]
+    for bar, chord in enumerate(chords):
+        at = bar * 4
+        for note in chord[1:4]:
+            put(at, pad(note, 4), 0.050)
+        put(at, bass(chord[0], 1.5), 0.24)
+        put(at + 1.5, bass(chord[0] + 12, 0.5), 0.14)
+        put(at + 2, bass(chord[0], 1.0), 0.20)
+        put(at + 3, bass(chord[0] + 7, 1.0), 0.15)
+        order = (1, 3, 4, 2, 3, 4, 2, 3) if bar % 2 == 0 else (4, 3, 2, 4, 3, 1, 2, 3)
+        for i, k in enumerate(order):
+            put(at + i * 0.5, pluck(chord[k] + 12), 0.26 if i % 4 == 0 else 0.18)
+        put(at, drum, 0.40)
+        put(at + 2.5, drum, 0.26)
+        put(at + 1, rim, 0.32)
+        put(at + 3, rim, 0.38)
+        for i in range(8):
+            put(at + i * 0.5, shaker, 0.30 if i % 2 else 0.16)
+    # Tune: (beats, note), 0 is silence.
+    tune = [(1.5, 76), (0.5, 79), (2, 81), (1, 79), (1, 76), (2, 72),
+            (1.5, 79), (0.5, 76), (1, 74), (1, 72), (3, 74), (1, 0),
+            (1.5, 76), (0.5, 79), (2, 84), (1, 81), (1, 79), (2, 81),
+            (1, 77), (1, 76), (1, 74), (1, 72), (3, 71), (1, 0),
+            (1, 72), (1, 77), (1, 81), (1, 84), (1.5, 83), (0.5, 81), (2, 79),
+            (1, 81), (0.5, 79), (0.5, 76), (2, 72), (1.5, 79), (0.5, 81), (2, 84),
+            (1, 81), (1, 79), (1, 77), (1, 81), (1, 79), (1, 77), (1, 74), (1, 79),
+            (2.5, 76), (0.5, 74), (1, 72), (3, 71), (1, 0)]
+    at = 0
+    for beats, note in tune:
+        if note:
+            put(at, flute(note, beats), 0.185)
+            put(at + 0.75, flute(note, beats * 0.6), 0.022)  # a quiet answer
+        at += beats
+    assert at == bars * 4
+    # A small room around everything.
+    dull = np.fft.irfft(np.fft.rfft(out) / (1 + (np.fft.rfftfreq(total, 1 / RATE) / 2600) ** 2), total)
+    for gap, volume in ((0.047, 0.16), (0.083, 0.13), (0.139, 0.10), (0.211, 0.07), (0.307, 0.05)):
+        out += np.roll(dull, int(gap * RATE)) * volume
+    return np.tanh(out / np.max(np.abs(out)) * 1.5)
+
+
 # Name, sound, loudness, repeats. Same order as enum Sound in audio/sounds.h.
 SOUNDS = [
     ("click", layers(0.07, (0, 1, tone(0.06, 1250, 820, 0.2) * fade(0.06, 0.012)), (0, 0.3, click())), 0.42, 0),
@@ -210,6 +334,11 @@ SOUNDS = [
     ("wind", wind(150, 1300, 2), 0.55, 1),
     ("plane", engines(), 0.60, 1),
     ("breeze", wind(260, 1900, 1), 0.16, 1),
+    ("horn", horn(), 0.55, 0),
+    ("crash", crash(), 0.85, 0),
+    ("slide", band(noise(0.60), 380, 3000) * fade(0.60, 0.20, 0.03), 0.42, 0),
+    ("engine", car_engine(), 0.50, 1),
+    ("music", music(), 0.60, 1),
 ]
 
 

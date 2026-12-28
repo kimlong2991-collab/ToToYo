@@ -109,10 +109,16 @@ public:
         float turn;
     };
     const std::vector<Stand>& targetStands() const { return stands_; }
+    // Free places beside roads where cars and motorcycles stand.
+    const std::vector<Stand>& parkingPlaces() const { return parking_; }
+    // How deep the water is here. 0 on land.
+    float waterDepthAt(float x, float z) const;
 
     const std::vector<Block>& blocks() const { return blocks_; }
     // Frames and edges that are drawn but too small to bump into.
     const std::vector<Block>& trims() const { return trims_; }
+    // Window panes. They can be seen through and shot through, but nobody climbs through them.
+    const std::vector<Block>& panes() const { return panes_; }
     const std::vector<Decoration>& decorations() const { return decorations_; }
     const std::vector<Building>& buildings() const { return buildings_; }
     const std::vector<Place>& places() const { return places_; }
@@ -150,6 +156,7 @@ private:
     void buildSignalHill(const Place& place);
     void buildWaitingIsland(const Place& place);
     void scatterHouses();
+    void choosePlacesToPark();
     void scatterNature();
     void house(float x, float z, float width, float depth, int storeys, int quarterTurns);
     void warehouse(float x, float z, int quarterTurns);
@@ -159,6 +166,7 @@ private:
     std::vector<float> heights_;
     std::vector<Block> blocks_;
     std::vector<Block> trims_;
+    std::vector<Block> panes_;
     Material material_ = Material::kPlaster;  // of the next blocks
     std::vector<Pillar> pillars_;
     std::vector<Decoration> decorations_;
@@ -166,6 +174,7 @@ private:
     std::vector<Place> places_;
     std::vector<Vec3> lootSpots_;
     std::vector<Stand> stands_;
+    std::vector<Stand> parking_;
     std::vector<Footprint> footprints_;
     std::vector<Bucket> buckets_;
     uint32_t state_ = 1;

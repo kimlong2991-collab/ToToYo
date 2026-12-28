@@ -340,6 +340,10 @@ void Game::stepSounds() {
     }
     mixer_.repeat(Sound::kWind, playing ? match_.windVolume() : 0.0f);
     mixer_.repeat(Sound::kPlane, playing ? match_.planeVolume() : 0.0f);
+    mixer_.repeat(Sound::kEngine, playing ? match_.engineVolume() : 0.0f, match_.enginePitch());
+    // Music until the match begins.
+    const bool home = screen_ == Screen::kTitle || screen_ == Screen::kLobby;
+    mixer_.repeat(Sound::kMusic, save_.music && home ? 0.62f : 0.0f);
     const bool outside = screen_ != Screen::kLoading && (screen_ != Screen::kMatch || playing);
     mixer_.repeat(Sound::kBreeze, outside ? 1.0f : 0.0f);
 }
@@ -382,6 +386,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         match_.setPackDesign(save_.wornOn(Shelf::kPack));
         match_.setDropStyle(save_.wornOn(Shelf::kDrop));
         match_.setControls(save_.controls);
+        match_.setReloadStyle(save_.reloadStyle);
         match_.update(ui, events, ui.unitsPerPixel(), still && popup_ == Popup::kNone,
                       kLookSpeeds[save_.lookSpeed], stepSeconds);
         if (match_.wantsPause()) {

@@ -558,6 +558,89 @@ Mat4 turnOnly(Mat4 m) {
     return m;
 }
 
+// What happens while the magazine is changed, by time from 0 to 1.
+struct Reload {
+    float lift = 0.0f;    // 1: held up beside the head
+    float tip = 0.0f;     // muzzle up
+    float twist = 0.0f;   // turned around the barrel
+    float spin = 0.0f;    // around the hand
+    Vec3 hand;            // the other hand, seen from the weapon
+    float belt = 0.0f;    // 1: that hand is at the belt
+    bool magazine = true;
+    Mat4 magazinePlace = Mat4::identity();
+    bool dropped = false;  // the empty one flies away
+    Mat4 droppedPlace = Mat4::identity();
+};
+
+float smooth(float from, float to, float at) {
+    const float t = std::fmin(1.0f, std::fmax(0.0f, (at - from) / (to - from)));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+Reload reloadAt(const HeroPose& pose) {
+    Reload r;
+    const bool rifle = pose.held == HeroPose::Held::kRifle;
+    const Vec3 rest = rifle ? GearModels::kRifleFront : Vec3{0.026f, -0.045f, 0.004f};
+    r.hand = rest;
+    const float t = pose.reload;
+    if (t <= 0.0f || t >= 1.0f) {
+        return r;
+    }
+    const Vec3 well = rifle ? Vec3{0.012f, -0.115f, 0.120f} : Vec3{0.012f, -0.105f, -0.045f};
+    const Vec3 bolt = rifle ? Vec3{0.034f, 0.105f, 0.060f} : Vec3{0.012f, 0.082f, -0.010f};
+    const float up = smooth(0.0f, 0.10f, t) * (1.0f - smooth(0.86f, 1.0f, t));
+    r.lift = up;
+    r.tip = (rifle ? 0.86f : 0.62f) * up;
+    r.twist = (pose.reloadStyle == 1 ? -0.55f : 0.40f) * up;
+    // The hand: to the magazine, away with it, to the belt, back with a new one, to the bolt.
+    const float outEnd = pose.reloadStyle == 1 ? 0.18f : 0.27f;
+    const float there = smooth(0.02f, 0.12f, t);
+    const float home = smooth(0.84f, 0.97f, t);
+    r.hand = mix(rest, well, there);
+    r.belt = smooth(outEnd, 0.40f, t) * (1.0f - smooth(0.44f, 0.60f, t));
+    const float out = smooth(0.12f, outEnd + 0.03f, t);
+    const float back = smooth(0.50f, 0.64f, t);
+    const Vec3 away{0.0f, -0.17f, 0.02f};
+    if (t < 0.42f) {
+        if (pose.reloadStyle == 1) {
+            // A flick of the wrist throws the empty one out to the side.
+            r.twist -= 0.75f * smooth(0.08f, 0.15f, t) * (1.0f - smooth(0.17f, 0.28f, t));
+            const float fly = std::fmax(0.0f, t - 0.14f) * (rifle ? 2.1f : 1.4f);
+            r.magazine = fly <= 0.0f;
+            r.dropped = fly > 0.0f;
+            r.droppedPlace = Mat4::translation({-1.5f * fly, -0.6f * fly - 4.2f * fly * fly, 0.35f * fly}) *
+                             Mat4::rotationZ(fly * 13.0f) * Mat4::rotationX(fly * 5.0f);
+        } else {
+            r.hand = r.hand + away * out;
+            r.magazinePlace = Mat4::translation(away * out);
+            // Falls from the hand on the way to the belt.
+            const float fall = std::fmax(0.0f, t - outEnd) * (rifle ? 2.1f : 1.4f);
+            r.magazine = fall <= 0.0f;
+            r.dropped = fall > 0.0f;
+            r.droppedPlace = Mat4::translation(away + Vec3{0.25f * fall, -0.5f * fall - 4.9f * fall * fall, 0.0f}) *
+                             Mat4::rotationX(fall * 6.0f);
+        }
+    } else if (t < 0.66f) {
+        r.hand = mix(well + away, well, back);
+        r.magazine = t > 0.50f;
+        r.magazinePlace = Mat4::translation(away * (1.0f - back));
+        r.tip += 0.10f * smooth(0.60f, 0.64f, t);
+    } else {
+        // A slap from below, then the bolt.
+        const float slap = std::sin(smooth(0.64f, 0.72f, t) * 3.14159f);
+        const float pull = smooth(0.70f, 0.77f, t);
+        const float drag = smooth(0.77f, 0.83f, t) * (1.0f - smooth(0.83f, 0.86f, t));
+        r.hand = mix(mix(well + Vec3{0.0f, -0.05f * slap, 0.0f}, bolt, pull) + Vec3{0.0f, 0.0f, -0.075f * drag}, rest, home);
+        r.tip += 0.10f * (1.0f - smooth(0.66f, 0.72f, t)) + 0.06f * drag;
+        if (pose.reloadStyle == 2) {
+            // Once around the finger before it is ready again.
+            r.spin = -6.2831853f * smooth(0.70f, 0.94f, t);
+            r.belt = 0.45f * smooth(0.68f, 0.74f, t) * (1.0f - home);
+        }
+    }
+    return r;
+}
+
 // Place of the held weapon: across the body when carried, at the shoulder when aimed.
 Mat4 weaponPlace(const Mat4& place, const Joints& joints, const HeroPose& pose) {
     const bool rifle = pose.held == HeroPose::Held::kRifle;
@@ -569,14 +652,19 @@ Mat4 weaponPlace(const Mat4& place, const Joints& joints, const HeroPose& pose) 
     const Mat4 body = turnOnly(place);
     const Vec3 back = body.transformDirection({0.0f, std::sin(pose.aimPitch), std::cos(pose.aimPitch)}) *
                       (-0.045f * pose.kick);
-    const float down = (rifle ? 0.62f : 0.80f) * (1.0f - r);
-    const float across = (rifle ? 0.95f : 0.35f) * (1.0f - r);
-    // Changing the magazine tips the weapon.
-    const float tip = std::sin(std::fmin(1.0f, std::fmax(0.0f, pose.reload)) * 3.14159f);
-    return Mat4::translation(mix(carried, aimed, r) + back) * body *
+    // Changing the magazine lifts and turns the weapon.
+    const Reload reload = reloadAt(pose);
+    const float busy = reload.lift;
+    const float down = (rifle ? 0.62f : 0.80f) * (1.0f - r) * (1.0f - busy);
+    const float across = (rifle ? 0.95f : 0.35f) * (1.0f - r) * (1.0f - busy) - 0.55f * busy;
+    const float swing = std::sin(std::fmin(1.0f, -reload.spin / 6.2831853f) * 3.14159f);
+    // It comes up beside the head, where it can be seen from behind too.
+    const Vec3 raised = joints.chest.transformPoint(rifle ? Vec3{-0.330f, 0.360f, 0.255f} : Vec3{-0.330f, 0.430f, 0.300f});
+    const Vec3 forward = body.transformDirection({-0.10f * swing, 0.02f * swing, 0.14f * swing});
+    return Mat4::translation(mix(mix(carried, aimed, r), raised, busy) + back + forward) * body *
            Mat4::rotationY(across + pose.spineTurn * (1.0f - r)) *
-           Mat4::rotationX(down - pose.aimPitch * r - pose.kick * 0.07f - tip * 0.35f) *
-           Mat4::rotationZ(tip * 0.45f);
+           Mat4::rotationX(down - pose.aimPitch * r - pose.kick * 0.07f - reload.tip + reload.spin) *
+           Mat4::rotationZ(reload.twist);
 }
 
 // Bends an arm so that the hand reaches the target. pole says where the elbow points.
@@ -628,10 +716,29 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
 
     const bool armed = gear != nullptr && pose.held != HeroPose::Held::kNothing;
     Mat4 weapon = Mat4::identity();
+    Reload reload;
     if (armed) {
         const bool rifle = pose.held == HeroPose::Held::kRifle;
         weapon = weaponPlace(place, joints, pose);
-        renderer.mesh((*gear)[rifle ? Gear::kRifle : Gear::kPistol], weapon, far_ ? 0.0f : 0.0045f);
+        const float line = far_ ? 0.0f : 0.0045f;
+        if (far_) {
+            renderer.mesh((*gear)[rifle ? Gear::kRifle : Gear::kPistol], weapon);
+        } else {
+            reload = reloadAt(pose);
+            renderer.mesh((*gear)[rifle ? Gear::kRifleBody : Gear::kPistol], weapon, line);
+            const Mesh& magazine = (*gear)[rifle ? Gear::kRifleMagazine : Gear::kPistolMagazine];
+            if (reload.magazine && (rifle || pose.reload > 0.0f)) {
+                renderer.mesh(magazine, weapon * reload.magazinePlace, line);
+            }
+            if (reload.dropped) {
+                renderer.mesh(magazine, weapon * reload.droppedPlace, line);
+            }
+            if (rifle) {
+                renderer.mesh((*gear)[pose.sight == 0 ? Gear::kRedDot
+                                                      : static_cast<Gear>(static_cast<int>(Gear::kScope2) + pose.sight - 1)],
+                              weapon, line);
+            }
+        }
     }
 
     Mat4 rightHand = Mat4::identity();
@@ -646,13 +753,17 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
             const bool rifle = pose.held == HeroPose::Held::kRifle;
             Vec3 grip{-0.012f, -0.035f, -0.015f};
             if (side == 0) {
-                grip = rifle ? GearModels::kRifleFront : Vec3{0.026f, -0.045f, 0.004f};
-                // To the belt and back with a new magazine.
-                const float fetch = std::sin(pose.reload * 3.14159f);
-                grip = mix(grip, Vec3{0.10f, -0.26f, 0.06f}, fetch);
+                grip = far_ ? (rifle ? GearModels::kRifleFront : Vec3{0.026f, -0.045f, 0.004f}) : reload.hand;
             }
             const Vec3 out = turnOnly(place).transformDirection({0.75f * sign, -1.0f, -0.15f});
-            reachFor(chest.transformPoint(joint), weapon.transformPoint(grip), out, &upperArm, &forearm);
+            Vec3 target = weapon.transformPoint(grip);
+            if (side == 0 && !far_) {
+                target = mix(target, chest.transformPoint({0.20f, -0.02f, 0.10f}), reload.belt);
+            }
+            reachFor(chest.transformPoint(joint), target, out, &upperArm, &forearm);
+        } else if (pose.gripping) {
+            const Vec3 out = turnOnly(place).transformDirection({0.9f * sign, -0.7f, -0.2f});
+            reachFor(chest.transformPoint(joint), place.transformPoint(pose.grip[side]), out, &upperArm, &forearm);
         }
         part(static_cast<Part>(kUpperArmLeft + side), upperArm);
         part(static_cast<Part>(kForearmLeft + side), forearm);

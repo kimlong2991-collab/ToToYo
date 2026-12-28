@@ -10,6 +10,7 @@
 #include "world/player.h"
 #include "world/navigation.h"
 #include "world/safe_zone.h"
+#include "world/vehicle.h"
 #include "world/world_map.h"
 
 using namespace totoyo;
@@ -120,7 +121,7 @@ void everyHouseCanBeUsed(const WorldMap& world) {
     for (const Building& building : world.buildings()) {
         const float x = (building.low.x + building.high.x) * 0.5f;
         const float z = (building.low.z + building.high.z) * 0.5f;
-        const float storeys = std::round((building.high.y - building.low.y - 1.15f) / 3.0f);
+        const float storeys = std::round((building.high.y - building.low.y - 1.15f) / 3.3f);
         const bool temple = x > 140.0f && z < -170.0f;
         const bool warehouse = std::fabs(building.high.y - building.low.y - 7.0f) < 0.1f;
         if (temple || warehouse) {
@@ -166,6 +167,20 @@ void speedsAndDirectionsAreRight(const WorldMap& world) {
     crouch.crouch = true;
     player.update(world, crouch, kFrame);
     CHECK(player.stance() == Stance::kCrouch);
+    CHECK(player.sliding() == 0.0f);
+    {
+        // Out of a sprint it slides on for a moment, faster than any crouched walk.
+        Player runner;
+        runner.placeOnGround(world, start.x, start.z);
+        runner = walk(world, runner, 0.0f, 1.0f, true);
+        runner.update(world, crouch, kFrame);
+        CHECK(runner.sliding() > 0.9f && runner.stance() == Stance::kCrouch);
+        const Vec3 slideStart = runner.position();
+        runner = walk(world, runner, 0.0f, 0.5f);
+        CHECK(length(runner.position() - slideStart) > 2.5f);
+        runner = walk(world, runner, 0.0f, 0.6f);
+        CHECK(runner.sliding() == 0.0f);
+    }
     CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 2.9f);
     PlayerInput prone;
     prone.prone = true;
@@ -395,6 +410,7 @@ void waitingIslandIsReady() {
     WorldMap world;
     world.generate(WorldMap::Kind::kWaiting);
     CHECK(world.targetStands().size() == 12);
+    CHECK(world.parkingPlaces().size() == 3);
     CHECK(world.lootSpots().size() >= 8);
     Player player;
     player.placeOnGround(world, 0.0f, 8.0f);
@@ -414,6 +430,69 @@ void waitingIslandIsReady() {
 
 }  // namespace
 
+void vehiclesDrive(const WorldMap& world) {
+    CHECK(world.parkingPlaces().size() > 18);
+    std::vector<Vehicle> all;
+    for (const WorldMap::Stand& stand : world.parkingPlaces()) {
+        // Each one stands free and stays where it is.
+        for (const Vehicle::Kind kind : {Vehicle::Kind::kCar, Vehicle::Kind::kMotorcycle}) {
+            all.assign(1, Vehicle(kind, 0, stand.place, stand.turn));
+            for (int i = 0; i < 120; ++i) {
+                all[0].update(world, {}, false, kFrame, all);
+            }
+            CHECK(length(all[0].position() - stand.place) < 0.8f);
+            CHECK(!all[0].moving());
+        }
+    }
+    // Both reach a good speed on the road and stop again.
+    for (const Vehicle::Kind kind : {Vehicle::Kind::kCar, Vehicle::Kind::kMotorcycle}) {
+        float best = 0.0f;
+        for (const WorldMap::Stand& stand : world.parkingPlaces()) {
+            all.assign(1, Vehicle(kind, 0, stand.place, stand.turn));
+            for (int i = 0; i < 300; ++i) {
+                all[0].update(world, {1.0f, 0.0f, false}, true, kFrame, all);
+                best = std::max(best, all[0].speed());
+            }
+            for (int i = 0; i < 240; ++i) {
+                all[0].update(world, {0.0f, 0.0f, true}, true, kFrame, all);
+            }
+            CHECK(std::fabs(all[0].speed()) < 1.0f);
+        }
+        CHECK(best > Vehicle::dataOf(kind).topSpeed * 0.80f && best < Vehicle::dataOf(kind).topSpeed * 1.25f);
+    }
+    // Wild driving for a long time: never inside a wall, under the ground or lost at sea.
+    uint32_t state = 77;
+    const auto chance = [&state] {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) / 16777216.0f;
+    };
+    all.clear();
+    for (std::size_t i = 0; i < world.parkingPlaces().size(); ++i) {
+        const WorldMap::Stand& stand = world.parkingPlaces()[i];
+        all.emplace_back(i % 2 == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, stand.place, stand.turn);
+    }
+    for (std::size_t me = 0; me < all.size(); ++me) {
+        DriveInput input;
+        float far = 0.0f;
+        const Vec3 start = all[me].position();
+        for (int i = 0; i < 60 * 40; ++i) {
+            if (i % 40 == 0) {
+                input = {chance() < 0.25f ? -1.0f : 1.0f, chance() * 2.0f - 1.0f, chance() < 0.1f};
+            }
+            all[me].update(world, input, true, kFrame, all);
+            const Vec3 at = all[me].position();
+            const float ground = std::max(world.groundAt(at.x, at.z), -1.2f);
+            CHECK(std::isfinite(at.x + at.y + at.z + all[me].heading()));
+            CHECK(at.y > ground - 0.9f && at.y < ground + 25.0f);
+            const Vec3 free = world.pushOut(at, 0.25f, 1.0f, 0.5f);
+            CHECK(std::hypot(free.x - at.x, free.z - at.z) < 0.30f);
+            CHECK(length(all[me].velocity()) < 60.0f);
+            far = std::max(far, length(at - start));
+        }
+        CHECK(far > 8.0f);
+    }
+}
+
 int main() {
     WorldMap world;
     world.generate();
@@ -432,5 +511,6 @@ int main() {
     botsFindTheirWay(world);
     zoneGetsSmaller(world);
     waitingIslandIsReady();
+    vehiclesDrive(world);
     return finishTests("world_tests");
 }

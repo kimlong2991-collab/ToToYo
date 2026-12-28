@@ -30,6 +30,7 @@ LootText textOf(Loot loot) {
         case Loot::kGrenade: return {kRare, {"Explodes after 2.6", "seconds. Hold its button", "to aim. Needs 10 space."}};
         case Loot::kMedkit: return {kRare, {"Heals 75 health in 3", "seconds.", "Needs 15 space."}};
         case Loot::kDrink: return {kCommon, {"Heals 25 health and", "fills your energy.", "Needs 5 space."}};
+        case Loot::kScope: return {kEpic, {"Sits on your rifle. Tap", "aim to look through it,", "ZOOM to change it."}};
         case Loot::kBackpack: break;
     }
     return {kCommon, {"", "", ""}};
@@ -93,6 +94,7 @@ std::vector<Game::BagTile> Game::bagTiles() const {
     add(BagTab::kWeapon, Loot::kRifle);
     add(BagTab::kWeapon, Loot::kPistol);
     add(BagTab::kWeapon, Loot::kGrenade);
+    add(BagTab::kWeapon, Loot::kScope);
     add(BagTab::kItem, Loot::kRifleAmmo);
     add(BagTab::kItem, Loot::kPistolAmmo);
     add(BagTab::kSupply, Loot::kMedkit);
@@ -161,7 +163,11 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
         draw.icon(Icon::kShirt, middle, rect.y + 150.0f, 190.0f, kOutfits[tile.item].main);
         draw.icon(Icon::kStar, middle, rect.y + 150.0f, 70.0f, kOutfits[tile.item].accent);
     } else {
-        pictures.draw(draw, picture, tile.loot);
+        if (tile.loot == Loot::kScope) {
+            pictures.drawScope(draw, picture, tile.count);
+        } else {
+            pictures.draw(draw, picture, tile.loot);
+        }
     }
 
     const std::string name = item != nullptr ? item->name : lootName(tile.loot);
@@ -253,7 +259,11 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
         const Rect r = place(static_cast<int>(i));
         const Rect square{r.centerX() - side * 0.5f, r.centerY() - side * 0.5f, side, side};
         if (tile.kind == BagTile::Kind::kLoot) {
-            gpu_->match.pictures.draw(draw, square, tile.loot);
+            if (tile.loot == Loot::kScope) {
+                gpu_->match.pictures.drawScope(draw, square, tile.count);
+            } else {
+                gpu_->match.pictures.draw(draw, square, tile.loot);
+            }
         } else if (tile.kind == BagTile::Kind::kPack) {
             const int level = match_.battle().bag().packLevel();
             gpu_->match.pictures.drawPack(draw, square, tile.item, level == 0 ? 3 : level);
@@ -269,7 +279,7 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
         if (tile.inUse) {
             draw.icon(Icon::kCheck, r.right() - 26.0f, r.bottom() - 24.0f, 30.0f, colors::kGold);
         } else {
-            ui.title(std::to_string(tile.count), r.right() - 14.0f, r.bottom() - 24.0f, 29.0f, colors::kWhite, Align::kRight);
+            ui.title(tile.loot == Loot::kScope ? std::to_string(static_cast<int>(Inventory::kZooms[tile.count])) + "x" : std::to_string(tile.count), r.right() - 14.0f, r.bottom() - 24.0f, 29.0f, colors::kWhite, Align::kRight);
         }
     }
 }
@@ -371,8 +381,8 @@ void Game::drawBackpack(Ui& ui) {
     if (bagPage_ == BagPage::kVehicle || bagTab_ == BagTab::kGift) {
         const bool vehicle = bagPage_ == BagPage::kVehicle;
         draw.icon(vehicle ? Icon::kCar : Icon::kGift, right.centerX(), right.centerY() - 70.0f, 150.0f, rgb(0x3C5CB4));
-        ui.title(vehicle ? "COMING SOON" : "NO GIFTS YET", right.centerX(), right.centerY() + 44.0f, 44.0f, colors::kGoldLight);
-        ui.label(vehicle ? "Vehicles come in a later version." : "Lucky Draw will bring gifts soon.", right.centerX(),
+        ui.title(vehicle ? "CARS AND MOTORCYCLES" : "NO GIFTS YET", right.centerX(), right.centerY() + 44.0f, 44.0f, colors::kGoldLight);
+        ui.label(vehicle ? "Look for the white marks on the map, then tap DRIVE." : "Lucky Draw will bring gifts soon.", right.centerX(),
                  right.centerY() + 98.0f, 27.0f, colors::kSoft, Align::kCenter);
         ui.label("Nothing to show", details.centerX(), details.centerY(), 25.0f, colors::kSoft.withAlpha(0.6f), Align::kCenter);
     } else {
@@ -391,7 +401,7 @@ void Game::drawBackpack(Ui& ui) {
     draw.panel(row.grown(5.0f), {dark, dark, {}, 0.0f, 12.0f, 0.0f});
     const Inventory& bag = match_.battle().bag();
     const bool canDrop = !tiles.empty() && bagPage_ == BagPage::kBackpack && bagTab_ != BagTab::kGift &&
-                         bagChosen_.kind == BagTile::Kind::kLoot;
+                         bagChosen_.kind == BagTile::Kind::kLoot && bagChosen_.loot != Loot::kScope;
     const auto dropButton = [&](std::string_view name, const char* text, Rect r, int amount) {
         const Ui::Touch touch = ui.touch(name, r);
         const Color ink = canDrop ? colors::kWhite : colors::kSoft.withAlpha(0.35f);

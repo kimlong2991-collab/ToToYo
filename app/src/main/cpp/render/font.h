@@ -15,7 +15,8 @@ enum class Icon : uint8_t {
     kGear, kCart, kGift, kPerson, kSword, kPaw, kTeam, kDownload, kPlay, kBack, kCheck, kLock,
     kCoin, kPause, kClose, kSky, kInfo, kRun, kJump, kCrouch,
     kProne, kParachute, kMap, kBullet, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kPistol,
-    kFist, kTarget, kShirt, kCar, kTrash, kPlus, kInfinity, kCan, kStar, kGem, kLeanLeft, kLeanRight, kCount
+    kFist, kTarget, kShirt, kCar, kTrash, kPlus, kInfinity, kCan, kStar, kGem, kLeanLeft, kLeanRight, kMotorcycle,
+    kHorn, kExit, kScope, kCount
 };
 
 struct Glyph {

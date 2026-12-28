@@ -60,6 +60,8 @@ float hills(float x, float z) {
 }  // namespace
 
 // Puts blocks of one building at its place, turned in steps of 90 degrees.
+constexpr float kStoreyHeight = 3.3f;
+
 class BuildingPlan {
 public:
     BuildingPlan(WorldMap& world, Vec3 origin, int quarterTurns)
@@ -77,6 +79,14 @@ public:
         const Vec3 b = turned(high);
         world_.trims_.push_back({{std::min(a.x, b.x), a.y, std::min(a.z, b.z)},
                                  {std::max(a.x, b.x), b.y, std::max(a.z, b.z)}, color, material});
+    }
+
+    void pane(bool alongX, float across, float from, float to, float bottom, float top) const {
+        constexpr float kThin = 0.012f;
+        const Vec3 a = turned(alongX ? Vec3{from, bottom, across - kThin} : Vec3{across - kThin, bottom, from});
+        const Vec3 b = turned(alongX ? Vec3{to, top, across + kThin} : Vec3{across + kThin, top, to});
+        world_.panes_.push_back({{std::min(a.x, b.x), a.y, std::min(a.z, b.z)},
+                                 {std::max(a.x, b.x), b.y, std::max(a.z, b.z)}, rgb(0x9FD4F0), Material::kPlain});
     }
 
     void loot(Vec3 place) const { world_.lootSpots_.push_back(turned(place)); }
@@ -119,6 +129,15 @@ public:
             frame(o.from, o.to, bottom + o.top, bottom + o.top + kEdge, 0.16f);
             if (o.bottom > 0.0f) {
                 frame(o.from - 0.15f, o.to + 0.15f, bottom + o.bottom - 0.08f, bottom + o.bottom, 0.22f);
+                // A window: glass behind a cross of thin wood. Wide ones have more upright bars.
+                const int parts = std::max(2, static_cast<int>((o.to - o.from) / 0.85f + 0.5f));
+                for (int i = 1; i < parts; ++i) {
+                    const float mid = o.from + (o.to - o.from) * static_cast<float>(i) / static_cast<float>(parts);
+                    frame(mid - 0.025f, mid + 0.025f, bottom + o.bottom, bottom + o.top, 0.045f);
+                }
+                const float bar = bottom + o.bottom + (o.top - o.bottom) * 0.62f;
+                frame(o.from, o.to, bar - 0.025f, bar + 0.025f, 0.045f);
+                pane(alongX, across, o.from, o.to, bottom + o.bottom, bottom + o.top);
             }
         }
         piece(at, to, bottom, top);
@@ -546,7 +565,7 @@ void WorldMap::reserve(float x, float z, float halfX, float halfZ) {
 
 void WorldMap::house(float x, float z, float width, float depth, int storeys, int quarterTurns) {
     using Opening = BuildingPlan::Opening;
-    constexpr float kStorey = 3.0f;
+    constexpr float kStorey = kStoreyHeight;
     constexpr float kSlab = 0.2f;
     constexpr int kSteps = 12;
     constexpr float kTread = 0.30f;
@@ -583,16 +602,21 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
         const float top = y + kStorey - kSlab;
         material_ = Material::kPlaster;
         const float door = hx * 0.35f;
+        const auto window = [](float middle, float half) { return Opening{middle - half, middle + half, 0.90f, 2.35f}; };
         const std::vector<Opening> front =
-            s == 0 ? std::vector<Opening>{{-hx * 0.62f - 0.7f, -hx * 0.62f + 0.7f, 0.95f, 2.1f},
-                                          {door - 0.75f, door + 0.75f, 0.0f, 2.35f}}
-                   : std::vector<Opening>{{-hx * 0.55f - 0.8f, -hx * 0.55f + 0.8f, 0.9f, 2.1f},
-                                          {hx * 0.45f - 0.8f, hx * 0.45f + 0.8f, 0.9f, 2.1f}};
+            s == 0 ? std::vector<Opening>{window(-hx * 0.66f, 0.85f), window(-hx * 0.18f, 0.85f),
+                                          {door - 0.80f, door + 0.80f, 0.0f, 2.45f}, window(hx * 0.78f, 0.60f)}
+                   : std::vector<Opening>{window(-hx * 0.66f, 0.85f), window(-hx * 0.18f, 0.85f),
+                                          window(hx * 0.28f, 0.85f), window(hx * 0.74f, 0.70f)};
         plan.wall(true, hz, -hx, hx, y, top, front, wall);
-        plan.wall(true, -hz, -hx, hx, y, top,
-                  {{hx * 0.55f - 0.7f, hx * 0.55f + 0.7f, 0.95f, 2.1f}}, wall);
-        plan.wall(false, -hx, -hz, hz, y, top, {{0.4f, 1.8f, 0.95f, 2.1f}}, wall);
-        plan.wall(false, hx, -hz, hz, y, top, {{-0.7f, 0.7f, 0.95f, 2.1f}}, wall);
+        // The stairs cover the left part of the back wall.
+        plan.wall(true, -hz, -hx, hx, y, top, {window(hx * 0.30f, 0.80f), window(hx * 0.72f, 0.80f)}, wall);
+        plan.wall(false, -hx, -hz, hz, y, top, {window(hz * 0.10f, 0.80f), window(hz * 0.62f, 0.80f)}, wall);
+        plan.wall(false, hx, -hz, hz, y, top, {window(-hz * 0.55f, 0.80f), window(hz * 0.05f, 0.80f)}, wall);
+        // A wall with a wide doorway makes two rooms.
+        const Color inside = mix(wall, rgb(0xFFFFFF), 0.30f);
+        plan.wall(false, -hx * 0.02f, -hz + 1.75f, hz - 0.11f, y, top, {{hz * 0.05f - 0.85f, hz * 0.05f + 0.85f, 0.0f, 2.45f}},
+                  inside);
 
         // The slab above, open over the stairs.
         const bool last = s == storeys - 1;
@@ -617,7 +641,8 @@ void WorldMap::house(float x, float z, float width, float depth, int storeys, in
         }
         // Free floor in the middle and next to the stairs.
         plan.loot({-hx * 0.42f, y, hz * 0.10f});
-        plan.loot({hx * 0.30f, y, hz * 0.22f});
+        plan.loot({hx * 0.36f, y, hz * 0.22f});
+        plan.loot({-hx * 0.30f, y, hz * 0.55f});
         if (s % 2 == 0) {
             plan.loot({hx * 0.70f, y, -hz * 0.45f});
         }
@@ -742,8 +767,8 @@ void WorldMap::buildTown(const Place& place, int houses, int mostStoreys) {
         const float r = place.radius * (0.22f + 0.72f * std::sqrt(random()));
         const float x = place.x + std::cos(angle) * r;
         const float z = place.z + std::sin(angle) * r;
-        const float width = 8.4f + 2.4f * random();
-        const float depth = 6.8f + 1.8f * random();
+        const float width = 11.6f + 3.0f * random();
+        const float depth = 9.6f + 2.2f * random();
         const float half = std::max(width, depth) * 0.5f;
         if (roadDistance(x, z) < half + 1.5f || !isFree(x, z, half, half, 3.4f)) {
             continue;
@@ -893,8 +918,8 @@ void WorldMap::buildTemple(const Place& place) {
 }
 
 void WorldMap::buildCamp(const Place& place) {
-    house(place.x - 13.0f, place.z - 8.0f, 8.4f, 6.8f, 1, 1);
-    house(place.x + 12.0f, place.z + 9.0f, 8.8f, 7.0f, 2, 3);
+    house(place.x - 15.0f, place.z - 9.0f, 11.8f, 9.6f, 1, 1);
+    house(place.x + 14.0f, place.z + 10.0f, 12.4f, 9.8f, 2, 3);
     // Log seats around a fire place.
     material_ = Material::kWood;
     const float ground = groundAt(place.x, place.z);
@@ -914,8 +939,8 @@ void WorldMap::buildCamp(const Place& place) {
 }
 
 void WorldMap::buildFarm(const Place& place) {
-    house(place.x - 16.0f, place.z - 12.0f, 9.6f, 7.4f, 2, 0);
-    house(place.x + 20.0f, place.z + 16.0f, 8.4f, 6.8f, 1, 2);
+    house(place.x - 17.0f, place.z - 13.0f, 13.4f, 10.4f, 2, 0);
+    house(place.x + 22.0f, place.z + 17.0f, 11.8f, 9.6f, 1, 2);
     warehouse(place.x + 16.0f, place.z - 14.0f, 0);
     material_ = Material::kGround;
     // Fields: raised rows of crops, low enough to walk over.
@@ -945,8 +970,8 @@ void WorldMap::buildLighthouse(const Place& place) {
     decorations_.push_back({Decoration::Kind::kLighthouse, {place.x, ground, place.z}, 1.0f, 0.0f, 0});
     addPillar({place.x, place.z, 4.0f, ground - 2.0f, ground + 28.0f});
     reserve(place.x, place.z, 4.6f, 4.6f);
-    house(place.x - 15.0f, place.z + 8.0f, 8.6f, 7.0f, 2, 1);
-    house(place.x - 9.0f, place.z - 14.0f, 8.4f, 6.8f, 1, 0);
+    house(place.x - 17.0f, place.z + 9.0f, 12.0f, 9.8f, 2, 1);
+    house(place.x - 9.0f, place.z - 16.0f, 11.6f, 9.6f, 1, 0);
     crateStack(place.x - 6.5f, place.z + 1.0f, 3);
 }
 
@@ -959,7 +984,7 @@ void WorldMap::buildSignalHill(const Place& place) {
         }
     }
     reserve(place.x, place.z, 2.6f, 2.6f);
-    house(place.x + 10.0f, place.z + 6.0f, 8.4f, 6.8f, 1, 3);
+    house(place.x + 12.0f, place.z + 7.0f, 11.6f, 9.6f, 1, 3);
     crateStack(place.x - 5.0f, place.z + 5.0f, 2);
 }
 
@@ -983,7 +1008,7 @@ void WorldMap::scatterHouses() {
         float high = ground;
         for (int i = 0; i < 16; ++i) {
             const float angle = static_cast<float>(i) * kPi / 4.0f;
-            const float r = i < 8 ? 5.0f : 8.5f;
+            const float r = i < 8 ? 6.0f : 9.5f;
             const float at = groundAt(x + std::cos(angle) * r, z + std::sin(angle) * r);
             low = std::min(low, at);
             high = std::max(high, at);
@@ -992,10 +1017,56 @@ void WorldMap::scatterHouses() {
         if (high - ground > 0.22f || ground - low > 0.80f) {
             continue;
         }
-        house(x, z, 8.4f + 1.4f * random(), 6.8f + 1.0f * random(), 1 + static_cast<int>(random() * 2.0f),
+        house(x, z, 11.6f + 1.8f * random(), 9.6f + 1.4f * random(), 1 + static_cast<int>(random() * 2.0f),
               static_cast<int>(random() * 4.0f));
-        crateStack(x + 9.0f, z + 3.0f, 1 + static_cast<int>(random() * 3.0f));
+        crateStack(x + 11.0f, z + 3.0f, 1 + static_cast<int>(random() * 3.0f));
         ++built;
+    }
+}
+
+float WorldMap::waterDepthAt(float x, float z) const {
+    return std::max(0.0f, -groundAt(x, z));
+}
+
+void WorldMap::choosePlacesToPark() {
+    if (kind_ == Kind::kWaiting) {
+        // At the runway, to try them.
+        for (const float x : {-14.0f, -5.0f, 5.0f}) {
+            parking_.push_back({{x, groundAt(x, 24.0f), 24.0f}, -kPi * 0.5f});
+            reserve(x, 24.0f, 2.6f, 2.6f);
+        }
+        return;
+    }
+    const auto tryPlace = [this](float x, float z, float turn, float apart) {
+        const Vec3 normal = groundNormalAt(x, z);
+        const bool crowded = std::any_of(parking_.begin(), parking_.end(), [&](const Stand& s) {
+            return std::hypot(s.place.x - x, s.place.z - z) < apart;
+        });
+        if (crowded || groundAt(x, z) < 1.0f || normal.y < 0.97f || !isFree(x, z, 2.4f, 2.4f, 0.8f)) {
+            return false;
+        }
+        parking_.push_back({{x, groundAt(x, z), z}, turn});
+        reserve(x, z, 2.6f, 2.6f);
+        return true;
+    };
+    // Some near every place, so nobody has to walk far.
+    for (const Place& place : places_) {
+        int left = place.radius > 50.0f ? 5 : 2;
+        for (int tries = 0; tries < 600 && left > 0; ++tries) {
+            const float a = random() * 2.0f * kPi;
+            const float r = place.radius * (0.5f + 0.8f * random());
+            left -= tryPlace(place.x + std::cos(a) * r, place.z + std::sin(a) * r, random() * 2.0f * kPi, 14.0f) ? 1 : 0;
+        }
+    }
+    // The others stand along the roads and point where the road goes.
+    for (int tries = 0; tries < 6000 && parking_.size() < 26; ++tries) {
+        const Road& road = kRoads[static_cast<std::size_t>(random() * static_cast<float>(std::size(kRoads)))];
+        const float t = random();
+        const float dx = road.x1 - road.x0;
+        const float dz = road.z1 - road.z0;
+        const float size = std::max(1.0f, std::hypot(dx, dz));
+        const float side = 3.4f;
+        tryPlace(road.x0 + dx * t - dz / size * side, road.z0 + dz * t + dx / size * side, std::atan2(dx, -dz), 55.0f);
     }
 }
 
@@ -1077,8 +1148,8 @@ void WorldMap::buildWaitingIsland(const Place& place) {
         lootSpots_.push_back({x + 0.9f, ground, -13.4f});
     }
     reserve(0.0f, -15.0f, 13.0f, 3.0f);
-    house(place.x - 34.0f, place.z - 6.0f, 9.0f, 7.2f, 2, 1);
-    house(place.x + 36.0f, place.z - 8.0f, 9.0f, 7.2f, 1, 3);
+    house(place.x - 35.0f, place.z - 6.0f, 12.4f, 10.0f, 2, 1);
+    house(place.x + 37.0f, place.z - 8.0f, 12.4f, 10.0f, 1, 3);
     // Targets at 12, 24 and 36 meters. They look at the tables.
     for (int row = 0; row < 3; ++row) {
         for (int i = 0; i < 4; ++i) {
@@ -1113,6 +1184,8 @@ void WorldMap::generate(Kind kind) {
     state_ = 20261227u;
     blocks_.clear();
     trims_.clear();
+    panes_.clear();
+    parking_.clear();
     pillars_.clear();
     decorations_.clear();
     buildings_.clear();
@@ -1140,6 +1213,7 @@ void WorldMap::generate(Kind kind) {
     }
     if (kind == Kind::kWaiting) {
         buildWaitingIsland(places_[0]);
+        choosePlacesToPark();
         scatterNature();
         return;
     }
@@ -1151,6 +1225,7 @@ void WorldMap::generate(Kind kind) {
     buildLighthouse(places_[5]);
     buildSignalHill(places_[6]);
     scatterHouses();
+    choosePlacesToPark();
     scatterNature();
 }
 

@@ -17,6 +17,7 @@ public:
 
     // Fills the square with the picture. design and level are for backpacks only.
     void draw(UiRenderer& ui, Rect square, Loot loot, float opacity = 1.0f) const;
+    void drawScope(UiRenderer& ui, Rect square, int level, float opacity = 1.0f) const;
     void drawPack(UiRenderer& ui, Rect square, std::size_t design, int level, float opacity = 1.0f) const;
 
 private:

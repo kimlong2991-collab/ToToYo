@@ -21,7 +21,7 @@ struct PlayerInput {
     float slow = 1.0f;    // part of the normal speed, for aiming and healing
 };
 
-enum class Travel { kPlane, kFalling, kGliding, kGround, kAir, kSwimming };
+enum class Travel { kPlane, kFalling, kGliding, kGround, kAir, kSwimming, kDriving };
 enum class Stance { kStand, kCrouch, kProne };
 
 // The cargo plane that crosses the island once.
@@ -44,6 +44,11 @@ class Player {
 public:
     void board(const Flight& flight);
     void placeOnGround(const WorldMap& world, float x, float z);
+    // Sits in a vehicle, which then says where the player is.
+    void ride(Vec3 seat, float heading, Vec3 velocity);
+    void leave(const WorldMap& world, Vec3 place);
+    // Moves the player sideways, out of something that is not part of the world.
+    void pushTo(Vec3 place) { position_.x = place.x; position_.z = place.z; }
     void update(const WorldMap& world, const PlayerInput& input, float stepSeconds);
 
     Vec3 position() const { return position_; }  // at the feet
@@ -57,6 +62,8 @@ public:
     float height() const;
     float heightOverGround(const WorldMap& world) const;
     const Flight& flight() const { return flight_; }
+    // Crouching during a sprint slides on. 1 at the start, 0 when it is over.
+    float sliding() const { return slide_ / kSlideSeconds; }
     bool sprinting() const { return sprinting_; }
     // Seconds since the feet touched the ground after a jump or landing.
     float sinceLanding() const { return sinceLanding_; }
@@ -67,6 +74,7 @@ public:
 
     static constexpr float kRadius = 0.36f;
     static constexpr float kSwimDepth = 1.25f;
+    static constexpr float kSlideSeconds = 0.75f;
 
 private:
     void updateAir(const WorldMap& world, const PlayerInput& input, float step);
@@ -85,6 +93,8 @@ private:
     Travel travel_ = Travel::kGround;
     Stance stance_ = Stance::kStand;
     bool sprinting_ = false;
+    float slide_ = 0.0f;
+    Vec3 slideWay_;
 };
 
 }  // namespace totoyo

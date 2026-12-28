@@ -14,6 +14,7 @@ int Inventory::count(Loot loot) const {
         case Loot::kMedkit: return medkits_;
         case Loot::kDrink: return drinks_;
         case Loot::kBackpack: return pack_;
+        case Loot::kScope: return scope_;
     }
     return 0;
 }
@@ -33,6 +34,9 @@ int Inventory::room(Loot loot, int amount) const {
     }
     if (loot == Loot::kBackpack) {
         return amount > pack_ ? 1 : 0;
+    }
+    if (loot == Loot::kScope) {
+        return amount > scope_ ? 1 : 0;
     }
     return std::clamp((space() - used()) / spaceOf(loot), 0, amount);
 }
@@ -60,6 +64,7 @@ int Inventory::take(Loot loot, int amount) {
         case Loot::kMedkit: medkits_ += taken; break;
         case Loot::kDrink: drinks_ += taken; break;
         case Loot::kBackpack: pack_ = std::min(amount, kBestPack); break;
+        case Loot::kScope: sight_ = scope_ = std::min(amount, kBestScope); break;
     }
     return taken;
 }
@@ -95,6 +100,7 @@ int Inventory::drop(Loot loot, int amount) {
                 stopHealing();
             }
             return give(loot == Loot::kMedkit ? medkits_ : drinks_);
+        case Loot::kScope:
         case Loot::kBackpack: return 0;  // only changed for a better one
     }
     return 0;

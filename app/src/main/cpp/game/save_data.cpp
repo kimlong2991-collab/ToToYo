@@ -64,6 +64,8 @@ std::string SaveData::toText() const {
         << "frameRate=" << fps << "\n"
         << "lookSpeed=" << lookSpeed << "\n"
         << "bots=" << bots << "\n"
+        << "music=" << (music ? 1 : 0) << "\n"
+        << "reload=" << reloadStyle << "\n"
         << "wins=" << wins << "\n"
         << "sound=" << sound << "\n"
         << "effects=" << (effects ? 1 : 0) << "\n"
@@ -124,6 +126,10 @@ SaveData SaveData::fromText(const std::string& text) {
         } else if (key == "frameRate" && (number == 0 || number == 30 || number == 60 ||
                                           number == 90 || number == 120)) {
             save.fps = limited(0, 120);
+        } else if (key == "music") {
+            save.music = limited(0, 1) == 1;
+        } else if (key == "reload") {
+            save.reloadStyle = limited(0, 2);
         } else if (key == "bots") {
             save.bots = limited(0, 2);
         } else if (key == "wins") {

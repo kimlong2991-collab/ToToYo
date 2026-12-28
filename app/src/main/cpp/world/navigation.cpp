@@ -10,7 +10,7 @@ namespace totoyo {
 namespace {
 
 constexpr float kMostStep = 0.44f;
-constexpr int kMostNodes = 5200;
+constexpr int kMostNodes = 9000;
 constexpr int kDx[8] = {1, 0, -1, 0, 1, 1, -1, -1};
 constexpr int kDz[8] = {0, 1, 0, -1, 1, -1, 1, -1};
 

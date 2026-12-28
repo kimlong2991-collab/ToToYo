@@ -375,6 +375,8 @@ void mixerIsCleanAndCalm(const std::string& assets) {
     CHECK(loudest(0, 48000, 0) <= 1.0f);
     mixer.render(out.data(), 48000, 44100);
     // A loop goes on without jumps, and stops softly.
+    mixer.repeat(Sound::kEngine, 0.5f, 1.8f);
+    mixer.repeat(Sound::kEngine, 0.0f, 1.0f);
     mixer.repeat(Sound::kPlane, 1.0f);
     for (int k = 0; k < 8; ++k) {
         mixer.render(out.data(), 48000, 48000);
@@ -397,6 +399,40 @@ void mixerIsCleanAndCalm(const std::string& assets) {
     mixer.play(Sound::kRifle);
     mixer.render(out.data(), 24000, 48000);
     CHECK(loudest(0, 24000, 0) < 0.001f);
+}
+
+void scopesAndShields(const WorldMap& world) {
+    Inventory bag;
+    CHECK(bag.sight() == 0);
+    CHECK(bag.take(Loot::kScope, 2) == 1);
+    CHECK(bag.sight() == 2 && bag.scopeLevel() == 2);
+    CHECK(bag.take(Loot::kScope, 1) == 0);  // a worse one is of no use
+    bag.nextSight();
+    CHECK(bag.sight() == 0);
+    bag.nextSight();
+    CHECK(bag.sight() == 1);
+    CHECK(bag.take(Loot::kScope, 3) == 1 && bag.sight() == 3);
+    CHECK(bag.used() == 0);
+
+    // A vehicle between two fighters stops the bullet, whichever way it stands.
+    Battle battle;
+    battle.start(world, 3);
+    const Vec3 from{20.0f, 60.0f, 40.0f};
+    const Vec3 way{0.0f, 0.0f, -1.0f};
+    std::vector<Body>& bodies = battle.bodies();
+    bodies.resize(3);
+    bodies[1] = {from + Vec3{0.0f, -1.5f, 0.0f}, from + Vec3{0.0f, 0.2f, 0.0f}, 1, true};
+    bodies[2] = {from + way * 20.0f + Vec3{0.0f, -1.2f, 0.0f}, from + way * 20.0f + Vec3{0.0f, 0.5f, 0.0f}, 2, true};
+    std::vector<SoundCue> cues;
+    CHECK(battle.shoot(world, 1, Weapon::kRifle, from, way, from, cues));
+    CHECK(battle.takeHits().size() == 1);
+    for (const float turn : {0.0f, 0.7f, 1.57f, 3.0f}) {
+        battle.shields() = {{from + way * 10.0f, {1.0f, 0.5f, 2.0f}, turn}};
+        CHECK(!battle.shoot(world, 1, Weapon::kRifle, from, way, from, cues));
+        // Beside it the way is free.
+        battle.shields() = {{from + way * 10.0f + Vec3{3.0f, 0.0f, 0.0f}, {1.0f, 0.5f, 2.0f}, turn}};
+        CHECK(battle.shoot(world, 1, Weapon::kRifle, from, way, from, cues));
+    }
 }
 
 void botsPlayWholeMatches(const WorldMap& world) {
@@ -482,6 +518,7 @@ int main(int argc, char** argv) {
     grenadesExplodeOnce(range);
     lootWaitsForAChoice(world);
     legsStayCalm(world);
+    scopesAndShields(world);
     botsPlayWholeMatches(world);
     mixerIsCleanAndCalm(argv[1]);
     return finishTests("battle_tests");

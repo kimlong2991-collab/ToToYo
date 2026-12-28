@@ -8,6 +8,10 @@ a shooting range, then flies to the main island and drops as a falling star. The
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work. The game is offline: all other players are bots.
 
+Cars and motorcycles stand near every place and along the roads. Only the player drives, not the
+bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
+fit on the rifle. Crouching during a sprint slides.
+
 Things on the ground are picked up from a list. Without a backpack there is space for 80, with
 level 1, 2 and 3 for 130, 180 and 250. A round needs 1, a drink 5, a grenade 10 and a medkit 15.
 Backpacks come in eight designs, chosen in the lobby or on the backpack screen.
@@ -25,6 +29,8 @@ Backpacks come in eight designs, chosen in the lobby or on the backpack screen.
 
 - **Settings > Bot players**: Easy, Normal or Hard.
 - **Settings > Controls**: move every button, and change its size and opacity.
+- **Settings > Reload style**: Classic, Flip or Spin.
+- **Settings > Home music**: music on the title and home screens.
 - **Drop style** in the lobby: the color of your falling star.
 
 ## Get the APK from GitHub
@@ -54,8 +60,8 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
     cmake --build build-host
     ctest --test-dir build-host --output-on-failure
 
-`world_tests` walks into every house, climbs its stairs, tries to break through walls and checks
-the path finding and the safe zone.
+`world_tests` walks into every house, climbs its stairs, tries to break through walls, drives
+every vehicle and checks the path finding and the safe zone.
 `battle_tests` checks weapons, loot, grenades and the sound mixer, and lets bots play whole matches.
 `play_tests` taps through every menu, jumps out of the plane, walks and saves a picture of each screen in `build-host/screens`.
 
@@ -104,7 +110,7 @@ The next run also uploads `ToToYo-release-apk`. Never commit the `.jks` file.
 | `app/src/main/cpp/audio` | Sound mixer |
 | `app/src/main/cpp/render` | OpenGL ES drawing: light, shadows, sky, water, grass, text and panels |
 | `app/src/main/cpp/scenes` | 3D models and the title and lobby worlds |
-| `app/src/main/cpp/world` | Both islands, collisions, player movement, path finding and the safe zone |
+| `app/src/main/cpp/world` | Both islands, collisions, player movement, vehicles, path finding and the safe zone |
 | `app/src/main/cpp/ui` | Buttons, menus and the touch controls of the match |
 | `app/src/main/cpp/game` | Game flow, screens, match, bots, weapons, loot, save file, game data |
 | `app/src/main/cpp/platform` | Android window, input, sound output and main loop |

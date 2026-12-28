@@ -139,6 +139,10 @@ void damagedSaveStillLoads() {
     CHECK(SaveData::fromText("frameRate=90\nsound=0\n").fps == 90);
     // Changed controls are kept. Damaged lines change nothing.
     SaveData moved;
+    moved.music = false;
+    moved.reloadStyle = 2;
+    CHECK(!SaveData::fromText(moved.toText()).music && SaveData::fromText(moved.toText()).reloadStyle == 2);
+    CHECK(SaveData::fromText("reload=9\n").reloadStyle <= 2);
     moved.controls.setScale(1, 1.4f);
     moved.controls.setOpacity(1, 0.5f);
     const SaveData same = SaveData::fromText(moved.toText());

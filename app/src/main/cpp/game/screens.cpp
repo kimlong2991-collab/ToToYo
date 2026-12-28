@@ -19,6 +19,10 @@ constexpr const char* kTips[] = {
     "Better backpacks carry more. Level 3 is the best.",
     "Tap the weapon in your hands for a quick reload.",
     "Lean left or right to look around a corner.",
+    "Crouch while you sprint to slide.",
+    "The green radar line finds enemies who shoot or run.",
+    "Cars and motorcycles are white marks on the map.",
+    "A scope on the rifle helps from far away.",
     "The white circle on the map is the next safe zone.",
     "You can move every button: Settings, Edit controls.",
     "Push the stick far forward to sprint.",
@@ -492,7 +496,7 @@ void Game::drawPopup(Ui& ui) {
     }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
                        popup_ == Popup::kCredits || popup_ == Popup::kLucky;
-    const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 812.0f}
+    const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 844.0f}
                         : large                    ? Point2{860.0f, 670.0f}
                         : popup_ == Popup::kOut                            ? Point2{860.0f, 600.0f}
                         : popup_ == Popup::kPause                          ? Point2{720.0f, 500.0f}
@@ -624,12 +628,12 @@ void Game::drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines) 
 }
 
 void Game::drawSettings(Ui& ui, Rect box) {
-    float y = box.y + 96.0f;
+    float y = box.y + 92.0f;
     const auto row = [&](std::string_view name, const std::vector<std::string_view>& texts,
                          int chosen) {
-        ui.label(name, box.x + 48.0f, y + 28.0f, 28.0f);
-        const int next = ui.choices(name, texts, chosen, {box.x + 340.0f, y, box.w - 388.0f, 56.0f});
-        y += 68.0f;
+        ui.label(name, box.x + 48.0f, y + 26.0f, 27.0f);
+        const int next = ui.choices(name, texts, chosen, {box.x + 340.0f, y, box.w - 388.0f, 52.0f});
+        y += 58.0f;
         return next;
     };
     save_.quality = row("Graphics", {"Low", "Medium", "High"}, save_.quality);
@@ -656,12 +660,14 @@ void Game::drawSettings(Ui& ui, Rect box) {
         save_.fps = rates[static_cast<std::size_t>(next)];
     }
     save_.sound = row("Sound", {"Off", "Quiet", "Normal"}, save_.sound);
+    save_.music = row("Home music", {"Off", "On"}, save_.music ? 1 : 0) == 1;
     save_.bots = row("Bot players", {"Easy", "Normal", "Hard"}, save_.bots);
     save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
+    save_.reloadStyle = row("Reload style", {kReloadNames[0], kReloadNames[1], kReloadNames[2]}, save_.reloadStyle);
     save_.effects = row("Falling petals", {"Off", "On"}, save_.effects ? 1 : 0) == 1;
     save_.showFps = row("Show FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
-    ui.label("Controls", box.x + 48.0f, y + 28.0f, 28.0f);
-    if (ui.button("edit controls", "EDIT PLACE, SIZE, OPACITY", {box.x + 340.0f, y, box.w - 388.0f, 56.0f}, colors::kGold, 27.0f)) {
+    ui.label("Controls", box.x + 48.0f, y + 26.0f, 27.0f);
+    if (ui.button("edit controls", "EDIT PLACE, SIZE, OPACITY", {box.x + 340.0f, y, box.w - 388.0f, 52.0f}, colors::kGold, 27.0f)) {
         openPopup(Popup::kControls);
     }
 }

@@ -21,7 +21,9 @@ const std::array<ControlLayout::Control, ControlLayout::kCount> ControlLayout::k
     {MatchButton::kLeanRight, "lean2", "Lean right", Icon::kLeanRight, false, false, 284.0f, 344.0f, 46.0f},
     {MatchButton::kBag, "bag", "Backpack", Icon::kBag, false, false, 62.0f, 336.0f, 50.0f},
     {MatchButton::kMedkit, "heal", "Heal", Icon::kMedkit, false, false, 62.0f, 458.0f, 50.0f},
-    {MatchButton::kAct, "act", "Jump out", Icon::kParachute, true, false, 250.0f, 390.0f, 84.0f},
+    {MatchButton::kZoom, "zoom", "Change scope", Icon::kScope, true, false, 190.0f, 440.0f, 44.0f},
+    {MatchButton::kDrive, "drive", "Drive", Icon::kCar, true, false, 590.0f, 650.0f, 62.0f},
+    {MatchButton::kAct, "act", "Jump out", Icon::kParachute, true, false, 420.0f, 392.0f, 84.0f},
     {MatchButton::kPause, "pause", "Pause", Icon::kPause, false, false, 300.0f, 52.0f, 38.0f},
 }};
 

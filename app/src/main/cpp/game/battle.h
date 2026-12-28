@@ -56,6 +56,14 @@ struct Hit {
     Vec3 place;
     Weapon weapon = Weapon::kRifle;
     bool grenade = false;
+    bool vehicle = false;
+};
+
+// A box that stops bullets, for vehicles. turn is the way it faces, like Player::heading.
+struct Shield {
+    Vec3 middle;
+    Vec3 half;
+    float turn = 0.0f;
 };
 
 struct BattleModels {
@@ -80,6 +88,7 @@ struct BattleInput {
     bool fire = false;
     bool fireNew = false;  // only in the frame of the touch
     bool aiming = false;
+    bool scoped = false;
     bool reload = false;
     bool heal = false;
     bool holdGrenade = false;
@@ -117,6 +126,9 @@ public:
     // Everybody in the match by number, 0 is the player. Set them before each update.
     std::vector<Body>& bodies() { return bodies_; }
     const std::vector<Body>& bodies() const { return bodies_; }
+    std::vector<Shield>& shields() { return shields_; }
+    // Damage that did not come from a weapon.
+    void addHit(const Hit& hit, std::vector<SoundCue>& cues) { hitBody(hit, cues); }
     // A shot or punch of a bot. Returns true if it hit somebody.
     bool shoot(const WorldMap& world, int by, Weapon weapon, Vec3 from, Vec3 way, Vec3 muzzle,
                std::vector<SoundCue>& cues);
@@ -239,6 +251,7 @@ private:
     std::vector<Target> targets_;
     std::vector<Body> bodies_;
     std::vector<Hit> hits_;
+    std::vector<Shield> shields_;
     std::vector<Flying> flying_;
     Hit lastHurt_;
     std::vector<Grenade> grenades_;

@@ -14,6 +14,8 @@ enum class Sound {
     kHitWall, kHitTarget, kHeadshot, kTargetDown,
     kThrow, kBounce, kExplosion, kPickup, kHeal, kHurt,
     kWind, kPlane, kBreeze,  // these three repeat without a gap
+    kHorn, kCrash, kSlide,
+    kEngine, kMusic,         // these two as well
     kCount
 };
 constexpr std::size_t kSoundCount = static_cast<std::size_t>(Sound::kCount);

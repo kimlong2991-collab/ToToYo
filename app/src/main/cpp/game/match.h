@@ -12,12 +12,14 @@
 #include "scenes/hero.h"
 #include "scenes/hero_motion.h"
 #include "scenes/thumbnails.h"
+#include "scenes/vehicles.h"
 #include "ui/control_layout.h"
 #include "ui/match_controls.h"
 #include "ui/ui.h"
 #include "world/navigation.h"
 #include "world/player.h"
 #include "world/safe_zone.h"
+#include "world/vehicle.h"
 #include "world/world_map.h"
 #include "world/world_view.h"
 
@@ -29,6 +31,7 @@ struct MatchModels {
     WorldView waiting;
     BattleModels battle;
     Thumbnails pictures;
+    VehicleModels vehicles;
     Mesh plane;
     Mesh parachute;
     // Bots share a few looks, each with a simple form for the distance.
@@ -74,6 +77,8 @@ public:
     void setPackDesign(std::size_t design) { packDesign_ = design; }
     // Look of the way down, a place in kDrops.
     void setDropStyle(std::size_t style) { dropStyle_ = style; }
+    // How the hero changes magazines, a place in kReloadNames.
+    void setReloadStyle(int style) { reloadStyle_ = style; }
     void setControls(const ControlLayout& layout) { layout_ = layout; }
     void drawMap(Ui& ui, Rect rect, const MatchModels& models) const;
 
@@ -109,6 +114,17 @@ public:
     float windVolume() const;
     float planeVolume() const { return player_.travel() == Travel::kPlane ? 1.0f : 0.0f; }
 
+    // The vehicle that the player drives, or none.
+    const Vehicle* driving() const { return driving_ < 0 ? nullptr : &vehicles_[static_cast<std::size_t>(driving_)]; }
+    std::vector<Vehicle>& vehicles() { return vehicles_; }
+    // Volume and pitch of the engine.
+    float engineVolume() const;
+    float enginePitch() const;
+    // Looks through a scope right now.
+    bool scoped() const;
+    // Enemies that the radar showed in the last seconds.
+    std::size_t radarMarks() const { return blips_.size(); }
+
     const Player& player() const { return player_; }
     // For tests and later for bots and respawns.
     Player& player() { return player_; }
@@ -137,6 +153,22 @@ private:
         float age = 0.0f;
     };
 
+    // Somebody that the radar has found.
+    struct Blip {
+        Vec3 place;
+        bool shot = false;
+        float age = 0.0f;
+    };
+
+    void parkVehicles();
+    void enter(std::size_t vehicle);
+    void getOut();
+    void updateVehicles(float stepSeconds);
+    void updateRadar(float stepSeconds);
+    void drawScope(Ui& ui) const;
+    void drawSpeed(Ui& ui) const;
+    void drawRadar(Ui& ui, float x, float y, float radius, float reach) const;
+    float zoom() const;
     float random();
     const WorldMap& here() const { return phase_ == Phase::kWaiting ? waiting_ : island_; }
     Bots::Scene scene();
@@ -199,6 +231,16 @@ private:
     std::string endedBy_;
     std::vector<Travel> botTravel_;
     std::size_t dropStyle_ = 0;
+    int reloadStyle_ = 0;
+    std::vector<Vehicle> vehicles_;
+    int driving_ = -1;
+    int nearVehicle_ = -1;
+    float sinceLook_ = 10.0f;  // seconds since the finger moved the camera
+    std::array<float, Bots::kCount + 1> runOver_{};
+    std::vector<Blip> blips_;
+    float radarTurn_ = 0.0f;
+    Vec3 lag_;                 // the camera follows a little behind the movement
+    float dip_ = 0.0f;         // of the camera after a landing
     Player player_;
     HeroMotion motion_;
     HeroPose pose_;

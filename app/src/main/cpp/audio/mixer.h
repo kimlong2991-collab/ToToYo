@@ -22,7 +22,7 @@ public:
     // side goes from -1 (left) to 1 (right). pitch 1 is the normal speed.
     void play(Sound sound, float volume = 1.0f, float side = 0.0f, float pitch = 1.0f);
     // Sets how loud a repeating sound is. It starts, changes and ends softly.
-    void repeat(Sound sound, float volume);
+    void repeat(Sound sound, float volume, float pitch = 1.0f);
     void setVolume(float volume) { volume_.store(volume, std::memory_order_relaxed); }
 
     // Fills frames of left and right samples from -1 to 1.
@@ -51,7 +51,10 @@ private:
         double at = 0.0;
         float now = 0.0f;
         float wanted = 0.0f;
-        float asked = 0.0f;  // game thread only
+        float pitch = 1.0f;
+        float wantedPitch = 1.0f;
+        float asked = 0.0f;       // game thread only
+        float askedPitch = 1.0f;  // game thread only
     };
 
     void send(const Order& order);

@@ -53,13 +53,15 @@ void Mixer::play(Sound sound, float volume, float side, float pitch) {
     }
 }
 
-void Mixer::repeat(Sound sound, float volume) {
+void Mixer::repeat(Sound sound, float volume, float pitch) {
     const auto id = static_cast<std::size_t>(sound);
     // Small changes are not worth a message.
     if (clips_[id].repeats && (std::fabs(volume - loops_[id].asked) > 0.02f ||
-                               (volume <= 0.0f && loops_[id].asked > 0.0f))) {
+                               (volume <= 0.0f && loops_[id].asked > 0.0f) ||
+                               std::fabs(pitch - loops_[id].askedPitch) > 0.015f)) {
         loops_[id].asked = volume;
-        send({sound, volume, 0.0f, 1.0f});
+        loops_[id].askedPitch = pitch;
+        send({sound, volume, 0.0f, pitch});
     }
 }
 
@@ -72,6 +74,7 @@ void Mixer::receive(double rateStep) {
         const Clip& clip = clips_[id];
         if (clip.repeats) {
             loops_[id].wanted = order.volume;
+            loops_[id].wantedPitch = order.pitch;
             continue;
         }
         // A free voice, or else the one that is closest to its end.
@@ -137,10 +140,11 @@ void Mixer::render(float* out, int frames, int rate) {
         const Clip& clip = clips_[id];
         for (int i = 0; i < frames; ++i) {
             loop.now += (loop.wanted - loop.now) * ease;
+            loop.pitch += (loop.wantedPitch - loop.pitch) * ease * 2.0f;
             const float sample = sampleAt(clip, loop.at) * loop.now;
             out[i * 2] += sample;
             out[i * 2 + 1] += sample;
-            loop.at += rateStep;
+            loop.at += rateStep * loop.pitch;
             if (loop.at >= static_cast<double>(clip.length)) {
                 loop.at -= static_cast<double>(clip.length);
             }

@@ -8,8 +8,9 @@
 
 namespace totoyo {
 
-// Things that can be held, worn or found.
-enum class Gear { kRifle, kPistol, kGrenade, kMedkit, kRifleAmmo, kPistolAmmo, kDrink, kCount };
+// Things that can be held, worn or found, and the parts of the rifle. All parts share one origin.
+enum class Gear { kRifle, kPistol, kGrenade, kMedkit, kRifleAmmo, kPistolAmmo, kDrink,
+                  kRifleBody, kRifleMagazine, kPistolMagazine, kRedDot, kScope2, kScope4, kScope6, kCount };
 
 // Models of all gear. Weapons point along +z, the hand holds them at the origin.
 class GearModels {

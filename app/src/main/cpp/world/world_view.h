@@ -19,7 +19,10 @@ public:
     float progress() const { return static_cast<float>(next_) / (kPieces * kPieces); }
     void destroy();
 
-    void draw(SceneRenderer& renderer, Vec3 eye) const;
+    // zoom: how much a scope enlarges. Things far away then need more detail.
+    void draw(SceneRenderer& renderer, Vec3 eye, float zoom = 1.0f) const;
+    // Window panes nearby. Call after everything solid and the sky.
+    void drawGlass(SceneRenderer& renderer, Vec3 eye) const;
     const GroundPictures& ground() const { return ground_; }
     // Picture of the whole island from above, north up. It covers the full map size.
     GLuint mapPicture() const { return mapPicture_; }
@@ -34,6 +37,7 @@ private:
         Mesh groundFar;
         Mesh things;
         Mesh thingsFar;
+        Mesh glass;
         Vec3 center;
         float radius = 0.0f;
     };
