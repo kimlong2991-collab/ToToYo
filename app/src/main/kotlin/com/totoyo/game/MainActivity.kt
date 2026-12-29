@@ -1,12 +1,16 @@
 package com.totoyo.game
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.net.ConnectivityManager
 import android.os.Build
 import android.os.Bundle
 import android.view.Display
 import android.view.WindowManager
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.Keep
+import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -25,12 +29,18 @@ class MainActivity : GameActivity() {
     private lateinit var downloader: ContentDownloader
     private val online = OnlineSocket(::onNetMessage, ::onNetState)
 
+    // Voice chat. The question appears only when the player turns the microphone on.
+    private val microphoneQuestion = registerForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        onMicrophoneAnswer(allowed)
+    }
+
     // C++ functions, in android_host.cpp.
     private external fun onBackPress()
     private external fun onDownloadStatus(state: Int, done: Long, total: Long, revision: Int)
     private external fun onScreenRate(rate: Int)
     private external fun onNetMessage(message: ByteArray)
     private external fun onNetState(state: Int, ping: Int)
+    private external fun onMicrophoneAnswer(allowed: Boolean)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -86,7 +96,7 @@ class MainActivity : GameActivity() {
         window.decorView.postDelayed(::hideSystemBars, 2_500)
     }
 
-    // The next six are called by C++ on the game thread.
+    // The next eight are called by C++ on the game thread.
 
     @Keep
     fun startDownload() = downloader.start()
@@ -105,6 +115,13 @@ class MainActivity : GameActivity() {
     @Keep
     fun connectionCostsMoney(): Boolean =
         getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered ?: false
+
+    @Keep
+    fun microphoneAllowed(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    @Keep
+    fun askForMicrophone() = runOnUiThread { microphoneQuestion.launch(Manifest.permission.RECORD_AUDIO) }
 
     @Keep
     fun useFrameRate(framesPerSecond: Int) {

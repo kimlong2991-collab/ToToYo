@@ -49,6 +49,7 @@ struct NetEvent {
     // Same numbers as in server/src/room.rs.
     enum Kind : uint8_t {
         kShot = 1, kThrow = 2, kHit = 3, kDown = 4, kLoot = 5, kOpen = 6, kHeal = 7, kCar = 8, kDoor = 9, kReady = 10,
+        kDance = 11, kChat = 12,
         kHost = 17, kWin = 19, kBegin = 20
     };
     static constexpr int kByZone = 254;
@@ -74,6 +75,7 @@ struct NetEvent {
     float pitch = 0.0f;
     float speed = 0.0f;
     float steer = 0.0f;
+    std::string text;     // kChat. flags: 1 for all, 0 for the team. kDance: amount is the style + 1, 0 ends it
 
     std::string write() const;
     // False if it is damaged.
@@ -139,6 +141,15 @@ public:
     bool sample(int slot, NetRecord* to) const;
     double silentFor(int slot) const;
 
+    // Pieces of voice, see audio/voice.h.
+    struct Voice {
+        int slot = 0;
+        bool all = false;
+        std::string sound;
+    };
+    void sendVoice(bool all, uint8_t count, const std::string& sound);
+    bool takeVoice(Voice* voice);
+
     void send(const NetEvent& event) { out_.push_back(event.write()); }
     void send(const std::vector<NetRecord>& records);
     std::vector<std::string> takeOut() { return std::exchange(out_, {}); }
@@ -169,6 +180,8 @@ private:
     bool timed_ = false;
     std::array<std::deque<Shot>, kSlots> shots_;
     std::deque<NetEvent> events_;
+    std::deque<Voice> voices_;
+    std::array<int, kSlots> lastVoice_{};
     std::vector<std::string> out_;
 };
 

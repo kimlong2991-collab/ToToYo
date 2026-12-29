@@ -22,6 +22,7 @@ std::atomic<int64_t> downloadTotal{0};
 std::atomic<int> downloadRevision{0};
 std::atomic<int> netState{0};
 std::atomic<int> netPing{0};
+std::atomic<int> micAnswer{0};  // 1 yes, 2 no
 std::mutex netLock;
 std::vector<std::string> netMessages;
 
@@ -107,12 +108,12 @@ void AndroidHost::lookForUpdate() {
     call("lookForUpdate");
 }
 
-bool AndroidHost::connectionCostsMoney() const {
+bool AndroidHost::ask(const char* method) const {
     if (env_ == nullptr) {
         return false;
     }
     const jclass type = env_->GetObjectClass(activity_->javaGameActivity);
-    const jmethodID id = env_->GetMethodID(type, "connectionCostsMoney", "()Z");
+    const jmethodID id = env_->GetMethodID(type, method, "()Z");
     jboolean result = JNI_FALSE;
     if (!forget()) {
         result = env_->CallBooleanMethod(activity_->javaGameActivity, id);
@@ -120,6 +121,57 @@ bool AndroidHost::connectionCostsMoney() const {
     }
     env_->DeleteLocalRef(type);
     return result == JNI_TRUE;
+}
+
+bool AndroidHost::connectionCostsMoney() const {
+    return ask("connectionCostsMoney");
+}
+
+void AndroidHost::setMic(bool on) {
+    if (!on) {
+        mic_.stop();
+        micState_ = MicState::kOff;
+        return;
+    }
+    if (micState_ == MicState::kOn || micState_ == MicState::kAsking) {
+        return;
+    }
+    micRetries_ = 0;
+    if (ask("microphoneAllowed")) {
+        micState_ = mic_.start() ? MicState::kOn : MicState::kBroken;
+        return;
+    }
+    micAnswer.store(0);
+    micState_ = MicState::kAsking;
+    call("askForMicrophone");
+}
+
+void AndroidHost::micTake(std::vector<int16_t>* to, int* rate) {
+    if (micState_ == MicState::kAsking) {
+        const int answer = micAnswer.load();
+        if (answer == 0 || paused_) {
+            return;
+        }
+        micState_ = answer == 2 ? MicState::kRefused : mic_.start() ? MicState::kOn : MicState::kBroken;
+    }
+    if (micState_ != MicState::kOn || paused_) {
+        return;
+    }
+    if (!mic_.running()) {
+        // Headphones came or went, or the app was away.
+        constexpr int kMostRetries = 20;
+        if (++micRetries_ > kMostRetries || !mic_.start()) {
+            micState_ = MicState::kBroken;
+            return;
+        }
+    }
+    mic_.take(to);
+    *rate = mic_.rate();
+}
+
+void AndroidHost::pauseMic() {
+    paused_ = true;
+    mic_.stop();
 }
 
 int AndroidHost::fastestScreen() const {
@@ -215,6 +267,10 @@ extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onDownloadSt
     totoyo::downloadDone.store(done);
     totoyo::downloadTotal.store(total);
     totoyo::downloadState.store(state);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onMicrophoneAnswer(JNIEnv*, jobject, jboolean allowed) {
+    totoyo::micAnswer.store(allowed == JNI_TRUE ? 1 : 2);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onNetState(JNIEnv*, jobject, jint state, jint ping) {

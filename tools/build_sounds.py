@@ -681,6 +681,164 @@ def music():
     return np.tanh(out / np.max(np.abs(out)) * 1.9)
 
 
+def dance_tune(beats, per_minute, parts):
+    """A short piece of dance music that repeats. parts(put, beat) places the sounds; put(at_beat, sound, volume, hall)."""
+    beat = 60 / per_minute
+    total = int(round(beats * beat * RATE))
+    out = np.zeros(total)
+    room = np.zeros(total)
+
+    def put(at_beat, sound, volume, hall=0.2):
+        i = int(round(at_beat * beat * RATE)) % total
+        places = (i + np.arange(len(sound))) % total
+        np.add.at(out, places, sound * volume)
+        np.add.at(room, places, sound * volume * hall)
+
+    parts(put, beat)
+    hall = outdoors(1.2, 0.18, 0.34, 71)
+    out = out + np.fft.irfft(np.fft.rfft(room) * np.fft.rfft(hall, total), total) * 0.8
+    out = np.fft.irfft(np.fft.rfft(out) / (1 + (np.fft.rfftfreq(total, 1 / RATE) / 9500) ** 4), total)
+    return np.tanh(out / np.max(np.abs(out)) * 2.0)
+
+
+def dance_kit():
+    """Drums of the dances."""
+    kick = layers(0.42, (0, 1.3, tone(0.38, 135, 44) * fade(0.38, 0.10, 0.001)), (0, 0.35, click(0.03, 1200, 5000, 0.004)))
+    clap = layers(0.30, *[(k * 0.011, 0.7, band(noise(0.14), 900, 5200) * fade(0.14, 0.012)) for k in range(3)],
+                  (0.033, 1.0, band(noise(0.24), 900, 4600) * fade(0.24, 0.05)))
+    hat = band(noise(0.06), 6500, 11500) * fade(0.06, 0.012)
+    ride = band(noise(0.20), 6000, 11500) * fade(0.20, 0.055)
+    return kick, clap, hat, ride
+
+
+def dance_beat():
+    """Own tune: deep drums, a round bass and short plucked notes."""
+    kick, clap, hat, ride = dance_kit()
+
+    def parts(put, beat):
+        def note(k):
+            return 55.0 * 2 ** (k / 12)
+
+        for b in range(16):
+            put(b, kick, 0.50, 0.05)
+            if b % 2 == 1:
+                put(b, clap, 0.30, 0.5)
+            for k in range(4):
+                put(b + k * 0.25, ride if k == 2 else hat, (0.13, 0.06, 0.16, 0.08)[k], 0.1)
+        put(15.5, clap, 0.20, 0.5)
+        put(15.75, clap, 0.26, 0.5)
+        ground = (0, 0, 3, 5, 0, 0, 7, 3)
+        for i, g in enumerate(ground):
+            for at, up, long in ((0.5, 0, 0.30), (0.75, 0, 0.16), (1.25, 12, 0.14), (1.5, 0, 0.30)):
+                f = note(g + up)
+                t = seconds(long)
+                wave_of = np.tanh(2.4 * (np.sin(2 * np.pi * f * t) + 0.35 * np.sin(4 * np.pi * f * t)))
+                put(i * 2 + at, wave_of * fade(long, long * 0.6, 0.004), 0.20, 0.02)
+        line = {0: 24, 0.75: 27, 1.5: 31, 2.25: 29, 3: 27, 3.5: 24, 4.5: 36, 5.25: 34, 6: 31, 6.75: 29, 7.5: 31}
+        for turn in range(2):
+            for at, k in line.items():
+                f = note(k + 12 + (3 if turn and at > 4 else 0))
+                t = seconds(0.42)
+                pluck = sum(np.sin(2 * np.pi * f * n * t) / n ** 1.2 * np.exp(-t * (5 + 5 * n)) for n in range(1, 7)) * np.minimum(1, t / 0.002)
+                put(turn * 8 + at, pluck, 0.30, 0.9)
+                put(turn * 8 + at + 0.75, pluck, 0.10, 0.9)
+
+    return dance_tune(16, 120, parts)
+
+
+def dance_bright():
+    """Own tune: light drums, warm chords and bells that sing."""
+    kick, clap, hat, ride = dance_kit()
+
+    def parts(put, beat):
+        def note(k):
+            return 261.6 * 2 ** (k / 12)
+
+        for b in range(16):
+            put(b, kick, 0.50, 0.05)
+            put(b + 0.5, ride, 0.12, 0.2)
+            if b % 2 == 1:
+                put(b, clap, 0.24, 0.6)
+            put(b + 0.25, hat, 0.04)
+            put(b + 0.75, hat, 0.06)
+        chords = ((0, 4, 7, 11), (-3, 0, 4, 7), (5, 9, 12, 16), (-5, -1, 2, 5))
+        for i, tones in enumerate(chords):
+            for at in (0.0, 1.5, 2.5, 3.5):
+                long = 0.55 if at == 0 else 0.30
+                t = seconds(long)
+                pad = sum(np.sin(2 * np.pi * note(k) * d * t) + 0.4 * np.sin(4 * np.pi * note(k) * d * t) for k in tones for d in (0.997, 1.003))
+                put(i * 4 + at, pad * fade(long, long * 0.5, 0.012), 0.030, 0.6)
+            t = seconds(0.45)
+            for at in (0.0, 1.0, 1.75, 3.0):
+                f = note(tones[0]) / 4
+                put(i * 4 + at, np.tanh(1.8 * np.sin(2 * np.pi * f * t)) * fade(0.45, 0.16, 0.005), 0.26, 0.02)
+        song = ((0, 12), (0.5, 14), (1, 16), (2, 19), (3, 16), (3.5, 14), (4, 12), (5, 16), (5.5, 14), (6, 12), (7, 7),
+                (8, 9), (8.5, 12), (9, 16), (10, 21), (11, 19), (11.5, 16), (12, 14), (12.75, 16), (13.5, 14), (14, 11), (14.5, 14), (15, 19), (15.5, 23))
+        for at, k in song:
+            f = note(k)
+            t = seconds(0.9)
+            bell = sum(np.sin(2 * np.pi * f * m * t) * v * np.exp(-t / d) for m, v, d in ((1, 1.0, 0.26), (2.0, 0.35, 0.16), (3.01, 0.22, 0.10), (5.4, 0.10, 0.05))) * np.minimum(1, t / 0.001)
+            put(at, bell, 0.17, 1.0)
+
+    return dance_tune(16, 120, parts)
+
+
+def dance_temple():
+    """Own tune in the steps of a Khmer dance: roneat, gongs, chhing and sampho."""
+    def parts(put, beat):
+        steps = (0, 185, 360, 520, 700, 880, 1045)
+        five = (0, 1, 2, 4, 5)
+
+        def pitch(n):
+            octave, place = divmod(n, 5)
+            return 294.0 * 2 ** (octave + steps[five[place]] / 1200)
+
+        def bar(n):
+            t = seconds(0.45)
+            f = pitch(n)
+            return sum(np.sin(2 * np.pi * f * k * t) * v * np.exp(-t / (0.12 * d)) for k, v, d in ((1, 1, 1), (2.76, 0.24, 0.5), (3.98, 0.5, 0.34)) if f * k < 11000) * np.minimum(1, t / 0.0008)
+
+        def gong(n):
+            t = seconds(1.6)
+            f = pitch(n)
+            return sum(np.sin(2 * np.pi * f * k * t) * v * np.exp(-t / d) for k, v, d in ((1, 1, 0.6), (1.004, 0.5, 0.58), (2.02, 0.42, 0.34), (2.74, 0.22, 0.2))) * np.minimum(1, t / 0.002)
+
+        def flute(n, long):
+            t = seconds(long * beat)
+            f = pitch(n) * (1 + 0.007 * np.sin(2 * np.pi * 5.4 * t) * np.minimum(1, t * 3))
+            phase = 2 * np.pi * np.cumsum(f) / RATE
+            shape = np.minimum(1, t / 0.05) * np.minimum(1, (t[-1] - t) / 0.08)
+            return (np.sin(phase) + 0.3 * np.sin(2 * phase) + 0.1 * np.sin(3 * phase)) * shape
+
+        def cymbal(closed):
+            t = seconds(0.10 if closed else 1.1)
+            return sum(np.sin(2 * np.pi * f * t) * v * np.exp(-t / (0.018 if closed else d)) for f, v, d in ((2870, 1, 0.26), (2893, 0.8, 0.24), (4710, 0.7, 0.17), (6950, 0.5, 0.1))) * np.minimum(1, t / 0.0006)
+
+        deep = tone(0.7, 104, 66) * fade(0.7, 0.18, 0.0015)
+        ring = layers(0.4, (0, 1.0, tone(0.36, 208, 188) * fade(0.36, 0.09, 0.001)), (0, 0.4, band(noise(0.04), 500, 3500) * fade(0.04, 0.006)))
+        slap = layers(0.16, (0, 0.6, tone(0.12, 330, 250) * fade(0.12, 0.018)), (0, 1.0, band(noise(0.09), 700, 4500) * fade(0.09, 0.012)))
+        goals = (2, 4, 5, 4, 3, 2, 1, 0)
+        before = 0
+        for i, goal in enumerate(goals):
+            at = i * 2
+            for k in range(8):
+                n = int(round(before + (goal - before) * k / 8)) + (0, 1, 2, 1, 0, -1, 1, 0)[k]
+                put(at + k * 0.25, bar(n + 5), 0.16 if k % 2 == 0 else 0.10, 0.5)
+                if k % 2 == 0:
+                    put(at + k * 0.25 + 0.01, bar(n), 0.12, 0.5)
+            put(at, gong(goal - 5), 0.15, 0.7)
+            put(at + 1, gong(goal), 0.07, 0.7)
+            put(at, cymbal(False), 0.05, 0.6)
+            put(at + 1, cymbal(True), 0.09, 0.4)
+            for when, what, volume in ((0, deep, 0.42), (0.5, slap, 0.12), (0.75, slap, 0.08), (1, ring, 0.22), (1.5, ring, 0.15), (1.75, slap, 0.12)):
+                put(at + when, what, volume, 0.4)
+            before = goal
+        for at, n, long in ((0, 7, 1.5), (1.5, 8, 0.5), (2, 9, 2), (4, 10, 1), (5, 9, 0.5), (5.5, 8, 0.5), (6, 9, 1.8), (8, 8, 1.5), (9.5, 7, 0.5), (10, 6, 1), (11, 7, 1), (12, 6, 1.5), (13.5, 5, 0.5), (14, 5, 1.7)):
+            put(at, flute(n, long), 0.085, 1.0)
+
+    return dance_tune(16, 96, parts)
+
+
 # Name, sound, loudness, repeats. Same order as enum Sound in audio/sounds.h.
 SOUNDS = [
     ("click", layers(0.07, (0, 1, tone(0.06, 1250, 820, 0.2) * fade(0.06, 0.012)), (0, 0.3, click())), 0.42, 0),
@@ -761,6 +919,9 @@ SOUNDS = [
     ("teleport", teleport(), 0.80, 0),
     ("box land", box_land(), 0.70, 0),
     ("turtle walk", turtle_walk(), 0.62, 1),
+    ("dance temple", dance_temple(), 0.62, 1),
+    ("dance beat", dance_beat(), 0.62, 1),
+    ("dance bright", dance_bright(), 0.60, 1),
 ]
 
 

@@ -25,6 +25,10 @@ const std::array<ControlLayout::Control, ControlLayout::kCount> ControlLayout::k
     {MatchButton::kDrive, "drive", "Ride", Icon::kTurtle, true, false, 590.0f, 650.0f, 62.0f},
     {MatchButton::kDoor, "door", "Open door", Icon::kDoor, true, false, 590.0f, 500.0f, 56.0f},
     {MatchButton::kAct, "act", "Jump out", Icon::kStar, true, false, 420.0f, 392.0f, 84.0f},
+    {MatchButton::kChat, "chat", "Messages", Icon::kChat, false, false, 412.0f, 768.0f, 33.0f},
+    {MatchButton::kDance, "dance", "Dance", Icon::kDance, false, false, 486.0f, 768.0f, 33.0f},
+    {MatchButton::kMic, "mic", "Microphone", Icon::kMic, false, false, 412.0f, 846.0f, 33.0f},
+    {MatchButton::kListen, "listen", "Voices", Icon::kSpeaker, false, false, 486.0f, 846.0f, 33.0f},
     {MatchButton::kPause, "pause", "Pause", Icon::kPause, false, false, 300.0f, 52.0f, 38.0f},
 }};
 

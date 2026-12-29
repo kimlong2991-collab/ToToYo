@@ -84,12 +84,14 @@ private:
             case APP_CMD_RESUME:
                 resumed_ = true;
                 sound_.start();
+                host_.resumeMic();
                 askedRate_ = 0;  // Android may have changed the screen mode
                 clock_.reset();
                 break;
             case APP_CMD_PAUSE:
                 resumed_ = false;
                 sound_.stop();
+                host_.pauseMic();
                 // Fingers may be lifted while the app is away.
                 events_.push_back({PointerEvent::Type::kCancel, 0, {}});
                 game_.paused();

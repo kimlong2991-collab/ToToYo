@@ -9,6 +9,7 @@
 #include <cstring>
 
 #include "core/log.h"
+#include "scenes/dances.h"
 
 namespace totoyo {
 namespace {
@@ -21,6 +22,7 @@ constexpr int kLoadSteps = 9;
 }  // namespace
 
 Game::Game(Host& host) : host_(host), online_(host), savePath_(host.saveFile()) {
+    match_.setTalk(&talk_);
     const std::vector<uint8_t> needed = host_.loadAsset("needed.txt");
     std::istringstream names(std::string(needed.begin(), needed.end()));
     for (std::string name; names >> name;) {
@@ -68,7 +70,9 @@ void Game::checkNeeded() {
 
 int Game::fpsLimit() const {
     const int fastest = std::max(30, host_.fastestScreen());
-    return save_.fps == 0 ? fastest : std::min(save_.fps, fastest);
+    const int chosen = save_.fps == 0 ? fastest : std::min(save_.fps, fastest);
+    // Automatic graphics may choose an even pace in a match, see QualityGovernor.
+    return save_.quality > 2 && screen_ == Screen::kMatch ? governor_.pace(chosen) : chosen;
 }
 
 std::vector<uint8_t> Game::asset(const std::string& name) const {
@@ -685,6 +689,7 @@ void Game::step(float stepSeconds) {
 
     stepOnline();
     stepPlay(stepSeconds);
+    stepTalk(stepSeconds);
     handleBack();
     if (screen_ != Screen::kLoading || dataMissing_) {
         stepDownload();
@@ -733,6 +738,28 @@ void Game::reward() {
     store();
 }
 
+void Game::stepTalk(float stepSeconds) {
+    if (screen_ == Screen::kMatch) {
+        if (!talkOn_) {
+            talkOn_ = true;
+            talk_.setListen(static_cast<Talk::Range>(save_.listen));
+        }
+        talk_.step(host_, mixer_, match_.ears(), stepSeconds);
+        if (static_cast<int>(talk_.listen()) != save_.listen) {
+            save_.listen = static_cast<int>(talk_.listen());
+            store();
+        }
+    } else if (talkOn_) {
+        talkOn_ = false;
+        talk_.end(host_);
+    }
+    // The dance in the lobby ends by itself, and in the wardrobe the hero stands still.
+    homeDanceTime_ += stepSeconds;
+    if (homeDance_ >= 0 && (screen_ != Screen::kLobby || wardrobe_ != Wardrobe::kClosed || homeDanceTime_ > 40.0f)) {
+        homeDance_ = -1;
+    }
+}
+
 void Game::stepSounds() {
     constexpr float kVolumes[] = {0.0f, 0.45f, 1.0f};
     mixer_.setVolume(kVolumes[save_.sound]);
@@ -755,10 +782,14 @@ void Game::stepSounds() {
     mixer_.repeat(Sound::kPlane, playing ? match_.planeVolume() : 0.0f);
     mixer_.repeat(Sound::kTurtleWalk, playing && !match_.onBoat() ? match_.engineVolume() : 0.0f, match_.enginePitch());
     mixer_.repeat(Sound::kBoat, playing && match_.onBoat() ? match_.engineVolume() : 0.0f, playing && match_.onBoat() ? 0.72f + 0.75f * std::min(1.0f, std::fabs(match_.driving()->speed()) / 16.0f) : 1.0f);
+    for (const Sound music : {Sound::kDanceTemple, Sound::kDanceBeat, Sound::kDanceBright}) {
+        const bool here = homeDance_ >= 0 && screen_ == Screen::kLobby && kDances[static_cast<std::size_t>(homeDance_)].music == music;
+        mixer_.repeat(music, playing ? match_.danceMusic(music) : here ? 0.75f : 0.0f);
+    }
     mixer_.repeat(Sound::kRiver, playing ? match_.riverVolume() : 0.0f);
     // Music until the match begins.
     const bool home = screen_ == Screen::kTitle || screen_ == Screen::kLobby;
-    mixer_.repeat(Sound::kMusic, save_.music && home ? 0.62f : 0.0f);
+    mixer_.repeat(Sound::kMusic, save_.music && home && homeDance_ < 0 ? 0.62f : 0.0f);
     const bool outside = screen_ != Screen::kLoading && (screen_ != Screen::kMatch || playing);
     mixer_.repeat(Sound::kBreeze, outside ? 1.0f : 0.0f);
     // Birds and insects of the island, only near the ground.
@@ -801,6 +832,8 @@ void Game::drawWorld(float aspect) {
         view_.showRide = rides || (!stage && gpu_->plate == 0);
         slashTime_ = wardrobe_ == Wardrobe::kBlades ? std::fmod(slashTime_ + stepSeconds_, 3.6f) : 0.0f;
         view_.slash = std::clamp((slashTime_ - 1.2f) / 1.3f, 0.0f, 1.0f);
+        view_.dance = homeDance_;
+        view_.danced = homeDanceTime_;
         view_.sky = sky;
         view_.skyTexture = gpu_->sky;
         view_.plate = gpu_->plate;
@@ -858,7 +891,9 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         } else if (match_.wantsMap()) {
             openPopup(Popup::kMap);
         }
-        if (match_.wantsBag()) {
+        if (match_.wantsChat() && popup_ == Popup::kNone) {
+            openChat();
+        } else if (match_.wantsBag()) {
             openPopup(Popup::kBag);
         } else if (match_.finished() && match_.sinceFinished() > (match_.won() ? 2.6f : 1.8f) && !match_.watching() &&
                    popup_ == Popup::kNone && nextScreen_ == screen_) {
@@ -866,7 +901,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
             openPopup(Popup::kOut);
         }
         // The touch that opened a menu must not press something in it.
-        still = still && watched == match_.watching() && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag();
+        still = still && watched == match_.watching() && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag() && !match_.wantsChat();
     }
 
     if (newCards_ && wardrobe_ != Wardrobe::kClosed && gpu_->match.pictures.ready()) {
@@ -883,7 +918,13 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     constexpr int kSamples[] = {0, 2, 4};
     const bool automatic = save_.quality > 2;
     if (automatic && (screen_ == Screen::kLobby || screen_ == Screen::kMatch)) {
-        governor_.update(stepSeconds, 1.0f / static_cast<float>(fpsLimit()));
+        const int fastest = std::max(30, host_.fastestScreen());
+        const int chosen = save_.fps == 0 ? fastest : std::min(save_.fps, fastest);
+        if (chosen != pacedFor_) {
+            pacedFor_ = chosen;
+            governor_.forgetPace();
+        }
+        governor_.update(stepSeconds, 1.0f / static_cast<float>(screen_ == Screen::kMatch ? chosen : std::min(chosen, governor_.pace(chosen))));
     }
     const int quality = automatic ? governor_.level() : save_.quality;
     if (screen_ == Screen::kLobby || screen_ == Screen::kMatch) {

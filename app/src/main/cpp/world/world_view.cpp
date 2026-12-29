@@ -85,6 +85,8 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
 
     MeshBuilder things;
     MeshBuilder simple;
+    MeshBuilder trees;
+    MeshBuilder treesFar;
     MeshBuilder flowers;  // small, so they lose their detail much earlier
     MeshBuilder flowersFar;
     for (const Block& block : world.blocks()) {
@@ -206,8 +208,11 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         }
         const Mat4 at = Mat4::translation(d.place) * Mat4::rotationY(d.turn);
         highest = std::max(highest, d.place.y + d.size * 1.1f);
+        const int field = std::clamp(static_cast<int>((d.place.z - z0) / kPieceSize * kFields), 0, kFields - 1) * kFields + std::clamp(static_cast<int>((d.place.x - x0) / kPieceSize * kFields), 0, kFields - 1);
+        trees.field(field);
+        treesFar.field(field);
         const auto far = [&](float middle, float radius, Color leaves) {
-            props::farTree(simple, at, d.size, middle, d.size * radius, leaves, d.seed);
+            props::farTree(treesFar, at, d.size, middle, d.size * radius, leaves, d.seed);
         };
         // Every tree has its own shade of green.
         const float tone = props::chance(d.seed * 29);
@@ -215,30 +220,35 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         const Color pink = mix(rgb(0xF58CB8), rgb(0xFFC2DC), tone);
         switch (d.kind) {
             case Decoration::Kind::kPine:
-                props::pine(things, at, d.size);
-                simple.place(at);
-                simple.material(Material::kPlain);
-                simple.paint(mix(rgb(0x1F5638), rgb(0x3F7F48), tone));
-                simple.cylinder({0.0f, d.size * 0.14f, 0.0f}, d.size * 0.50f, d.size * 0.215f, d.size * 0.07f, 6);
-                simple.cylinder({0.0f, d.size * 0.48f, 0.0f}, d.size * 0.52f, d.size * 0.140f, 0.0f, 6);
+                props::pine(trees, at, d.size);
+                treesFar.place(at);
+                treesFar.material(Material::kPlain);
+                // Skirts of boughs, dark like the needles of the fine form.
+                for (int i = 0; i < 4; ++i) {
+                    const float t = static_cast<float>(i) / 3.0f;
+                    const float wide = d.size * (0.205f * (1.0f - t) + 0.030f);
+                    const float low = d.size * (0.12f + 0.62f * t);
+                    treesFar.paint(mix(rgb(0x173F2C), rgb(0x2C6440), 0.45f * tone + 0.40f * t));
+                    treesFar.cylinder({0.0f, low, 0.0f}, d.size * (0.27f - 0.02f * t), wide, i == 3 ? 0.0f : wide * 0.10f, 5);
+                }
                 break;
             case Decoration::Kind::kPalm:
-                props::palm(things, at, d.size, d.size * 0.12f);
+                props::palm(trees, at, d.size, d.size * 0.12f);
                 far(0.98f, 0.30f, rgb(0x4F9A40));
                 break;
             case Decoration::Kind::kRoundTree:
-                props::roundTree(things, at, d.size, green, d.seed);
+                props::roundTree(trees, at, d.size, green, d.seed);
                 far(0.68f, 0.38f, green);
                 break;
             case Decoration::Kind::kBlossom:
-                props::roundTree(things, at, d.size, pink, d.seed);
+                props::roundTree(trees, at, d.size, pink, d.seed);
                 far(0.68f, 0.38f, pink);
                 break;
             case Decoration::Kind::kJacaranda:
             case Decoration::Kind::kSakura: {
                 const Color flowers = d.kind == Decoration::Kind::kSakura ? mix(rgb(0xFA8CBC), rgb(0xFFBCD8), tone) : mix(rgb(0x9474EC), rgb(0xB49CFA), tone);
-                props::flowerTree(things, at, d.size, flowers, d.seed);
-                props::flowerTreeFar(simple, at, d.size, flowers, d.seed);
+                props::flowerTree(trees, at, d.size, flowers, d.seed);
+                props::flowerTreeFar(treesFar, at, d.size, flowers, d.seed);
                 break;
             }
             case Decoration::Kind::kTulips:
@@ -250,16 +260,16 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 props::lotusFar(flowersFar, at, d.size, d.seed);
                 break;
             case Decoration::Kind::kRock:
-                props::rock(things, at, {d.size, d.size, d.size}, rgb(0x8E8C96), d.seed);
+                props::rock(trees, at, {d.size, d.size, d.size}, rgb(0x8E8C96), d.seed);
                 if (d.size > 1.3f) {
-                    simple.place(at);
-                    simple.material(Material::kStone);
-                    simple.paint(rgb(0x8E8C96));
-                    simple.ball({}, {d.size, d.size * 0.62f, d.size}, 6, 4);
+                    treesFar.place(at);
+                    treesFar.material(Material::kStone);
+                    treesFar.paint(rgb(0x8E8C96));
+                    treesFar.ball({}, {d.size, d.size * 0.62f, d.size}, 6, 4);
                 }
                 break;
             case Decoration::Kind::kBush:
-                props::bush(things, at, d.size, d.seed);
+                props::bush(trees, at, d.size, d.seed);
                 break;
             case Decoration::Kind::kLighthouse:
                 props::lighthouse(things, at, 1.0f);
@@ -284,12 +294,12 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 break;
             }
             case Decoration::Kind::kSugarPalm:
-                props::sugarPalm(things, at, d.size, d.seed);
-                props::sugarPalmFar(simple, at, d.size);
+                props::sugarPalm(trees, at, d.size, d.seed);
+                props::sugarPalmFar(treesFar, at, d.size);
                 highest = std::max(highest, d.place.y + d.size + 3.0f);
                 break;
             case Decoration::Kind::kBanana:
-                props::bananaPlant(things, at, d.size, d.seed);
+                props::bananaPlant(trees, at, d.size, d.seed);
                 far(0.55f, 0.32f, rgb(0x68803C));
                 break;
             case Decoration::Kind::kJar: props::waterJar(things, at, d.size, d.seed); break;
@@ -305,9 +315,15 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         }
         things.place(Mat4::identity());
         simple.place(Mat4::identity());
+        trees.place(Mat4::identity());
+        treesFar.place(Mat4::identity());
     }
     piece.things.upload(things, {x0, 0.0f, z0}, kPieceSize, 4);
     piece.thingsFar.upload(simple, {x0, 0.0f, z0}, kPieceSize, 2);
+    if (!trees.indices().empty()) {
+        piece.trees.upload(trees, {x0, 0.0f, z0}, kPieceSize, kFields);
+        piece.treesFar.upload(treesFar, {x0, 0.0f, z0}, kPieceSize, kFields);
+    }
     if (!flowers.indices().empty()) {
         piece.flowers.upload(flowers, {x0, 0.0f, z0}, kPieceSize, 4);
         piece.flowersFar.upload(flowersFar, {x0, 0.0f, z0}, kPieceSize, 2);
@@ -321,7 +337,7 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     piece.radius = length({kPieceSize * 0.5f, (highest - lowest) * 0.5f, kPieceSize * 0.5f}) + 5.0f;
     piece.low = {x0, lowest - 5.0f, z0};
     piece.high = {x1, highest, z1};
-    for (const Mesh* mesh : {&piece.ground, &piece.groundFar, &piece.things, &piece.thingsFar}) {
+    for (const Mesh* mesh : {&piece.ground, &piece.groundFar, &piece.things, &piece.thingsFar, &piece.trees, &piece.treesFar}) {
         for (const Mesh::Part& part : mesh->parts()) {
             piece.low = {std::min(piece.low.x, part.low.x), std::min(piece.low.y, part.low.y), std::min(piece.low.z, part.low.z)};
             piece.high = {std::max(piece.high.x, part.high.x), std::max(piece.high.y, part.high.y), std::max(piece.high.z, part.high.z)};
@@ -520,6 +536,8 @@ void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye, const std::vector<u
 
 bool WorldView::buildSome(const WorldMap& world, int pieces) {
     if (next_ == 0) {
+        static unsigned worlds = 0;
+        version_ = ++worlds;
         side_ = world.cells() / kCellsPerPiece;
         pieces_ = std::vector<Piece>(static_cast<std::size_t>(side_ * side_));
         buildMapPicture(world);
@@ -584,9 +602,27 @@ void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
         const float dz = std::max(0.0f, std::fabs(eye.z - piece.center.z) - kPieceSize * 0.5f);
         order_.push_back({std::hypot(dx, dz, std::max(0.0f, eye.y - piece.center.y - 20.0f)), &piece});
     }
+    // Trees far away look the same with simple crowns. Each group of trees decides by its own distance.
+    constexpr float kTrees[] = {34.0f, 52.0f, 80.0f};
+    const float fine = renderer.drawingShadows() ? 24.0f : kTrees[renderer.quality()] * zoom;
+    const auto trees = [&](float distance, const Piece& piece) {
+        if (piece.trees.triangleCount() == 0) {
+            return;
+        }
+        // Seen from above, the height counts too.
+        const float up = std::max(0.0f, eye.y - piece.center.y - 20.0f);
+        const float to = up < fine ? std::sqrt(fine * fine - up * up) : 0.0f;
+        if (distance < fine) {
+            renderer.fields(piece.trees, eye, -1.0f, to);
+        }
+        if (distance + kPieceSize * 1.5f >= to) {
+            renderer.fields(piece.treesFar, eye, to, 1.0e9f);
+        }
+    };
     if (renderer.drawingShadows()) {
         for (const auto& [distance, piece] : order_) {
             renderer.fields(distance < limit ? piece->things : piece->thingsFar);
+            trees(distance, *piece);
         }
         return;
     }
@@ -594,6 +630,7 @@ void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
     std::sort(order_.begin(), order_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     for (const auto& [distance, piece] : order_) {
         renderer.fields(distance < limit ? piece->things : piece->thingsFar);
+        trees(distance, *piece);
     }
     for (const auto& [distance, piece] : order_) {
         renderer.fields(distance < limit ? piece->ground : piece->groundFar);

@@ -121,6 +121,14 @@ std::string NetEvent::write() const {
             put16(&to, id);
             put8(&to, flags);
             break;
+        case kDance:
+            put8(&to, a);
+            put8(&to, amount);
+            break;
+        case kChat:
+            put8(&to, flags);
+            to += text;
+            break;
         case kHeal:
             put8(&to, a);
             put8(&to, limited(damage, 0.0f, 40.0f));
@@ -208,6 +216,23 @@ bool NetEvent::read(const uint8_t* data, std::size_t size, NetEvent* to) {
             }
             e.a = b[0];
             break;
+        case kDance:
+            if (!has(2) || b[0] >= kSlots) {
+                return false;
+            }
+            e.a = b[0];
+            e.amount = b[1];
+            break;
+        case kChat:
+            if (size < 4 || size > 100 || b[0] > 1 || b[1] >= kSlots) {
+                return false;
+            }
+            e.flags = b[0];
+            e.a = b[1];
+            for (std::size_t i = 3; i < size; ++i) {
+                e.text += data[i] >= 32 && data[i] < 127 ? static_cast<char>(data[i]) : ' ';
+            }
+            break;
         case kDoor:
             if (!has(3) || b[2] > 2) {
                 return false;
@@ -258,6 +283,7 @@ void NetPlay::begin(const Json& room) {
     map_ = room["map"].text();
     mySlot_ = std::clamp(room["slot"].number(), 0, kSlots - 1);
     offset_ = static_cast<double>(room["time"].number()) / 1000.0;
+    lastVoice_.fill(-1);
     refresh(room);
     refreshed_ = false;
 }
@@ -291,10 +317,21 @@ int NetPlay::teamOf(int slot) const {
 
 bool NetPlay::feed(const std::string& frame) {
     const auto* b = reinterpret_cast<const uint8_t*>(frame.data());
-    if (frame.size() < 2 || b[0] > 2) {
+    if (frame.size() < 2 || b[0] > 3) {
         return false;
     }
     if (!on_) {
+        return true;
+    }
+    if (b[0] == 3) {
+        // Who may hear it, who speaks, a counter and the sound.
+        if (frame.size() > 4 && b[1] <= 1 && b[2] < kSlots && b[2] != mySlot_) {
+            int& last = lastVoice_[b[2]];
+            if (last != b[3] && voices_.size() < 60) {
+                last = b[3];
+                voices_.push_back({b[2], b[1] == 1, frame.substr(4)});
+            }
+        }
         return true;
     }
     if (b[0] == 2) {
@@ -327,6 +364,23 @@ bool NetPlay::feed(const std::string& frame) {
             list.pop_front();
         }
     }
+    return true;
+}
+
+void NetPlay::sendVoice(bool all, uint8_t count, const std::string& sound) {
+    std::string to;
+    put8(&to, 3);
+    put8(&to, all ? 1 : 0);
+    put8(&to, count);
+    out_.push_back(to + sound);
+}
+
+bool NetPlay::takeVoice(Voice* voice) {
+    if (voices_.empty()) {
+        return false;
+    }
+    *voice = std::move(voices_.front());
+    voices_.pop_front();
     return true;
 }
 

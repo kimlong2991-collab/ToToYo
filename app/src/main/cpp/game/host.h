@@ -24,6 +24,9 @@ struct NetStatus {
     int ping = 0;  // in milliseconds, 0: not measured yet
 };
 
+// kAsking: the phone asks the player if the game may use the microphone. kRefused: the player said no.
+enum class MicState { kOff = 0, kAsking = 1, kOn = 2, kRefused = 3, kBroken = 4 };
+
 // What the game needs from the phone. Desktop tests use a simple stand-in.
 class Host {
 public:
@@ -56,6 +59,12 @@ public:
     virtual bool netSend(const std::string&) { return false; }
     // Everything that came since the last call.
     virtual std::vector<std::string> netTake() { return {}; }
+
+    // The microphone records only between setMic(true) and setMic(false).
+    virtual void setMic(bool) {}
+    virtual MicState micState() const { return MicState::kOff; }
+    // Adds what was recorded since the last call. rate: samples in a second.
+    virtual void micTake(std::vector<int16_t>*, int*) {}
 };
 
 }  // namespace totoyo

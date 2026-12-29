@@ -4,6 +4,8 @@
 //! A phone sends frames that begin with a byte below 32, so they are never mistaken for JSON:
 //!   1 states: count, then 21 bytes for each fighter (see Seat::record)
 //!   2 event:  kind, then what belongs to it, numbers with the low byte first
+//!   3 voice:  who may hear it (0 the team, 1 all), a counter, then sound of 60 milliseconds. The others get the
+//!     slot of the speaker after the first number. Nothing of it is kept.
 use crate::crypt;
 use crate::json::J;
 use crate::rank::{self, Report};
@@ -18,6 +20,11 @@ pub const RECORD: usize = 21;
 pub const WAIT: i64 = 25_000;
 const GRACE: i64 = 25_000; // for a phone that lost its connection
 const PROTOCOL: i64 = 1;
+const ALL: u8 = 1; // 0: only the team
+const LONGEST_CHAT: usize = 90;
+const LONGEST_VOICE: usize = 520;
+const MOST_SPEAKERS: usize = 5; // of those that everybody hears
+const VOICE_REACH: f32 = 160.0; // meters, for strangers in a match
 
 pub mod event {
     pub const SHOT: u8 = 1;
@@ -30,6 +37,8 @@ pub mod event {
     pub const CAR: u8 = 8;
     pub const DOOR: u8 = 9;
     pub const READY: u8 = 10;
+    pub const DANCE: u8 = 11;
+    pub const CHAT: u8 = 12;
     pub const HOST: u8 = 17;
     pub const WIN: u8 = 19;
     pub const BEGIN: u8 = 20;
@@ -74,6 +83,19 @@ pub struct Seat {
     dealt: VecDeque<(i64, f32)>,
     taken: VecDeque<(i64, f32, u8)>, // time, damage, who
     lag: u32,
+    chat: (f32, i64),  // messages that are left, and when that was counted
+    voice: (f32, i64), // the same for pieces of voice
+    spoke: i64,        // when all could hear it last
+}
+/// Takes one from a store that fills up again. False if it is empty.
+fn may(store: &mut (f32, i64), most: f32, each_second: f32, at: i64) -> bool {
+    store.0 = (store.0 + (at - store.1).max(0) as f32 / 1000.0 * each_second).min(most);
+    store.1 = at;
+    if store.0 < 1.0 {
+        return false;
+    }
+    store.0 -= 1.0;
+    true
 }
 impl Seat {
     fn bot() -> Seat {
@@ -96,6 +118,9 @@ impl Seat {
             dealt: VecDeque::new(),
             taken: VecDeque::new(),
             lag: 0,
+            chat: (5.0, 0),
+            voice: (20.0, 0),
+            spoke: 0,
         }
     }
     fn here(&self) -> bool {
@@ -320,6 +345,7 @@ impl Room {
         match data.first() {
             Some(1) => self.states(slot, &data[1..]),
             Some(2) if data.len() >= 2 => self.happens(slot, data[1], &data[2..]),
+            Some(3) if data.len() > 3 && data.len() <= LONGEST_VOICE => self.voice(slot, data[1], &data[2..]),
             _ => {}
         }
     }
@@ -377,6 +403,16 @@ impl Room {
             }
             HIT if data.len() == 12 && self.begun => self.hit(slot, data),
             DOWN if data.len() == 4 && first < SEATS && self.owner(first) == slot => self.down(first, data[1], data[2], data[3], slot),
+            // The own fighter, or a bot of this phone. 0 ends the dance.
+            DANCE if data.len() == 2 && first < SEATS && self.owner(first) == slot && self.seats[first].alive => {
+                let frame = Arc::new(web::frame(2, &event(kind, data)));
+                for i in 0..SEATS {
+                    if i != slot {
+                        self.seats[i].send(Out::Data(frame.clone()), false);
+                    }
+                }
+            }
+            CHAT if data.len() >= 2 && data.len() <= LONGEST_CHAT + 1 => self.chat(slot, data[0], &data[1..]),
             LOOT if data.len() == 13 && self.begun => self.all(&event(kind, data), slot),
             DOOR if data.len() == 3 && data[2] <= 2 && self.begun => self.all(&event(kind, data), slot),
             OPEN if data.len() == 1 && self.begun => self.all(&event(kind, data), slot),
@@ -393,6 +429,62 @@ impl Room {
                 self.seats[owner].send(Out::Data(Arc::new(web::frame(2, &event(kind, data)))), true);
             }
             _ => {}
+        }
+    }
+    /// Who hears this player. Who is out can only talk with the own team.
+    fn listeners(&self, slot: usize, scope: u8, reach: f32) -> Vec<usize> {
+        let here = self.seats[slot].place();
+        (0..SEATS)
+            .filter(|i| {
+                if *i == slot || !self.seats[*i].here() {
+                    return false;
+                }
+                if *i / self.team == slot / self.team {
+                    return true;
+                }
+                if scope != ALL || !self.seats[slot].alive {
+                    return false;
+                }
+                let there = self.seats[*i].place();
+                !self.begun || (there.0 - here.0).powi(2) + (there.1 - here.1).powi(2) < reach * reach
+            })
+            .collect()
+    }
+    fn chat(&mut self, slot: usize, scope: u8, text: &[u8]) {
+        if scope > ALL || !may(&mut self.seats[slot].chat, 5.0, 0.8, now()) {
+            return;
+        }
+        // Only letters that every phone can show.
+        let clean: Vec<u8> = text.iter().map(|c| if (32..127).contains(c) { *c } else { b' ' }).collect();
+        let clean = String::from_utf8_lossy(&clean).trim().to_string();
+        if clean.is_empty() {
+            return;
+        }
+        let mut data = vec![scope, slot as u8];
+        data.extend_from_slice(clean.as_bytes());
+        let frame = Arc::new(web::frame(2, &event(CHAT, &data)));
+        for i in self.listeners(slot, scope, 1.0e6) {
+            self.seats[i].send(Out::Data(frame.clone()), true);
+        }
+    }
+    fn voice(&mut self, slot: usize, scope: u8, data: &[u8]) {
+        let at = now();
+        if scope > ALL || !may(&mut self.seats[slot].voice, 20.0, 20.0, at) {
+            return;
+        }
+        if scope == ALL {
+            // When too many speak at once nobody understands a word.
+            let others = self.seats.iter().enumerate().filter(|(i, s)| *i != slot && at - s.spoke < 400).count();
+            if others >= MOST_SPEAKERS {
+                return;
+            }
+            self.seats[slot].spoke = at;
+        }
+        let mut out = vec![3, scope, slot as u8];
+        out.extend_from_slice(data);
+        let frame = Arc::new(web::frame(2, &out));
+        for i in self.listeners(slot, scope, VOICE_REACH) {
+            self.seats[i].send(Out::Data(frame.clone()), false);
         }
     }
     /// by, victim, damage in eighths, flags (1 head, 2 grenade, 4 car), gun, place
@@ -714,6 +806,70 @@ mod tests {
         assert!(room.seats[a].alive && room.seats[a].strikes == 0);
     }
 
+    fn heard(rx: &Receiver<Out>) -> (usize, usize, Vec<u8>) {
+        let (mut chats, mut voices, mut last) = (0, 0, Vec::new());
+        for o in rx.try_iter() {
+            if let Out::Data(d) = o {
+                let body = if d[1] == 126 { &d[4..] } else { &d[2..] };
+                if body.starts_with(&[2, CHAT]) {
+                    chats += 1;
+                    last = body[2..].to_vec();
+                } else if body.first() == Some(&3) {
+                    voices += 1;
+                    last = body.to_vec();
+                }
+            }
+        }
+        (chats, voices, last)
+    }
+
+    #[test]
+    fn talk_and_dance() {
+        let mut room = Room::new(1, "k", "m", 2, 0);
+        let (a, ra) = join(&mut room, 10);
+        let (b, rb) = join(&mut room, 20); // a friend
+        let (c, rc) = join(&mut room, 30); // an enemy
+        let (d, rd) = join(&mut room, 40);
+        assert!(a / 2 == b / 2 && c / 2 == d / 2 && a / 2 != c / 2);
+        // On the waiting island all hear each other, and the team hears its own words.
+        room.take(a, &[&[2, CHAT, 1][..], b"hi \x07all"].concat());
+        assert_eq!(heard(&rb), (1, 0, [&[1, a as u8][..], b"hi  all"].concat()));
+        assert_eq!(heard(&rc).0, 1);
+        room.take(a, &[&[2, CHAT, 0][..], b"team"].concat());
+        assert!(heard(&rb).0 == 1 && heard(&rc).0 == 0 && heard(&ra).0 == 0);
+        let voice = |scope: u8| [vec![3, scope, 7], vec![9; 483]].concat();
+        room.take(a, &voice(1));
+        let (_, n, last) = heard(&rd);
+        assert!(n == 1 && last[..4] == [3, 1, a as u8, 7] && last.len() == 487);
+        // In a match strangers hear a voice only nearby.
+        begin(&mut room);
+        for (slot, x) in [(a, 0.0), (b, 900.0), (c, 50.0), (d, 400.0)] {
+            state(&mut room, slot, &[(slot, x)]);
+        }
+        heard(&rb);
+        heard(&rc);
+        heard(&rd);
+        room.take(a, &voice(1));
+        assert!(heard(&rb).1 == 1 && heard(&rc).1 == 1 && heard(&rd).1 == 0);
+        // Dances: only the own fighter.
+        room.take(a, &[2, DANCE, a as u8, 3]);
+        room.take(a, &[2, DANCE, c as u8, 3]);
+        assert_eq!(events(&rc, DANCE), 1);
+        // Who is out talks only with the team.
+        room.take(a, &[2, DOWN, a as u8, NOBODY, 1, 0]);
+        heard(&rb);
+        heard(&rc);
+        room.take(a, &[&[2, CHAT, 1][..], b"left"].concat());
+        assert!(heard(&rb).0 == 1 && heard(&rc).0 == 0);
+        // Not a flood of either.
+        for _ in 0..200 {
+            room.take(c, &[&[2, CHAT, 1][..], b"x"].concat());
+            room.take(c, &voice(0));
+        }
+        let (chats, voices, _) = heard(&rd);
+        assert!(chats <= 6 && voices <= 22 && voices > 10);
+    }
+
     #[test]
     fn strange_frames() {
         let mut room = Room::new(1, "k", "m", 1, 0);
@@ -725,7 +881,7 @@ mod tests {
             let data: Vec<u8> = (0..len)
                 .map(|i| {
                     n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345);
-                    if i == 0 { (n >> 16) as u8 % 3 } else if i == 1 { (n >> 16) as u8 % 22 } else { (n >> 16) as u8 }
+                    if i == 0 { (n >> 16) as u8 % 4 } else if i == 1 { (n >> 16) as u8 % 22 } else { (n >> 16) as u8 }
                 })
                 .collect();
             n = n.wrapping_mul(1_103_515_245).wrapping_add(12_345) >> 1;

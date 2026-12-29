@@ -4,48 +4,12 @@
 #include <array>
 #include <cmath>
 
+#include "scenes/dances.h"
+
 namespace totoyo {
 namespace {
 
 constexpr float kPi = 3.14159265f;
-constexpr int kDrinkGear = static_cast<int>(Gear::kDrink);
-
-HeroPose mixPoses(const HeroPose& a, const HeroPose& b, float t) {
-    const auto blend = [t](float x, float y) { return x + (y - x) * t; };
-    HeroPose p = b;
-    p.hips = mix(a.hips, b.hips, t);
-    p.hipsLean = blend(a.hipsLean, b.hipsLean);
-    p.roll = blend(a.roll, b.roll);
-    p.sideLean = blend(a.sideLean, b.sideLean);
-    p.spineLean = blend(a.spineLean, b.spineLean);
-    p.spineTurn = blend(a.spineTurn, b.spineTurn);
-    p.headTurn = blend(a.headTurn, b.headTurn);
-    p.headNod = blend(a.headNod, b.headNod);
-    for (int i = 0; i < 2; ++i) {
-        p.armSwing[i] = blend(a.armSwing[i], b.armSwing[i]);
-        p.armOut[i] = blend(a.armOut[i], b.armOut[i]);
-        p.elbow[i] = blend(a.elbow[i], b.elbow[i]);
-        p.legSwing[i] = blend(a.legSwing[i], b.legSwing[i]);
-        p.legOut[i] = blend(a.legOut[i], b.legOut[i]);
-        p.knee[i] = blend(a.knee[i], b.knee[i]);
-        p.ankle[i] = blend(a.ankle[i], b.ankle[i]);
-    }
-    return p;
-}
-
-// Smooth curve through eight values that repeats. at goes from 0 to 1.
-float around(const float (&keys)[8], float at) {
-    const float place = (at - std::floor(at)) * 8.0f;
-    const int i = static_cast<int>(place) & 7;
-    const float t = place - std::floor(place);
-    const float p0 = keys[(i + 7) & 7];
-    const float p1 = keys[i];
-    const float p2 = keys[(i + 1) & 7];
-    const float p3 = keys[(i + 2) & 7];
-    return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
-}
-
-// Hip height at which the lower foot just touches the ground.
 // How far below the hips one foot is.
 float reachOf(const HeroPose& p, int i, float bend = 0.0f) {
     constexpr float kThigh = 0.43f;
@@ -59,9 +23,52 @@ float reachOf(const HeroPose& p, int i, float bend = 0.0f) {
     return kThigh * std::cos(thigh) + kShin * std::cos(knee) + sole;
 }
 
+}  // namespace
+
+HeroPose mixPoses(const HeroPose& a, const HeroPose& b, float t) {
+    const auto blend = [t](float x, float y) { return x + (y - x) * t; };
+    HeroPose p = b;
+    p.hips = mix(a.hips, b.hips, t);
+    p.hipsLean = blend(a.hipsLean, b.hipsLean);
+    p.roll = blend(a.roll, b.roll);
+    p.hipTurn = blend(a.hipTurn, b.hipTurn);
+    p.sideLean = blend(a.sideLean, b.sideLean);
+    p.spineLean = blend(a.spineLean, b.spineLean);
+    p.spineTurn = blend(a.spineTurn, b.spineTurn);
+    p.headTurn = blend(a.headTurn, b.headTurn);
+    p.headNod = blend(a.headNod, b.headNod);
+    for (int i = 0; i < 2; ++i) {
+        p.armSwing[i] = blend(a.armSwing[i], b.armSwing[i]);
+        p.armOut[i] = blend(a.armOut[i], b.armOut[i]);
+        p.elbow[i] = blend(a.elbow[i], b.elbow[i]);
+        p.twist[i] = blend(a.twist[i], b.twist[i]);
+        p.legSwing[i] = blend(a.legSwing[i], b.legSwing[i]);
+        p.legOut[i] = blend(a.legOut[i], b.legOut[i]);
+        p.knee[i] = blend(a.knee[i], b.knee[i]);
+        p.ankle[i] = blend(a.ankle[i], b.ankle[i]);
+    }
+    return p;
+}
+
 float standOn(const HeroPose& p) {
     const float most = std::max(reachOf(p, 0), reachOf(p, 1));
     return most + 0.030f;
+}
+
+namespace {
+
+constexpr int kDrinkGear = static_cast<int>(Gear::kDrink);
+
+// Smooth curve through eight values that repeats. at goes from 0 to 1.
+float around(const float (&keys)[8], float at) {
+    const float place = (at - std::floor(at)) * 8.0f;
+    const int i = static_cast<int>(place) & 7;
+    const float t = place - std::floor(place);
+    const float p0 = keys[(i + 7) & 7];
+    const float p1 = keys[i];
+    const float p2 = keys[(i + 1) & 7];
+    const float p3 = keys[(i + 2) & 7];
+    return p1 + 0.5f * t * (p2 - p0 + t * (2.0f * p0 - 5.0f * p1 + 4.0f * p2 - p3 + t * (3.0f * (p1 - p2) + p3 - p0)));
 }
 
 HeroPose standing(float seconds) {
@@ -798,6 +805,51 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         pose_.held = HeroPose::Held::kNothing;
     }
 
+    // A dance takes over the whole body, the weapon waits on the back.
+    const bool dances = hands.dance >= 0 && free && player.travel() == Travel::kGround;
+    dance_ += ((dances ? 1.0f : 0.0f) - dance_) * std::min(1.0f, stepSeconds * (dances ? 7.0f : 13.0f));
+    if (dances) {
+        danced_ = dancePose(static_cast<std::size_t>(hands.dance), hands.danced);
+    } else if (dance_ < 0.02f || !free) {
+        dance_ = 0.0f;
+    }
+    pose_.spin = 0.0f;
+    pose_.dancing = dance_ > 0.1f;
+    if (dance_ > 0.0f) {
+        const HeroPose body = mixPoses(pose_, danced_, dance_);
+        pose_.hips = body.hips;
+        pose_.hipsLean = body.hipsLean;
+        pose_.roll = body.roll;
+        pose_.hipTurn = body.hipTurn;
+        pose_.sideLean = body.sideLean;
+        pose_.spineLean = body.spineLean;
+        pose_.spineTurn = body.spineTurn;
+        pose_.headTurn = body.headTurn;
+        pose_.headNod = body.headNod;
+        for (int i = 0; i < 2; ++i) {
+            pose_.armSwing[i] = body.armSwing[i];
+            pose_.armOut[i] = body.armOut[i];
+            pose_.elbow[i] = body.elbow[i];
+            pose_.twist[i] = body.twist[i];
+            pose_.legSwing[i] = body.legSwing[i];
+            pose_.legOut[i] = body.legOut[i];
+            pose_.knee[i] = body.knee[i];
+            pose_.ankle[i] = body.ankle[i];
+        }
+        // The shorter way back to where the body looked before.
+        pose_.spin = std::remainder(danced_.spin, 2.0f * kPi) * dance_;
+        pose_.rifleOnBack = pose_.rifleOnBack || pose_.held == HeroPose::Held::kRifle;
+        if (hands.held == HeroPose::Held::kRifle) {
+            pose_.backGun = hands.gun;
+        }
+        pose_.held = HeroPose::Held::kNothing;
+        pose_.melee = kFistsId;
+        pose_.gripping = false;
+        pose_.lower = 0.0f;
+    } else {
+        pose_.twist[0] = pose_.twist[1] = 0.0f;
+    }
+
     // Models from a file have clips for all of this.
     using character::Action;
     Action action = Action::kIdle;
@@ -852,13 +904,13 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     pose_.gait = legs_;
     pose_.jumping = state_ == 4;
     pose_.stepping = player.travel() == Travel::kGround && state_ == 7 ? std::min(1.0f, speed / 6.0f) : 0.0f;
-    pose_.magic = 0.30f;
+    pose_.magic = 0.30f + 0.7f * dance_;
     pose_.seconds = seconds_;
     sway_.update(air * (backwards_ ? -0.25f : 1.0f), -curve_ * 1.8f, rise, skirtOf(pose_).lower, seconds_, stepSeconds);
     pose_.sway = sway_;
     pose_.face = character::livingFace(seconds_, 1);
     pose_.face.brow -= 0.7f * ready_;
-    pose_.face.smile += 0.5f * joy_ - 0.5f * ready_ - 1.0f * hit_;
+    pose_.face.smile += 0.5f * std::max(joy_, dance_) - 0.5f * ready_ - 1.0f * hit_;
     pose_.face.brow -= 0.8f * hit_;
     pose_.face.blink = std::max(pose_.face.blink, hands.dead ? 1.0f : 0.75f * hit_);
     pose_.face.open = std::max(0.6f * joy_, 0.7f * hit_);

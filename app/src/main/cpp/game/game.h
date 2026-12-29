@@ -55,11 +55,12 @@ public:
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
                        kRank, kRankUp, kSeasonEnd, kShop,
-                       kAccount, kFriends, kEvents, kNotice, kQuit };
+                       kAccount, kFriends, kEvents, kChat, kNotice, kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
     Match& match() { return match_; }
+    Talk& talk() { return talk_; }
     const Content& content() const { return content_; }
     const Online& online() const { return online_; }
     const WorldMap& world() const { return world_; }
@@ -227,7 +228,11 @@ private:
     }
     // A line to write in, and the keys for it. drawKeyboard is true when the last key was pressed.
     void textField(Ui& ui, const char* name, const char* hint, Rect rect, std::string* text, std::size_t most, bool secret);
-    bool drawKeyboard(Ui& ui, const char* last);
+    // words: with a key for spaces.
+    bool drawKeyboard(Ui& ui, const char* last, bool words = false);
+    void openChat();
+    void drawChat(Ui& ui);
+    void stepTalk(float stepSeconds);
     // Below y, in lines that fit into this width. Returns where it ends.
     float paragraph(Ui& ui, const std::string& text, float x, float y, float width, float size, Color color, Align align);
     static std::string timeLeft(int64_t until);
@@ -298,6 +303,12 @@ private:
     float suggestIn_ = 0.0f;
     WorldMap world_;
     WorldMap waitingWorld_;
+    Talk talk_;
+    bool talkOn_ = false;
+    std::string chatText_;
+    bool chatAll_ = false;
+    int homeDance_ = -1;  // the hero dances in the lobby
+    float homeDanceTime_ = 0.0f;
     Match match_{world_, waitingWorld_};
     RankResult rankResult_;
     float rankTime_ = 0.0f;    // when its show began
@@ -374,6 +385,7 @@ private:
     Popup settingsBack_ = Popup::kNone;  // where the settings return to
     float panelOpen_ = 0.0f;
     QualityGovernor governor_;  // for automatic graphics
+    int pacedFor_ = 0;
     float slashTime_ = 0.0f;
     float heroTurn_ = 0.0f;
 

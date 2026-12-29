@@ -35,10 +35,13 @@ struct HeroPose {
     float armSwing[2] = {0.0f, 0.0f};
     float armOut[2] = {0.12f, 0.12f};
     float elbow[2] = {0.2f, 0.2f};
+    float twist[2] = {0.0f, 0.0f};  // turns the upper arm around itself: the elbow then bends to the outside
     float legSwing[2] = {0.0f, 0.0f};
     float legOut[2] = {0.05f, 0.05f};
     float knee[2] = {0.0f, 0.0f};
     float ankle[2] = {0.0f, 0.0f};  // toes up is positive
+    bool dancing = false;   // nothing is in the hands
+    float spin = 0.0f;      // the whole body turns around on the spot, for dances
     float roll = 0.0f;      // the whole body leans into a curve, to the right is positive
     float sideLean = 0.0f;  // only the upper body leans, to look around a corner
     float tip = 0.0f;       // turns it towards the mouth
@@ -116,9 +119,9 @@ public:
     // The head of all men without an own model. Build them again after a change.
     static void useHead(std::shared_ptr<const character::GltfCharacter> head);
     void destroy();
-    // gear is needed only when something is held or worn.
+    // gear is needed only when something is held or worn. inMatch: seen from some steps away, with lighter forms.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
-              const GearModels* gear = nullptr, const Skins* skins = nullptr) const;
+              const GearModels* gear = nullptr, const Skins* skins = nullptr, bool inMatch = false) const;
     // Where the end of the barrel is in the world.
     static Vec3 muzzle(const Mat4& place, const HeroPose& pose);
 
@@ -131,6 +134,7 @@ private:
 
     character::SkinnedMesh mesh_;
     character::SkinnedMesh shade_;  // a simple form for the shadow of the own hero
+    character::SkinnedMesh light_;  // and one for matches
     std::shared_ptr<const character::GltfCharacter> file_;
     std::shared_ptr<const character::GltfCharacter> head_;
     bool firstBlade_ = true;  // a hero with a staff carries it instead of the first sword

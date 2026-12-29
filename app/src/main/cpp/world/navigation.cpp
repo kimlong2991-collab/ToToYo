@@ -2,7 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
-#include <queue>
+#include <functional>
 
 #include "world/player.h"
 
@@ -112,8 +112,15 @@ bool Navigation::isStraight(Vec3 from, Vec3 to) {
 }
 
 bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
-    way->clear();
+    beginSearch(from, to);
+    int budget = kMostNodes + 1;
+    return continueSearch(&budget, way) == Search::kFound;
+}
+
+void Navigation::beginSearch(Vec3 from, Vec3 to) {
     stateOf(0, 0);
+    job_.from = from;
+    job_.possible = false;
     // The window has the start in the middle. Far goals are moved to its edge.
     constexpr float kReach = kWindow * kCell * 0.5f - 4.0f;
     const float dx = to.x - from.x;
@@ -153,14 +160,14 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
     int goalColumn = 0;
     int goalRow = 0;
     if (!nearestOpen(from, 4, &startColumn, &startRow) || !nearestOpen(to, 14, &goalColumn, &goalRow)) {
-        return false;
+        return;
     }
     const auto idOf = [&](int column, int row) { return (row - firstRow) * kWindow + (column - firstColumn); };
     const auto inside = [&](int column, int row) {
         return column >= firstColumn && row >= firstRow && column < firstColumn + kWindow && row < firstRow + kWindow;
     };
     if (!inside(goalColumn, goalRow) || !inside(startColumn, startRow)) {
-        return false;
+        return;
     }
     const auto guess = [&](int column, int row) {
         const float x = static_cast<float>(std::abs(column - goalColumn));
@@ -168,8 +175,39 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
         return (std::max(x, z) + 0.41f * std::min(x, z)) * 1.35f;
     };
     ++search_;
-    using Entry = std::pair<float, int>;
-    std::priority_queue<Entry, std::vector<Entry>, std::greater<>> open;
+    job_.possible = true;
+    job_.firstColumn = firstColumn;
+    job_.firstRow = firstRow;
+    job_.goalColumn = goalColumn;
+    job_.goalRow = goalRow;
+    job_.start = job_.best = idOf(startColumn, startRow);
+    job_.goal = idOf(goalColumn, goalRow);
+    job_.looked = 0;
+    job_.bestGuess = guess(startColumn, startRow);
+    nodes_[static_cast<std::size_t>(job_.start)] = {0.0f, search_, -1, false};
+    job_.open.assign(1, {job_.bestGuess, job_.start});
+}
+
+Navigation::Search Navigation::continueSearch(int* budget, std::vector<Vec3>* way) {
+    way->clear();
+    if (!job_.possible) {
+        return Search::kNone;
+    }
+    const int firstColumn = job_.firstColumn;
+    const int firstRow = job_.firstRow;
+    const int start = job_.start;
+    const int goal = job_.goal;
+    int& best = job_.best;
+    std::vector<std::pair<float, int>>& open = job_.open;
+    const auto idOf = [&](int column, int row) { return (row - firstRow) * kWindow + (column - firstColumn); };
+    const auto inside = [&](int column, int row) {
+        return column >= firstColumn && row >= firstRow && column < firstColumn + kWindow && row < firstRow + kWindow;
+    };
+    const auto guess = [&](int column, int row) {
+        const float x = static_cast<float>(std::abs(column - job_.goalColumn));
+        const float z = static_cast<float>(std::abs(row - job_.goalRow));
+        return (std::max(x, z) + 0.41f * std::min(x, z)) * 1.35f;
+    };
     const auto nodeAt = [&](int id) -> Node& {
         Node& node = nodes_[static_cast<std::size_t>(id)];
         if (node.search != search_) {
@@ -177,15 +215,14 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
         }
         return node;
     };
-    const int start = idOf(startColumn, startRow);
-    const int goal = idOf(goalColumn, goalRow);
-    nodeAt(start).cost = 0.0f;
-    open.push({guess(startColumn, startRow), start});
-    int best = start;
-    float bestGuess = guess(startColumn, startRow);
-    for (int looked = 0; !open.empty() && looked < kMostNodes; ++looked) {
-        const int id = open.top().second;
-        open.pop();
+    for (; !open.empty() && job_.looked < kMostNodes; ++job_.looked) {
+        if (*budget <= 0) {
+            return Search::kWorking;
+        }
+        --*budget;
+        const int id = open.front().second;
+        std::pop_heap(open.begin(), open.end(), std::greater<>());
+        open.pop_back();
         Node& node = nodeAt(id);
         if (node.done) {
             continue;
@@ -194,8 +231,8 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
         const int column = firstColumn + id % kWindow;
         const int row = firstRow + id / kWindow;
         const float far = guess(column, row);
-        if (far < bestGuess) {
-            bestGuess = far;
+        if (far < job_.bestGuess) {
+            job_.bestGuess = far;
             best = id;
         }
         if (id == goal) {
@@ -218,12 +255,14 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
             if (cost < other.cost) {
                 other.cost = cost;
                 other.parent = static_cast<int16_t>(d);
-                open.push({cost + guess(c, w), idOf(c, w)});
+                open.push_back({cost + guess(c, w), idOf(c, w)});
+                std::push_heap(open.begin(), open.end(), std::greater<>());
             }
         }
     }
+    job_.possible = false;
     if (best == start && best != goal) {
-        return false;
+        return Search::kNone;
     }
     std::vector<Vec3> cells;
     for (int id = best; id != start;) {
@@ -235,7 +274,7 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
     }
     std::reverse(cells.begin(), cells.end());
     // Keeps only the places where the way turns.
-    Vec3 at = from;
+    Vec3 at = job_.from;
     std::size_t next = 0;
     while (next < cells.size()) {
         std::size_t far = next;
@@ -248,7 +287,7 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
         at = cells[far];
         next = far + 1;
     }
-    return true;
+    return Search::kFound;
 }
 
 }  // namespace totoyo

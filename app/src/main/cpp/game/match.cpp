@@ -268,6 +268,11 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     controls_.unlockRun();
     countdown_ = 0;
     sinceKill_ = 100.0f;
+    panel_ = Panel::kNone;
+    dance_ = -1;
+    if (talk_ != nullptr) {
+        talk_->begin(net);
+    }
     yaw_ = 0.0f;
     pitch_ = -0.12f;
     camera_.verticalDegrees = 55.0f;
@@ -277,6 +282,8 @@ void Match::begin(uint32_t seed, NetPlay* net) {
 }
 
 void Match::beginFlight() {
+    dance_ = -1;
+    panel_ = Panel::kNone;
     phase_ = Phase::kPlaying;
     flash_ = 1.0f;
     const Flight flight = Flight::across(static_cast<float>(seed_ % 1000) / 1000.0f, island_.scale());
@@ -1137,6 +1144,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         buttons = watchButtons(ui);
         stick.x = -9000.0f;  // the whole screen looks around
     }
+    if (talk_ != nullptr && (!eliminated_ || watching())) {
+        addTalkButtons(ui, &buttons);
+    }
     controls_.layout(std::move(buttons), stick);
     cues_.clear();
     if (!active) {
@@ -1149,6 +1159,8 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     } else {
         controls_.update(events, unitsPerPixel);
     }
+    panelTime_ += stepSeconds;
+    pressTalkButtons();
     if (net_ != nullptr) {
         updateNet(stepSeconds);
     }
@@ -1174,6 +1186,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     updateMotes(stepSeconds);
     updateFarewells(stepSeconds);
     updateFighters(stepSeconds);
+    updateDances(stepSeconds);
     for (std::size_t i = 0; i < bots_.list().size(); ++i) {
         const Bot& bot = bots_.list()[i];
         const float far = length(bot.body.position() - camera_.eye);
@@ -1256,6 +1269,22 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     input.crouch = controls_.pressed(MatchButton::kCrouch);
     input.prone = controls_.pressed(MatchButton::kProne);
     const bool firing = controls_.held(MatchButton::kFire) || controls_.held(MatchButton::kFireLeft);
+    if (dance_ >= 0) {
+        // Everything else is more important than dancing.
+        const bool busy = std::fabs(input.moveX) + std::fabs(input.moveY) > 0.15f || input.jump || input.crouch || input.prone || firing ||
+                          controls_.pressed(MatchButton::kAim) || controls_.pressed(MatchButton::kReload) || controls_.pressed(MatchButton::kMedkit) ||
+                          controls_.pressed(MatchButton::kGrenade) || controls_.wantsSprint() || !mayDance() || battle_.sinceHurt() <= 0.1f;
+        if (busy) {
+            stopDance();
+            input.lookYaw = yaw_;
+            input.lookPitch = pitch_;
+        } else if (standUp_) {
+            // Up from the ground first.
+            input.crouch = player_.stance() == Stance::kCrouch;
+            input.prone = player_.stance() == Stance::kProne;
+        }
+        standUp_ = false;
+    }
     if (input.crouch || input.prone || firing) {
         sprintOn_ = false;
     }
@@ -1376,6 +1405,8 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.hurt = battle_.sinceHurt() <= stepSeconds;
     hands.won = won_;
     hands.dead = eliminated_;
+    hands.dance = player_.stance() == Stance::kStand ? dance_ : -1;
+    hands.danced = danceTime_;
     pose_ = motion_.update(player_, hands, stepSeconds);
 
     if (motion_.steps() != stepsHeard_) {
@@ -1639,6 +1670,12 @@ void Match::updateCamera(float stepSeconds) {
     shoulder += (loadedBack ? 0.30f : 0.20f) * aim_;
     height -= 0.16f * aim_;
     shoulder += 0.55f * lean_;
+    if (dance_ >= 0) {
+        // Further away and low, so the whole dancer and the light are seen.
+        reach = 3.7f;
+        height = 1.28f;
+        shoulder = 0.0f;
+    }
     if (eliminated_) {
         height = 1.1f;
         reach = 5.5f;
@@ -1663,6 +1700,13 @@ void Match::updateCamera(float stepSeconds) {
         const float to = vehicle->speed() > 0.0f ? vehicle->heading() : vehicle->heading() + kPi;
         yaw_ = std::remainder(yaw_ + std::remainder(to - yaw_, 2.0f * kPi) * follow, 2.0f * kPi);
         pitch_ += (-0.13f - pitch_) * follow;
+    }
+
+    // The camera walks around to see the face of the dancer, until a finger takes it.
+    if (dance_ >= 0 && !danceLook_ && danceTime_ < 1.6f) {
+        const float follow = 1.0f - std::exp(-stepSeconds * 4.5f);
+        yaw_ = std::remainder(yaw_ + std::remainder(player_.heading() + kPi - 0.30f - yaw_, 2.0f * kPi) * follow, 2.0f * kPi);
+        pitch_ += (-0.06f - pitch_) * follow;
     }
 
     const Vec3 look = lookDirection(yaw_, pitch_);
@@ -1735,9 +1779,9 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         if (flying) {
             const Mat4 ship = Mat4::translation(at) * facing(player_.heading());
             models.ship.draw(renderer, ship, seconds);
-            hero.draw(renderer, SkyShip::deck(ship, seconds), pose_, &models.battle.gear, &skins_);
+            hero.draw(renderer, SkyShip::deck(ship, seconds), pose_, &models.battle.gear, &skins_, true);
         } else if ((cameraReach_ > 0.75f || renderer.drawingShadows()) && !(eliminated_ && sinceFinished_ > MagicModels::kBodySeconds)) {
-            hero.draw(renderer, playerPlace(), pose_, &models.battle.gear, &skins_);
+            hero.draw(renderer, playerPlace(), pose_, &models.battle.gear, &skins_, true);
         }
         drawSword(renderer, models, player_, 0, seconds, false);
     };
@@ -1745,7 +1789,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         for (const Landmark& mark : here().models()) {
             const float far = length(mark.place - camera_.eye) / zoom();
             if (!models.haunted.empty() && renderer.sees(mark.place + Vec3{0.0f, 28.0f, 0.0f}, mark.radius) && !(renderer.drawingShadows() && far > 190.0f)) {
-                constexpr float kFine[] = {28.0f, 70.0f, 140.0f};
+                constexpr float kFine[] = {14.0f, 25.0f, 42.0f};
                 const float size = models.haunted.model().height / 1.78f * mark.scale;  // the loader makes everything as high as a hero
                 models.haunted.draw(renderer, Mat4::translation(mark.place) * Mat4::rotationY(mark.turn) * Mat4::scaling({size, size, size}), character::Action::kIdle,
                                     character::Action::kIdle, 1.0f, seconds, renderer.drawingShadows() || far > kFine[renderer.quality()] ? 1 : 0);
@@ -1784,15 +1828,17 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     };
     // Shadows cover what is near in front of the camera. High up they cover much more.
     const float high = std::max(0.0f, seen().heightOverGround(here()));
-    const float radius = std::clamp(26.0f + high * 1.1f, 26.0f, 170.0f);
+    // In steps, so that kept shadows can be used for a while.
+    const float radius = high < 3.0f ? 26.0f : std::min(170.0f, 26.0f * std::pow(1.3f, std::ceil(std::log(1.0f + high * 0.042f) / std::log(1.3f))));
     const Vec3 ahead{std::sin(yaw_), 0.0f, -std::cos(yaw_)};
     const Vec3 center = seen().position() + ahead * (radius * 0.62f) + Vec3{0.0f, -high * 0.8f, 0.0f};
-    renderer.shadows(center, radius, [&] {
-        drawPlayer();
+    renderer.shadows(center, radius, view.version(), [&] {
         drawHouse();
+        view.draw(renderer, renderer.shadowFocus(), 1.0f);
+    }, [&] {
+        drawPlayer();
         drawOthers();
         battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
-        view.draw(renderer, camera_.eye, zoom());
     });
     renderer.startPicture();
     drawPlayer();
@@ -1834,14 +1880,14 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         drawZone(renderer, models, seconds);
         drawFarewells(renderer, models, true);
     }
+    drawDances(renderer);
     if (flying) {
         models.ship.drawMagic(renderer, Mat4::translation(at) * facing(player_.heading()), seconds);
-        models.ship.drawTrail(renderer, at, {std::sin(player_.heading()), 0.0f, -std::cos(player_.heading())}, seconds);
     } else if (phase_ == Phase::kWaiting) {
         models.ship.drawMagic(renderer, waitingShip(), seconds);
     } else if (const Flight& flight = player_.flight(); flight.length > 0.0f && flight.done < flight.length && length(flight.position() - camera_.eye) < 700.0f) {
         // Everybody who jumped sees it sail on.
-        models.ship.drawMagic(renderer, Mat4::translation(flight.position()) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds, false);
+        models.ship.drawMagic(renderer, Mat4::translation(flight.position()) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds);
     }
     drawSword(renderer, models, player_, 0, seconds, true);
     for (const Bot& bot : bots_.list()) {
@@ -3185,6 +3231,9 @@ void Match::drawTeam(Ui& ui, const SceneRenderer& renderer) const {
         }
         const float far = length(bot.body.position() - seen().position());
         ui.title(bot.name + "  " + std::to_string(static_cast<int>(far)) + " m", x * ui.width(), y * ui.height(), 22.0f, colors::kGreen);
+        if (net_ != nullptr && talk_ != nullptr && talk_->speaks(net_->slotOf(static_cast<int>(&bot - bots_.list().data()) + 1))) {
+            ui.draw().icon(Icon::kSpeaker, x * ui.width(), y * ui.height() - 32.0f, 34.0f, colors::kGreen);
+        }
     }
 }
 
@@ -3350,6 +3399,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             drawStatus(ui);
             drawMiniMap(ui, models.world.mapPicture());
             drawWatching(ui, models);
+            drawTalk(ui);
         } else {
             drawEnder(ui);
         }
@@ -3450,6 +3500,22 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kPick3:
             case MatchButton::kPick4:
             case MatchButton::kPick5: continue;  // drawn as a list
+            case MatchButton::kDance:
+            case MatchButton::kChat:
+            case MatchButton::kMic:
+            case MatchButton::kListen:
+            case MatchButton::kPanelClose:
+            case MatchButton::kRange0:
+            case MatchButton::kRange1:
+            case MatchButton::kRange2:
+            case MatchButton::kDance0:
+            case MatchButton::kDance1:
+            case MatchButton::kDance2:
+            case MatchButton::kDance3:
+            case MatchButton::kDance4:
+            case MatchButton::kDance5:
+            case MatchButton::kDance6:
+            case MatchButton::kDance7: continue;  // drawTalk draws them
             case MatchButton::kFire:
             case MatchButton::kFireLeft:
                 icon = bag.fists() ? Icon::kFist : bag.current() == Slot::kMelee ? Icon::kSword : Icon::kBullet;
@@ -3563,6 +3629,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         style.outlineWidth = 5.0f;
         draw.text(placeName_, middle, 204.0f, style);
     }
+    drawTalk(ui);
 }
 
 }  // namespace totoyo

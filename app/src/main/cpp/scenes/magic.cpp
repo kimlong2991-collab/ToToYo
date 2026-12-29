@@ -359,7 +359,7 @@ void SkyShip::draw(SceneRenderer& renderer, const Mat4& place, float seconds, in
     }
 }
 
-void SkyShip::drawMagic(SceneRenderer& renderer, const Mat4& place, float seconds, bool clouds) const {
+void SkyShip::drawMagic(SceneRenderer& renderer, const Mat4& place, float seconds) const {
     const Mat4 at = rocking(place, seconds) * Mat4::rotationY(-kPi * 0.5f);
     // Feathers of light row through the air on both sides.
     for (int i = 0; i < 7; ++i) {
@@ -390,63 +390,6 @@ void SkyShip::drawMagic(SceneRenderer& renderer, const Mat4& place, float second
         s.light = std::min(1.0f, 6.0f * t) * (1.0f - t);
         s.turn = seconds + a;
         renderer.spark(s);
-    }
-    if (clouds) {
-        // It swims in a bed of cloud that is torn away behind it.
-        const int count = renderer.quality() == 0 ? 12 : 26;
-        for (int i = 0; i < count; ++i) {
-            const float t = std::fmod(seconds * 0.11f + own(i, 5.0f), 1.0f);
-            Cloud c;
-            c.at = at.transformPoint({15.0f - 44.0f * t, -5.2f - 1.4f * own(i, 6.0f) + 1.2f * t, (own(i, 7.0f) * 2.0f - 1.0f) * (3.0f + 6.0f * t)});
-            c.size = 2.2f + 3.6f * t + 1.6f * own(i, 8.0f);
-            c.heat = 0.0f;
-            c.cover = 0.62f * std::min(1.0f, t * 6.0f) * (1.0f - t);
-            c.seed = own(i, 9.0f) * 5.0f + seconds * 0.05f;
-            c.shade = 2.5f;
-            renderer.cloud(c);
-        }
-    }
-}
-
-void SkyShip::drawTrail(SceneRenderer& renderer, Vec3 at, Vec3 way, float seconds) const {
-    // The clouds stay in the air over the island and the ship passes above them. Each one has its place in a grid,
-    // so nothing must be kept.
-    const auto chance = [](int x, int z, float k) {
-        const float v = std::sin(static_cast<float>(x) * 12.9898f + static_cast<float>(z) * 37.719f + k * 78.233f) * 43758.547f;
-        return v - std::floor(v);
-    };
-    const int reach = renderer.quality() == 0 ? 2 : renderer.quality() == 1 ? 3 : 4;
-    constexpr float kCell = 34.0f;
-    const Vec3 middle = at + way * 22.0f;
-    const float drift = seconds * 1.6f;
-    const int cx = static_cast<int>(std::floor((middle.x - drift) / kCell));
-    const int cz = static_cast<int>(std::floor(middle.z / kCell));
-    for (int x = cx - reach; x <= cx + reach; ++x) {
-        for (int z = cz - reach; z <= cz + reach; ++z) {
-            if (chance(x, z, 1.0f) < 0.16f) {
-                continue;
-            }
-            const Vec3 place{(static_cast<float>(x) + chance(x, z, 2.0f)) * kCell + drift, at.y - 26.0f - 16.0f * chance(x, z, 3.0f), (static_cast<float>(z) + chance(x, z, 4.0f)) * kCell};
-            const float far = std::hypot(place.x - middle.x, place.z - middle.z) / (kCell * (static_cast<float>(reach) + 0.2f));
-            const float seen = smooth(1.0f, 0.55f, far);
-            if (seen <= 0.01f) {
-                continue;
-            }
-            const int puffs = renderer.quality() == 0 ? 2 : 5;
-            for (int i = 0; i < puffs; ++i) {
-                // One large puff and smaller ones that slowly turn around it.
-                const float a = chance(x + i * 7, z, 5.0f) * 2.0f * kPi + seconds * 0.05f;
-                const float r = i == 0 ? 0.0f : 5.0f + 4.5f * chance(x, z + i * 5, 6.0f);
-                Cloud c;
-                c.at = place + Vec3{std::sin(a) * r * 1.7f, 0.8f * std::sin(a * 2.0f + static_cast<float>(i)), std::cos(a) * r};
-                c.size = (i == 0 ? 9.0f : 5.5f) * (0.75f + 0.5f * chance(x, z, 7.0f + static_cast<float>(i)));
-                c.heat = 0.0f;
-                c.cover = (i == 0 ? 0.50f : 0.40f) * seen;
-                c.seed = chance(x, z + i, 9.0f) * 5.0f + seconds * 0.03f;
-                c.shade = 3.0f;
-                renderer.cloud(c);
-            }
-        }
     }
 }
 

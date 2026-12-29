@@ -62,6 +62,16 @@ public:
     int64_t today() const override { return day; }
     uint32_t randomSeed() const override { return 12345; }
     void quit() override { hasQuit = true; }
+    void setMic(bool on) override { mic = on ? MicState::kAsking : MicState::kOff; }
+    MicState micState() const override { return mic; }
+    void micTake(std::vector<int16_t>* to, int* rate) override {
+        *rate = 48000;
+        for (int i = 0; i < 1600 && mic == MicState::kOn; ++i) {
+            to->push_back(static_cast<int16_t>(8000.0 * std::sin(static_cast<double>(micAt++) * 0.03)));
+        }
+    }
+    MicState mic = MicState::kOff;
+    long micAt = 0;
 
     DownloadStatus status{DownloadStatus::State::kIdle, 0, 9437376, 3};
     // A server of the test: it keeps what the game sends, and the test writes the answers.
@@ -337,7 +347,7 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     const float left = 64.0f;
     using Popup = Game::Popup;
     using Screen = Game::Screen;
-    const auto answer = [&](std::initializer_list<const char*> all) {
+    const auto answer = [&](std::initializer_list<std::string> all) {
         host.answers.insert(host.answers.end(), all.begin(), all.end());
         player.wait(0.2f);
     };
@@ -466,6 +476,57 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     player.wait(0.5f);
     player.picture("70-real-players");
     CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return !m.empty() && m[0] == 1; }));
+    // Messages, voices and dances of the others.
+    Match& match = game.match();
+    answer({std::string("\x02\x0C\x01\x00", 4) + "Hello! Who dances with me?", std::string("\x02\x0B\x00\x01", 4)});
+    CHECK(match.bots().list()[0].dance == 0 && game.talk().lines().size() == 1 && game.talk().lines()[0].name == "Boran");
+    std::string piece;
+    std::array<int16_t, kVoicePiece> tone;
+    for (std::size_t i = 0; i < tone.size(); ++i) {
+        tone[i] = static_cast<int16_t>(9000.0 * std::sin(static_cast<double>(i) * 0.12));
+    }
+    encodeVoice(tone.data(), &piece);
+    const auto voice = [&](int count) { return std::string("\x03\x01\x00", 3) + static_cast<char>(count) + piece; };
+    answer({voice(0), voice(1), voice(2)});
+    CHECK(game.talk().speaks(0));
+    player.picture("70-talking");
+    // The own dance, with the picker.
+    player.tap(left + 486.0f, 768.0f);
+    player.picture("70-dances");
+    host.sent.clear();
+    player.tap(middle + 94.0f, 350.0f);  // the third one
+    CHECK(match.dancing() == 2);
+    CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m == std::string("\x02\x0B\x03\x03", 4); }));
+    player.wait(1.0f);
+    player.picture("70-dancing");
+    // The microphone asks first, then it sends.
+    player.tap(left + 412.0f, 846.0f);
+    player.tap(left + 500.0f, 540.0f);  // all
+    CHECK(host.mic == MicState::kAsking && game.talk().mic() == Talk::Range::kAll);
+    host.sent.clear();
+    host.mic = MicState::kOn;
+    player.wait(1.5f);
+    CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.size() == 3 + kVoiceBytes && m[0] == 3 && m[1] == 1; }));
+    player.picture("70-microphone");
+    // A message with the keyboard: h, i, space, q, SEND.
+    player.tap(left + 412.0f, 768.0f);
+    CHECK(game.popup() == Popup::kChat);
+    const float key = std::min(1500.0f, middle * 2.0f - 2.0f * left) / 10.0f;
+    const float edge = middle - key * 5.0f;
+    player.tap(edge + key * 6.0f, 682.0f);
+    player.tap(edge + key * 7.5f, 602.0f);
+    player.tap(edge + key * 3.0f, 842.0f);
+    player.tap(edge + key * 0.5f, 602.0f);
+    player.picture("70-chat");
+    host.sent.clear();
+    player.tap(edge + key * 8.6f, 842.0f);
+    CHECK(game.popup() == Popup::kNone && std::find(host.sent.begin(), host.sent.end(), std::string("\x02\x0C\x01", 3) + "hi q") != host.sent.end());
+    CHECK(match.dancing() == 2);
+    // Moving ends the dance, and the others hear of it.
+    host.sent.clear();
+    match.stopDance();
+    player.wait(0.2f);
+    CHECK(match.dancing() < 0 && std::find(host.sent.begin(), host.sent.end(), std::string("\x02\x0B\x03\x00", 4)) != host.sent.end());
     // The line breaks and comes back.
     host.net = NetStatus::State::kConnecting;
     player.wait(0.5f);
@@ -1108,6 +1169,16 @@ int main(int argc, char** argv) {
     CHECK(game.match().yaw() > yaw + 0.3f);
     player.picture("14-walking");
     player.frame({{PointerEvent::Type::kUp, 1, {}}, {PointerEvent::Type::kUp, 2, {}}});
+    player.wait(0.5f);
+    // A dance ends with the first step, and the view is back.
+    const float looked = game.match().yaw();
+    game.match().dance(5);
+    player.wait(1.5f);
+    CHECK(game.match().dancing() == 5 && std::fabs(std::remainder(game.match().yaw() - looked, 6.2831853f)) > 1.5f && game.match().danceMusic(Sound::kDanceBright) > 0.5f);
+    player.frame({{PointerEvent::Type::kDown, 1, at(stick, 690.0f)}});
+    player.frame({{PointerEvent::Type::kMove, 1, at(stick, 640.0f)}});
+    CHECK(game.match().dancing() < 0 && std::fabs(std::remainder(game.match().yaw() - looked, 6.2831853f)) < 0.05f);
+    player.frame({{PointerEvent::Type::kUp, 1, {}}});
     player.wait(0.5f);
     player.tap(-116.0f, 780.0f);
     CHECK(hero.stance() == Stance::kCrouch);

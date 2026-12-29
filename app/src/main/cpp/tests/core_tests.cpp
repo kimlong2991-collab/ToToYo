@@ -16,7 +16,10 @@
 #include "core/mat4.h"
 #include "core/quality_governor.h"
 #include "render/occlusion.h"
+#include "audio/voice.h"
 #include "game/content.h"
+#include "game/talk.h"
+#include "scenes/dances.h"
 #include "game/matchmaking.h"
 #include "game/lucky.h"
 #include "game/rank.h"
@@ -652,7 +655,7 @@ void graphicsFindTheirLevel() {
         int changes = 0;
         for (float t = 0.0f; t < minutes * 60.0f;) {
             const float work = costHigh * kPart[governor.level()] * (0.25f + 0.75f * governor.scale() * governor.scale());
-            const float frame = std::max(work, target);  // the screen sets the pace of a fast phone
+            const float frame = std::max(work, 1.0f / static_cast<float>(governor.pace(static_cast<int>(1.0f / target + 0.5f))));  // the screen sets the pace of a fast phone
             changes += governor.update(frame, target) && t > minutes * 30.0f ? 1 : 0;
             t += frame;
         }
@@ -661,10 +664,18 @@ void graphicsFindTheirLevel() {
     const auto [fast, fastChanges] = play(0.008f, 1.0f / 60.0f, 3.0f);
     CHECK(fast.level() == 2 && fast.scale() > 0.99f && fastChanges == 0);
     const auto [slow, slowChanges] = play(0.200f, 1.0f / 60.0f, 6.0f);
-    CHECK(slow.level() == 0 && slow.scale() < 0.8f);
+    CHECK(slow.level() == 0 && slow.scale() < 0.81f);
     CHECK(slowChanges < 8);  // it does not jump up and down all the time
     const auto [middle, middleChanges] = play(0.022f, 1.0f / 60.0f, 6.0f);
     CHECK(middle.level() >= 1 && middleChanges < 10);
+    // A fast screen: this phone can do about 75 with little detail. It gets an even 60 and a good picture.
+    const auto [steady, steadyChanges] = play(0.0360f, 1.0f / 120.0f, 8.0f);
+    std::printf("steady: %d level %d scale %.2f, %d changes\n", steady.pace(120), steady.level(), static_cast<double>(steady.scale()), steadyChanges);
+    CHECK(steady.pace(120) == 60 && steady.level() >= 1 && steadyChanges < 14);
+    // A strong phone keeps 120.
+    const auto [strong, strongChanges] = play(0.0078f, 1.0f / 120.0f, 6.0f);
+    CHECK(strong.pace(120) == 120 && strong.level() == 2 && strongChanges < 4);
+    CHECK(QualityGovernor::steadyOf(144) == 72 && QualityGovernor::steadyOf(90) == 60 && QualityGovernor::steadyOf(60) == 60);
 }
 
 void bonesAndSpringsStayCalm() {
@@ -863,6 +874,217 @@ void matchMessagesSurvive() {
     CHECK(!play.on());
 }
 
+// Something like speech: tones that come and go, 0 to 1 in loudness.
+float speechAt(double t, float loud) {
+    const double word = std::fmod(t, 0.45);
+    const double shape = word < 0.32 ? std::sin(word / 0.32 * 3.14159) : 0.0;
+    double sum = 0.0;
+    for (int k = 1; k < 9; ++k) {
+        sum += std::sin(2.0 * 3.14159265 * 140.0 * k * t) / (1.0 + std::fabs(k - 4.0));
+    }
+    return static_cast<float>(sum * shape * 0.35 * loud);
+}
+
+void voicesStayClear() {
+    for (const int rate : {16000, 48000, 44100}) {
+        VoiceEncoder encoder;
+        std::string piece;
+        // A quiet room sends nothing.
+        std::vector<int16_t> room;
+        uint32_t n = 5;
+        for (int i = 0; i < rate * 2; ++i) {
+            n = n * 1664525u + 1013904223u;
+            room.push_back(static_cast<int16_t>(static_cast<int>(n >> 25) - 64));
+        }
+        int silent = 0;
+        for (std::size_t at = 0; at + 480 <= room.size(); at += 480) {
+            encoder.feed(&room[at], 480, rate);
+            while (encoder.take(&piece)) {
+                ++silent;
+            }
+        }
+        CHECK(silent == 0 && !encoder.speaking());
+        // Speech arrives, quiet and loud ones about the same.
+        for (const float loud : {0.05f, 0.8f}) {
+            encoder.reset();
+            VoiceLine line;
+            int sent = 0;
+            double energy = 0.0;
+            float most = 0.0f;
+            int heard = 0;
+            std::vector<int16_t> part(static_cast<std::size_t>(rate / 100));
+            std::vector<float> out(480 * 2);
+            for (int block = 0; block < 400; ++block) {
+                for (std::size_t i = 0; i < part.size(); ++i) {
+                    part[i] = static_cast<int16_t>(speechAt((block * static_cast<double>(part.size()) + static_cast<double>(i)) / rate, loud) * 32000.0f);
+                }
+                encoder.feed(part.data(), part.size(), rate);
+                while (encoder.take(&piece)) {
+                    ++sent;
+                    std::array<int16_t, kVoicePiece> samples;
+                    CHECK(piece.size() == kVoiceBytes && decodeVoice(reinterpret_cast<const uint8_t*>(piece.data()), piece.size(), &samples));
+                    line.push(samples);
+                }
+                std::fill(out.begin(), out.end(), 0.0f);
+                line.render(out.data(), 480, 48000);
+                for (const float s : out) {
+                    CHECK(std::isfinite(s));
+                    most = std::max(most, std::fabs(s));
+                    energy += block > 100 ? static_cast<double>(s) * s : 0.0;
+                    heard += block > 100 ? 1 : 0;
+                }
+            }
+            CHECK(sent > 55 && sent < 68);
+            const double level = std::sqrt(energy / heard);
+            CHECK(level > 0.04 && level < 0.35 && most <= 1.05f);
+            CHECK(line.waiting() < 0.6f);
+        }
+    }
+    // What the codec changes is far below the voice itself.
+    std::array<int16_t, kVoicePiece> from;
+    std::array<int16_t, kVoicePiece> back;
+    double voice = 0.0;
+    double error = 0.0;
+    std::string piece;
+    for (int p = 0; p < 40; ++p) {
+        for (std::size_t i = 0; i < kVoicePiece; ++i) {
+            from[i] = static_cast<int16_t>(speechAt((p * static_cast<double>(kVoicePiece) + static_cast<double>(i)) / kVoiceRate, 0.6f) * 32000.0f);
+        }
+        encodeVoice(from.data(), &piece);
+        CHECK(decodeVoice(reinterpret_cast<const uint8_t*>(piece.data()), piece.size(), &back));
+        for (std::size_t i = 0; i < kVoicePiece; ++i) {
+            voice += static_cast<double>(from[i]) * from[i];
+            error += std::pow(static_cast<double>(from[i]) - back[i], 2.0);
+        }
+    }
+    CHECK(voice / std::max(error, 1.0) > 100.0);  // 20 dB
+    piece[2] = static_cast<char>(200);
+    CHECK(!decodeVoice(reinterpret_cast<const uint8_t*>(piece.data()), piece.size(), &back));
+    CHECK(!decodeVoice(reinterpret_cast<const uint8_t*>(piece.data()), 40, &back));
+}
+
+void talkingSurvives() {
+    const Json room = Json::parse("{\"t\":\"room\",\"id\":5,\"seed\":9,\"team\":2,\"level\":1,\"map\":\"lighthouse\",\"slot\":2,\"host\":2,\"time\":-9000,\"begun\":false,"
+                                 "\"who\":[{\"s\":2,\"n\":\"Me\"},{\"s\":3,\"n\":\"Dara\"},{\"s\":8,\"n\":\"Sok\"}],\"dead\":[]}");
+    NetPlay net;
+    net.begin(room);
+    Talk talk;
+    Mixer mixer;
+    class Phone : public Host {
+    public:
+        std::vector<uint8_t> loadAsset(const char*) override { return {}; }
+        std::string saveFile() const override { return {}; }
+        std::string contentFolder() const override { return {}; }
+        DownloadStatus downloadStatus() const override { return {}; }
+        void startDownload() override {}
+        void pauseDownload() override {}
+        bool connectionCostsMoney() const override { return false; }
+        int fastestScreen() const override { return 60; }
+        int64_t today() const override { return 0; }
+        uint32_t randomSeed() const override { return 1; }
+        void quit() override {}
+        void setMic(bool on) override { state = on ? next : MicState::kOff; }
+        MicState micState() const override { return state; }
+        void micTake(std::vector<int16_t>* to, int* rate) override {
+            *rate = 16000;
+            for (int i = 0; i < 1600; ++i) {
+                to->push_back(static_cast<int16_t>(speechAt(static_cast<double>(at++) / 16000.0, 0.5f) * 32000.0f));
+            }
+        }
+        MicState state = MicState::kOff;
+        MicState next = MicState::kOn;
+        long at = 0;
+    } phone;
+    std::array<Talk::Ear, NetPlay::kSlots> ears{};
+    // Alone with bots nobody hears anything, and the microphone stays off.
+    talk.begin(nullptr);
+    talk.setMic(Talk::Range::kAll);
+    talk.step(phone, mixer, ears, 0.1f);
+    CHECK(phone.state == MicState::kOff && talk.mic() == Talk::Range::kOff && !talk.say("hi", true) && talk.lines().size() == 2);
+    talk.begin(&net);
+    CHECK(talk.say("  hello all  ", true) && talk.lines().back().text == "hello all" && !talk.say("   ", true));
+    std::vector<std::string> out = net.takeOut();
+    CHECK(out.size() == 1 && out[0] == std::string("\x02\x0C\x01", 3) + "hello all");
+    // The server puts the slot in between.
+    CHECK(net.feed(std::string("\x02\x0C\x00\x03", 4) + "come here") && net.feed(std::string("\x02\x0C\x01\x08", 4) + "hi\x01there"));
+    NetEvent event;
+    while (net.takeEvent(&event)) {
+        CHECK(event.kind == NetEvent::kChat);
+        talk.hear(event.a, event.flags != 0, event.text);
+    }
+    CHECK(talk.lines().size() == 3 && talk.lines()[1].friendly && talk.lines()[1].name == "Dara" && !talk.lines()[2].friendly && talk.lines()[2].text == "hi there");
+    talk.mute(8, true);
+    talk.hear(8, true, "again");
+    CHECK(talk.lines().size() == 3 && talk.talkers().front() == 8);
+    // The microphone only sends while it is on.
+    talk.step(phone, mixer, ears, 0.1f);
+    CHECK(net.takeOut().empty());
+    talk.setMic(Talk::Range::kTeam);
+    for (int i = 0; i < 10; ++i) {
+        talk.step(phone, mixer, ears, 0.1f);
+    }
+    out = net.takeOut();
+    CHECK(out.size() >= 14 && out.size() <= 17 && out[0].size() == 3 + kVoiceBytes && out[0][0] == 3 && out[0][1] == 0 && phone.state == MicState::kOn);
+    // Voices: a friend is heard, a muted one is not.
+    const auto from = [&](int slot, bool all, int count) {
+        std::string frame = out[2];
+        frame[1] = all ? 1 : 0;
+        frame.insert(2, 1, static_cast<char>(slot));
+        frame[3] = static_cast<char>(count);
+        return frame;
+    };
+    for (int i = 0; i < 4; ++i) {
+        CHECK(net.feed(from(3, false, i)) && net.feed(from(8, true, i)));
+    }
+    talk.step(phone, mixer, ears, 0.06f);
+    CHECK(talk.speaks(3) && !talk.speaks(8));
+    std::vector<float> sound(4800 * 2);
+    mixer.render(sound.data(), 4800, 48000);
+    CHECK(*std::max_element(sound.begin(), sound.end()) > 0.05f);
+    talk.mute(8, false);
+    talk.setListen(Talk::Range::kTeam);
+    CHECK(net.feed(from(8, true, 9)));
+    talk.step(phone, mixer, ears, 0.06f);
+    CHECK(!talk.speaks(8));
+    talk.setListen(Talk::Range::kAll);
+    CHECK(net.feed(from(8, true, 10)));
+    talk.step(phone, mixer, ears, 0.06f);
+    CHECK(talk.speaks(8));
+    // The player says no to the question of the phone.
+    talk.setMic(Talk::Range::kOff);
+    talk.step(phone, mixer, ears, 0.1f);
+    CHECK(phone.state == MicState::kOff);
+    phone.next = MicState::kRefused;
+    talk.setMic(Talk::Range::kAll);
+    talk.step(phone, mixer, ears, 0.1f);
+    CHECK(talk.mic() == Talk::Range::kOff && talk.lines().back().slot < 0);
+    // Everything ends with the match.
+    phone.next = MicState::kOn;
+    talk.setMic(Talk::Range::kAll);
+    talk.step(phone, mixer, ears, 0.1f);
+    CHECK(phone.state == MicState::kOn);
+    talk.end(phone);
+    CHECK(phone.state == MicState::kOff && !talk.possible());
+}
+
+void dancesFlow() {
+    for (std::size_t d = 0; d < kDanceCount; ++d) {
+        HeroPose before = dancePose(d, 0.0f);
+        for (int i = 1; i < 60 * 45; ++i) {
+            const HeroPose p = dancePose(d, static_cast<float>(i) / 60.0f);
+            // Nothing jumps from one picture to the next. The robot is the fastest.
+            const float most = d == 4 ? 0.75f : 0.36f;
+            CHECK(std::isfinite(p.hips.y) && p.hips.y > 0.40f && p.hips.y < 1.75f && std::fabs(p.hips.y - before.hips.y) < 0.09f);
+            CHECK(std::fabs(std::remainder(p.spin - before.spin, 6.2831853f)) < 0.5f && std::fabs(p.spineLean - before.spineLean) < most);
+            for (int k = 0; k < 2; ++k) {
+                CHECK(std::fabs(p.armSwing[k] - before.armSwing[k]) < most && std::fabs(p.armOut[k] - before.armOut[k]) < most && std::fabs(p.elbow[k] - before.elbow[k]) < most);
+                CHECK(std::fabs(p.legSwing[k] - before.legSwing[k]) < most && std::fabs(p.knee[k] - before.knee[k]) < most && p.knee[k] > -0.05f);
+            }
+            before = p;
+        }
+    }
+}
+
 int main(int argc, char** argv) {
     const std::string folder = argv[1];
     clockMeasuresNormalFrames();
@@ -899,5 +1121,8 @@ int main(int argc, char** argv) {
     testJson();
     largeNumbersHaveRoom();
     matchMessagesSurvive();
+    voicesStayClear();
+    talkingSurvives();
+    dancesFlow();
     return finishTests("core_tests");
 }

@@ -66,11 +66,16 @@ public:
     void begin(const Camera& camera, const Environment& environment, float aspect, float seconds);
     // Draws what throws shadows within radius of center, as seen from the sun.
     void shadows(Vec3 center, float radius, const std::function<void()>& drawThings);
+    // The same for a world that stands still and things that move in it. The shadows of trees and houses are kept and
+    // only drawn again, a quarter in each picture, when the place has moved. world: another number for another world.
+    void shadows(Vec3 center, float radius, unsigned world, const std::function<void()>& drawStill, const std::function<void()>& drawMoving);
     void startPicture();
 
     // False if a ball is completely outside the picture (or outside the shadow area).
     bool sees(Vec3 center, float radius) const;
     bool drawingShadows() const { return drawingShadows_; }
+    // The middle of the shadows that are drawn now.
+    Vec3 shadowFocus() const { return shadowCenter_; }
     // Like sees(), but also knows what is behind walls that were given to occlusion().
     bool seesBox(Vec3 low, Vec3 high) const;
     bool seesThing(Vec3 center, float radius) const { return seesBox(center - Vec3{radius, radius, radius}, center + Vec3{radius, radius, radius}); }
@@ -93,6 +98,8 @@ public:
     void mesh(const Mesh& mesh, const Mat4& model);
     // A piece of the map: only its fields in view. The field around the eye comes first.
     void fields(const Mesh& mesh);
+    // Only the fields that are at least from and less than to meters away from the eye.
+    void fields(const Mesh& mesh, Vec3 eye, float from, float to);
     // A person, moved by its bones. simple is for the distance.
     void character(const character::SkinnedMesh& mesh, const std::array<Mat4, character::kBoneCount>& bones, const character::CharacterLook& look, bool simple = false);
     // Everything drawn after this gets the finish, until it is called with nullptr. With a number
@@ -207,6 +214,26 @@ private:
     GLsizei grassVertices_ = 0;
     Mesh waterMesh_;
     ShadowMap shadowMap_;
+    struct StillShadows {
+        ShadowMap map[2];
+        Vec3 center[2];
+        float radius[2] = {0.0f, 0.0f};
+        int shown = -1;  // the finished one
+        int next = -1;   // the one that is being drawn
+        int slice = 0;
+        unsigned world = 0;
+        Vec3 sun;
+        bool refused = false;  // this phone cannot copy shadows
+    } still_;
+    static constexpr int kSlices = 4;
+    bool triedCopy_ = false;
+    int slice_ = -1;  // the quarter that is drawn now, or -1
+    Vec3 shadowSide_;
+    Vec3 shadowTop_;
+    ShadowMap makeShadowMap(int size, bool compared);
+    static void freeShadowMap(ShadowMap* map);
+    void aimShadows(Vec3 center, float radius);
+    void drawShadowsInto(const ShadowMap& map, bool clear, const std::function<void()>& drawThings);
 
     Occlusion occlusion_;
     Camera camera_;

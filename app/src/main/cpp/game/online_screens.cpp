@@ -113,7 +113,7 @@ void Game::textField(Ui& ui, const char* name, const char* hint, Rect rect, std:
     }
 }
 
-bool Game::drawKeyboard(Ui& ui, const char* last) {
+bool Game::drawKeyboard(Ui& ui, const char* last, bool words) {
     if (typing_ == nullptr) {
         return false;
     }
@@ -158,10 +158,15 @@ bool Game::drawKeyboard(Ui& ui, const char* last) {
     if (key("signs", signs_ ? "ABC" : "#+=", {from, low, w * 1.5f, kHigh}, true)) {
         signs_ = !signs_;
     }
-    if (key("under", "_", {from + w * 1.5f, low, w, kHigh}, false) && typing_->size() < typingMost_) {
+    if (words) {
+        // Messages have more than one word.
+        if (key("space", "SPACE", {from + w * 1.5f, low, w * 3.0f, kHigh}, false) && !typing_->empty() && typing_->size() < typingMost_) {
+            *typing_ += ' ';
+        }
+    } else if (key("under", "_", {from + w * 1.5f, low, w, kHigh}, false) && typing_->size() < typingMost_) {
         *typing_ += '_';
     }
-    if (key("clear", "CLEAR", {from + w * 2.5f, low, w * 2.0f, kHigh}, true)) {
+    if (!words && key("clear", "CLEAR", {from + w * 2.5f, low, w * 2.0f, kHigh}, true)) {
         typing_->clear();
     }
     const bool hide = key("hide", "CLOSE KEYBOARD", {from + w * 4.5f, low, w * 2.75f, kHigh}, true);

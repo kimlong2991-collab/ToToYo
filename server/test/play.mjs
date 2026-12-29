@@ -123,6 +123,13 @@ check('a lost match', r.t === 'result' && r.coins === 20 && r.titles[0] === 0 &&
   check('places arrive', await until(() => b.frames.some(f => f[0] === 1 && f[5] >= 20) && a.frames.some(f => f[0] === 1 && f[5] === 1 && f[6] === rb.slot)));
   a.ws.send(new Uint8Array([2, 3, ra.slot, rb.slot, 160, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
   check('hit arrives', await until(() => event(b, 3).length === 1));
+  // Messages, voices and dances.
+  const bytes = (head, text) => new Uint8Array([...head, ...new TextEncoder().encode(text)]);
+  a.ws.send(bytes([2, 12, 1], 'hello all')); a.ws.send(bytes([2, 12, 0], 'my team only')); a.ws.send(bytes([2, 11, ra.slot, 3], ''));
+  const sound = new Uint8Array(486); sound[0] = 3; sound[1] = 1; sound[2] = 5; a.ws.send(sound);
+  check('message, voice and dance arrive', await until(() => event(b, 12).length === 1 && event(b, 11).length === 1 && b.frames.some(f => f[0] === 3)));
+  const said = event(b, 12)[0], voice = b.frames.find(f => f[0] === 3);
+  check('who said it', said[2] === 1 && said[3] === ra.slot && new TextDecoder().decode(said.slice(4)) === 'hello all' && voice[2] === ra.slot && voice[3] === 5 && voice.length === 487);
   const over = b.next('result');
   b.ws.send(new Uint8Array([2, 4, rb.slot, ra.slot, 1, 0]));
   const lost = await over;

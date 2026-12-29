@@ -5,6 +5,11 @@
 
 namespace totoyo {
 
+// Between two poses, t from 0 to 1.
+HeroPose mixPoses(const HeroPose& a, const HeroPose& b, float t);
+// Hip height at which the lower foot just touches the ground.
+float standOn(const HeroPose& pose);
+
 // Chooses the hero's pose from what the player does, with soft changes in between.
 class HeroMotion {
 public:
@@ -35,6 +40,8 @@ public:
         bool hurt = false;        // true in the frame of a wound
         bool won = false;
         bool dead = false;
+        int dance = -1;           // a place in kDances
+        float danced = 0.0f;      // seconds since it began
     };
     const HeroPose& update(const Player& player, const Hands& hands, float stepSeconds);
     // Counts steps, to play a sound for each one.
@@ -78,6 +85,8 @@ private:
     float turnOver_ = 0.0f;   // how far the flip is, in radians
     float switch_ = 0.0f;
     float joy_ = 0.0f;
+    float dance_ = 0.0f;  // how much of the pose is the dance
+    HeroPose danced_;
     int lastGun_ = -1;
     character::Action action_ = character::Action::kIdle;
     character::Action before_ = character::Action::kIdle;

@@ -425,12 +425,17 @@ void Mesh::upload(const MeshBuilder& builder, Vec3 corner, float size, int squar
     // Solid fields first, then the ones with leaves: these need a slower shader.
     const int fields = squares * squares;
     std::vector<std::vector<uint32_t>> sorted(static_cast<std::size_t>(fields * 2));
+    std::size_t next = 0;
+    int own = -1;
     for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        for (; next < builder.fields().size() && builder.fields()[next].first <= i; ++next) {
+            own = builder.fields()[next].second;
+        }
         const MeshVertex& a = vertices[indices[i]];
         const Vec3 middle = (a.position + vertices[indices[i + 1]].position + vertices[indices[i + 2]].position) * (1.0f / 3.0f);
         const auto square = [&](float at) { return std::clamp(static_cast<int>(at / size * static_cast<float>(squares)), 0, squares - 1); };
         const bool leaves = a.normal[3] == static_cast<int8_t>(Material::kLeaves);
-        const int field = square(middle.z - corner.z) * squares + square(middle.x - corner.x) + (leaves ? fields : 0);
+        const int field = (own >= 0 && own < fields ? own : square(middle.z - corner.z) * squares + square(middle.x - corner.x)) + (leaves ? fields : 0);
         sorted[static_cast<std::size_t>(field)].insert(sorted[static_cast<std::size_t>(field)].end(),
                                                        {indices[i], indices[i + 1], indices[i + 2]});
     }
@@ -445,6 +450,10 @@ void Mesh::upload(const MeshBuilder& builder, Vec3 corner, float size, int squar
         part.first = static_cast<GLsizei>(all.size());
         part.count = static_cast<GLsizei>(sorted[i].size());
         part.leaves = static_cast<int>(i) >= fields;
+        part.size = size / static_cast<float>(squares);
+        const int place = static_cast<int>(i) % fields;
+        part.x0 = corner.x + static_cast<float>(place % squares) * part.size;
+        part.z0 = corner.z + static_cast<float>(place / squares) * part.size;
         part.low = {1e9f, 1e9f, 1e9f};
         part.high = {-1e9f, -1e9f, -1e9f};
         for (const uint32_t index : sorted[i]) {
@@ -461,6 +470,10 @@ void Mesh::upload(const MeshBuilder& builder, Vec3 corner, float size, int squar
     }
     send(builder, all);
     parts_ = std::move(parts);
+}
+
+float Mesh::Part::distance(Vec3 eye) const {
+    return std::hypot(std::max({0.0f, x0 - eye.x, eye.x - x0 - size}), std::max({0.0f, z0 - eye.z, eye.z - z0 - size}));
 }
 
 void Mesh::send(const MeshBuilder& builder, const std::vector<uint32_t>& indices) {

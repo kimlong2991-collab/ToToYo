@@ -516,7 +516,7 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
         program_.set("uNoise", SceneRenderer::kNoisePlace);
         program_.set("uTime", renderer.seconds());
         program_.set("uLift", lift_);
-        program_.set("uDetail", renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
+        program_.set("uDetail", look != nullptr && renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
         program_.set("uTall", 1.72f);
         program_.set("uLong", 0.62f);
         program_.set("uHair", look != nullptr ? look->hair.x : 0.0f, look != nullptr ? look->hair.y : 0.0f, look != nullptr ? look->hair.z : 0.0f, look != nullptr ? look->dyed : 0.0f);

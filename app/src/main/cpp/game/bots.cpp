@@ -193,8 +193,18 @@ void Bots::setDown(std::size_t i) {
     bot.sinceDown = 0.0f;
 }
 
+void Bots::dance(std::size_t i, int style, float since, float seconds) {
+    Bot& bot = bots_[i];
+    if (style != bot.dance) {
+        bot.dance = style;
+        bot.danceTime = since;
+    }
+    bot.danceFor = seconds;
+}
+
 void Bots::takeOver(std::size_t i) {
     Bot& bot = bots_[i];
+    bot.dance = -1;
     bot.remote = false;
     bot.why = Bot::Why::kNothing;
     bot.target = -1;
@@ -688,14 +698,29 @@ bool Bots::follow(const Scene& scene, Bot& bot, float step, Vec3* direction) {
         return true;
     }
     if (bot.needsWay) {
-        if (searches_ <= 0) {
+        const auto me = static_cast<std::size_t>(&bot - bots_.data());
+        bot.askedAt = updates_;
+        if (std::find(waiting_.begin(), waiting_.end(), me) == waiting_.end()) {
+            waiting_.push_back(me);
+        }
+        auto found = Navigation::Search::kWorking;
+        if (waiting_.front() == me && searchBudget_ > 0) {
+            if (searchFor_ != static_cast<int>(me) || length(searchGoal_ - bot.goal) > 0.01f) {
+                searchFor_ = static_cast<int>(me);
+                searchGoal_ = bot.goal;
+                scene.navigation->beginSearch(at, bot.goal);
+            }
+            found = scene.navigation->continueSearch(&searchBudget_, &bot.way);
+        }
+        if (found == Navigation::Search::kWorking) {
             *direction = {};
             return true;  // its turn comes soon
         }
-        --searches_;
+        waiting_.erase(waiting_.begin());
+        searchFor_ = -1;
         bot.needsWay = false;
         bot.wayAt = 0;
-        if (!scene.navigation->find(at, bot.goal, &bot.way)) {
+        if (found == Navigation::Search::kNone) {
             if (bot.why == Bot::Why::kLoot) {
                 bot.givenUp.push_back(bot.lootGoal);
             }
@@ -867,6 +892,19 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
     }
     bot.seenFor = bot.visible ? bot.seenFor + step : std::max(0.0f, bot.seenFor - step * 0.5f);
     bot.lostFor = bot.visible ? 0.0f : bot.lostFor + step;
+
+    if (bot.dance >= 0) {
+        bot.danceTime += step;
+        bot.danceFor -= step;
+        // An enemy, a wound or the zone end every dance.
+        const bool calm = travel == Travel::kGround && !bot.wounded && bot.sinceShot > 0.5f && (scene.zone == nullptr || (bot.target < 0 && bot.why != Bot::Why::kZone));
+        if (calm && bot.danceFor > 0.0f) {
+            input.crouch = bot.body.stance() == Stance::kCrouch;
+            bot.body.update(*scene.world, input, step);
+            return;
+        }
+        bot.dance = -1;
+    }
 
     Vec3 direction{};
     const bool walking = bot.pauseFor <= 0.0f && follow(scene, bot, step, &direction);
@@ -1052,12 +1090,21 @@ void Bots::animate(Bot& bot, float step) {
         hands.thrown = std::exchange(bot.throwSeen, false);
     }
     hands.driving = bot.driving;
+    hands.dance = bot.body.stance() == Stance::kStand ? bot.dance : -1;
+    hands.danced = bot.danceTime;
     hands.strafe = hands.aiming;
     bot.pose = bot.motion.update(bot.body, hands, step);
 }
 
 void Bots::update(const Scene& scene, float stepSeconds, std::vector<SoundCue>& cues) {
-    searches_ = 2;
+    ++updates_;
+    searchBudget_ = 1600;
+    waiting_.erase(std::remove_if(waiting_.begin(), waiting_.end(), [this](std::size_t i) {
+        return i >= bots_.size() || !bots_[i].alive || !bots_[i].needsWay || updates_ - bots_[i].askedAt > 12;
+    }), waiting_.end());
+    if (waiting_.empty() || static_cast<int>(waiting_.front()) != searchFor_) {
+        searchFor_ = -1;
+    }
     firingAtHero_ = static_cast<int>(std::count_if(bots_.begin(), bots_.end(), [](const Bot& bot) {
         return bot.alive && bot.target == 0 && bot.sinceShot < 1.2f;
     }));
@@ -1072,6 +1119,14 @@ void Bots::update(const Scene& scene, float stepSeconds, std::vector<SoundCue>& 
         if (bot.remote) {
             // It was moved by Match::updateNet already.
             bot.sinceShot += stepSeconds;
+            if (bot.dance >= 0) {
+                bot.danceTime += stepSeconds;
+                bot.danceFor -= stepSeconds;
+                // What is seen of the body is a moment old: it may still walk when its dance begins.
+                if (bot.danceFor <= 0.0f || (bot.danceTime > 0.7f && bot.body.speed() > 0.7f) || bot.shotSeen || bot.body.travel() != Travel::kGround) {
+                    bot.dance = -1;
+                }
+            }
             if (bot.there && length(bot.body.position() - hero) < 170.0f) {
                 animate(bot, stepSeconds);
             }

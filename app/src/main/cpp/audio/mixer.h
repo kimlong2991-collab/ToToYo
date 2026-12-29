@@ -4,9 +4,11 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 #include "audio/sounds.h"
+#include "audio/voice.h"
 
 namespace totoyo {
 
@@ -25,6 +27,10 @@ public:
     // Sets how loud a repeating sound is. It starts, changes and ends softly.
     void repeat(Sound sound, float volume, float pitch = 1.0f);
     void setVolume(float volume) { volume_.store(volume, std::memory_order_relaxed); }
+
+    // Other players who speak. Each of them has a line of their own.
+    static constexpr std::size_t kSpeakers = 6;
+    VoiceLine& speaker(std::size_t i) { return speakers_[i]; }
 
     // Fills frames of left and right samples from -1 to 1.
     void render(float* out, int frames, int rate);
@@ -77,6 +83,10 @@ private:
     std::atomic<std::size_t> written_{0};
     std::atomic<std::size_t> read_{0};
     std::atomic<float> volume_{1.0f};
+    // On the heap: the whole game lives on the small stack of its thread.
+    std::unique_ptr<VoiceLine[]> speakers_ = std::make_unique<VoiceLine[]>(kSpeakers);
+    std::vector<float> speech_;
+    float duck_ = 1.0f;
     float volumeNow_ = 0.0f;
 };
 

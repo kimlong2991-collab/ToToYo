@@ -256,6 +256,10 @@ void Game::drawPopup(Ui& ui) {
         drawFriends(ui);
         return;
     }
+    if (popup_ == Popup::kChat) {
+        drawChat(ui);
+        return;
+    }
     if (popup_ == Popup::kEvents) {
         drawEvents(ui);
         return;
@@ -300,6 +304,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kAccount:
         case Popup::kFriends:
         case Popup::kEvents:
+        case Popup::kChat:
         case Popup::kControls: heading = ""; break;
         case Popup::kNotice: heading = "MESSAGE"; break;
         case Popup::kSeasonEnd: title = "SEASON " + std::to_string(seasonEnd_.number) + " IS OVER"; heading = title.c_str(); break;
@@ -395,6 +400,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kAccount:
         case Popup::kFriends:
         case Popup::kEvents:
+        case Popup::kChat:
         case Popup::kControls: break;
         case Popup::kNotice:
             paragraph(ui, notice_, box.centerX(), box.y + 142.0f, box.w - 90.0f, 28.0f, colors::kSoft, Align::kCenter);

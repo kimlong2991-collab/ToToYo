@@ -5,6 +5,7 @@
 
 #include "core/number_text.h"
 #include "game/game.h"
+#include "scenes/dances.h"
 #include "game/rank.h"
 #include "game/shine.h"
 
@@ -440,6 +441,21 @@ void Game::drawLobby(Ui& ui) {
     }
     if (t.clicked) {
         openWardrobe(Wardrobe::kOutfits);
+    }
+
+    // A little show before the match: every touch is the next dance.
+    {
+        const Rect d{ui.width() * 0.5f + 146.0f, 806.0f, 176.0f, 62.0f};
+        const Ui::Touch t2 = ui.touch("lobby dance", d);
+        const Color pink = homeDance_ >= 0 ? colors::kGold : rgb(0xFF7AB0);
+        glass(draw, d, pink, 31.0f, t2.held);
+        draw.icon(Icon::kDance, d.x + 34.0f, d.centerY(), 42.0f, homeDance_ >= 0 ? colors::kGoldLight : colors::kWhite);
+        const char* name = homeDance_ >= 0 ? kDances[static_cast<std::size_t>(homeDance_)].name : "DANCE";
+        ui.label(name, d.x + 62.0f, d.centerY(), 24.0f * std::min(1.0f, 104.0f / font_.measure(Face::kTitle, 24.0f, name)), colors::kWhite, Align::kLeft, Face::kTitle);
+        if (t2.clicked) {
+            homeDance_ = homeDance_ + 1 >= static_cast<int>(kDanceCount) ? -1 : homeDance_ + 1;
+            homeDanceTime_ = 0.0f;
+        }
     }
 
     drawSlides(ui);

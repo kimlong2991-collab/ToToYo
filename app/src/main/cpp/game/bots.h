@@ -40,6 +40,11 @@ struct Bot {
     float pitch = 0.0f;
     bool human = false;      // a real player somewhere else
     bool remote = false;     // another phone moves it
+    int dance = -1;          // a place in kDances
+    float danceTime = 0.0f;  // seconds since it began
+    float danceFor = 0.0f;   // seconds that are left
+    int danceTold = -1;      // what the other phones know
+    float danceTell = 0.0f;  // seconds until they hear it again
     int driving = 0;         // 1 a car, 2 a motorcycle, 3 a boat
 
     Vec3 eye() const { return body.position() + Vec3{0.0f, body.height() - 0.18f, 0.0f}; }
@@ -64,6 +69,7 @@ private:
     std::vector<Vec3> way;
     std::size_t wayAt = 0;
     bool needsWay = false;
+    int askedAt = 0;         // the update in which it last asked for a way
     int lootGoal = -1;
     std::vector<int> givenUp;  // loot that could not be reached
     Vec3 checkedAt;
@@ -132,6 +138,8 @@ public:
     // Another phone fired with it.
     void noteShot(std::size_t i, bool melee, bool grenade);
     void setDown(std::size_t i);
+    // style -1 ends it. The same style again only makes it longer.
+    void dance(std::size_t i, int style, float since, float seconds);
     // Lets everything that somebody carried fall to the ground.
     static void leaveThings(const Inventory& bag, Vec3 feet, const WorldMap& world, Battle& battle);
     // They come to the waiting island one after another.
@@ -181,7 +189,12 @@ private:
     std::vector<Bot> bots_;
     BotLevel level_ = BotLevel::kNormal;
     uint32_t state_ = 1;
-    int searches_ = 0;       // ways that may still be searched in this frame
+    // Bots that wait for a way, first come first served. One search is spread over some pictures.
+    std::vector<std::size_t> waiting_;
+    int searchFor_ = -1;      // whose way is searched now
+    Vec3 searchGoal_;
+    int searchBudget_ = 0;    // places that can still be looked at in this picture
+    int updates_ = 0;
     int firingAtHero_ = 0;   // bots that shot at the player a moment ago
 };
 

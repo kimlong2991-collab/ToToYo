@@ -212,6 +212,7 @@ std::string SaveData::toText() const {
         << "music=" << (music ? 1 : 0) << "\n"
         << "reload=" << reloadStyle << "\n"
         << "aimHelp=" << aimHelp << "\n"
+        << "listen=" << listen << "\n"
         << "smartPick=" << (smartPick ? 1 : 0) << "\n"
         << "wins=" << wins << "\n"
         << "sound=" << sound << "\n"
@@ -344,6 +345,8 @@ SaveData SaveData::fromText(const std::string& text) {
             save.reloadStyle = limited(0, 2);
         } else if (key == "aimHelp") {
             save.aimHelp = limited(0, 2);
+        } else if (key == "listen") {
+            save.listen = limited(0, 2);
         } else if (key == "smartPick") {
             save.smartPick = number != 0;
         } else if (key == "bots") {

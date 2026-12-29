@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "game/match.h"
+#include "scenes/dances.h"
 
 namespace totoyo {
 namespace {
@@ -158,6 +159,16 @@ void Match::happened(const NetEvent& e) {
             feed_.push_back({name, b->name, iconFor(e.gun, (e.flags & NetEvent::kGrenade) != 0, (e.flags & NetEvent::kVehicle) != 0), by == 0 ? 1 : 0, 0.0f, (e.flags & NetEvent::kHead) != 0});
             break;
         }
+        case NetEvent::kDance:
+            if (Bot* b = bot(who); b != nullptr && b->remote && b->alive) {
+                bots_.dance(static_cast<std::size_t>(who - 1), std::min(e.amount, static_cast<int>(kDanceCount)) - 1, 0.0f, 9.0f);
+            }
+            break;
+        case NetEvent::kChat:
+            if (talk_ != nullptr) {
+                talk_->hear(e.a, e.flags != 0, e.text);
+            }
+            break;
         case NetEvent::kLoot:
             if (phase_ == Phase::kPlaying) {
                 battle_.setLoot({e.loot, e.amount, e.place, e.taken, e.gun, e.id});

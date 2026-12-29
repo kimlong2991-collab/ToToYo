@@ -77,6 +77,10 @@ public:
 
     const std::vector<MeshVertex>& vertices() const { return vertices_; }
     const std::vector<uint32_t>& indices() const { return indices_; }
+    // Everything from now on belongs to this field of the map piece, wherever its triangles are. So a tree is never
+    // cut in two. -1: every triangle to the field where it is.
+    void field(int number) { fields_.push_back({indices_.size(), number}); }
+    const std::vector<std::pair<std::size_t, int>>& fields() const { return fields_; }
 
 private:
     using Surface = std::function<Vec3(float u, float v)>;
@@ -89,6 +93,7 @@ private:
 
     std::vector<MeshVertex> vertices_;
     std::vector<uint32_t> indices_;
+    std::vector<std::pair<std::size_t, int>> fields_;
     Mat4 transform_ = Mat4::identity();
     int fine(int wanted, int least) const;
 
@@ -120,6 +125,9 @@ public:
         bool leaves = false;
         Vec3 low;
         Vec3 high;
+        // The square of the field on the ground.
+        float x0 = 0.0f, z0 = 0.0f, size = 0.0f;
+        float distance(Vec3 eye) const;
     };
     const std::vector<Part>& parts() const { return parts_; }
     // Leaves have holes. Everything else is drawn with faster shaders.

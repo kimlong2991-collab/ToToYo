@@ -32,6 +32,8 @@ public:
         float stage = 0.0f;     // 1: a dark place with blue and purple light
         float flash = 0.0f;     // 1 when something new was put on, then it fades
         float slash = 0.0f;     // 0 to 1: a stroke with the sword
+        int dance = -1;         // a place in kDances
+        float danced = 0.0f;
         bool showPack = false;
         bool showRide = true;
     };

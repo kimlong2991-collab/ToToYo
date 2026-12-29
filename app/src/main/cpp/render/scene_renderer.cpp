@@ -429,6 +429,10 @@ void main() {
     vec3 n = normalize(vNormal);
     vec3 toEye = uEye - vWorld;
     float far = length(toEye);
+#ifndef SOLID
+    // Boughs right in front of the camera become thin, so that the hero is seen in a thick forest.
+    if (vMaterial == 4 && far < 3.4 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > smoothstep(2.0, 3.4, far)) discard;
+#endif
     vec3 v = toEye / far;
     vec3 base = vColor.rgb;
     float ownGlow = vColor.a;
@@ -802,6 +806,9 @@ bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
         !characters_.create(kLightCode, kFinishCode) || !effects_.create()) {
         return false;
     }
+    // Made while loading: in the middle of a match a change to the simple graphics would stop the picture.
+    haveLow_ = lowSurfaceProgram_.create(kSurfaceVertex, solid(surface(), "LOW").c_str()) &&
+               lowSolidProgram_.create(kSurfaceVertex, solid(solid(surface()), "LOW").c_str());
     glGenVertexArrays(1, &emptyArray_);
     noise_ = makeNoisePicture();
     leaves_ = makeLeafPicture();
@@ -839,9 +846,10 @@ void SceneRenderer::destroy() {
     textures_.destroy();
     characters_.destroy();
     effects_.destroy();
-    glDeleteTextures(1, &shadowMap_.depth);
-    glDeleteFramebuffers(1, &shadowMap_.buffer);
-    shadowMap_ = {};
+    freeShadowMap(&shadowMap_);
+    freeShadowMap(&still_.map[0]);
+    freeShadowMap(&still_.map[1]);
+    still_ = {};
     emptyArray_ = grassArray_ = grassBlades_ = grassPlaces_ = noise_ = leaves_ = 0;
     waterMesh_.destroy();
 }
@@ -849,44 +857,55 @@ void SceneRenderer::destroy() {
 void SceneRenderer::setQuality(int quality) {
     quality_ = quality;
     ++picture_;
-    if (quality == 0 && !haveLow_) {
-        haveLow_ = lowSurfaceProgram_.create(kSurfaceVertex, solid(surface(), "LOW").c_str()) &&
-                   lowSolidProgram_.create(kSurfaceVertex, solid(solid(surface()), "LOW").c_str());
-    }
     constexpr int kSizes[] = {0, 1536, 2048};
     const int size = kSizes[quality];
     if (size == shadowMap_.size) {
         return;
     }
-    glDeleteTextures(1, &shadowMap_.depth);
-    glDeleteFramebuffers(1, &shadowMap_.buffer);
-    shadowMap_ = {};
-    if (size == 0) {
-        return;
+    freeShadowMap(&shadowMap_);
+    freeShadowMap(&still_.map[0]);
+    freeShadowMap(&still_.map[1]);
+    still_.shown = still_.next = -1;
+    if (size > 0) {
+        shadowMap_ = makeShadowMap(size, true);
     }
+}
+
+void SceneRenderer::freeShadowMap(ShadowMap* map) {
+    glDeleteTextures(1, &map->depth);
+    glDeleteFramebuffers(1, &map->buffer);
+    *map = {};
+}
+
+SceneRenderer::ShadowMap SceneRenderer::makeShadowMap(int size, bool compared) {
+    ShadowMap map;
     GLint before = 0;
     glGetIntegerv(GL_FRAMEBUFFER_BINDING, &before);
-    glGenTextures(1, &shadowMap_.depth);
-    bind(kShadowUnit, shadowMap_.depth);
+    glGenTextures(1, &map.depth);
+    bind(kShadowUnit, map.depth);
     glTexStorage2D(GL_TEXTURE_2D, 1, GL_DEPTH_COMPONENT24, size, size);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    const GLint filter = compared ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
-    glGenFramebuffers(1, &shadowMap_.buffer);
-    glBindFramebuffer(GL_FRAMEBUFFER, shadowMap_.buffer);
-    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, shadowMap_.depth, 0);
+    if (compared) {
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    }
+    glGenFramebuffers(1, &map.buffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, map.buffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, map.depth, 0);
     const GLenum none = GL_NONE;
     glDrawBuffers(1, &none);
     glReadBuffer(GL_NONE);
     if (glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE) {
-        shadowMap_.size = size;
+        map.size = size;
     } else {
         LOG_ERROR("This phone cannot draw shadows");
     }
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(before));
+    return map;
 }
 
 void SceneRenderer::begin(const Camera& camera, const Environment& environment, float aspect,
@@ -918,14 +937,13 @@ bool SceneRenderer::seesBox(Vec3 low, Vec3 high) const {
     return mirror_ || occlusion_.visible(low, high);
 }
 
-void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void()>& drawThings) {
-    if (shadowMap_.size == 0) {
-        return;
-    }
+void SceneRenderer::aimShadows(Vec3 center, float radius) {
     // Moves in whole shadow pixels, so edges do not crawl when the camera moves.
     const Vec3 sun = environment_.sunDirection;
     const Vec3 side = normalize(cross({0.0f, 1.0f, 0.0f}, sun), {1.0f, 0.0f, 0.0f});
     const Vec3 top = cross(sun, side);
+    shadowSide_ = side;
+    shadowTop_ = top;
     const float pixel = radius * 2.0f / static_cast<float>(shadowMap_.size);
     const auto snap = [pixel](float value) { return std::round(value / pixel) * pixel; };
     shadowCenter_ = side * snap(dot(center, side)) + top * snap(dot(center, top)) +
@@ -944,34 +962,125 @@ void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void(
     view.m[15] = 1.0f;
     shadowView_ = view;
     shadowMatrix_ = Mat4::translation({0.5f, 0.5f, 0.5f}) * Mat4::scaling({0.5f, 0.5f, 0.5f}) * view;
+}
 
-    GLint before = 0;
-    GLint port[4];
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &before);
-    glGetIntegerv(GL_VIEWPORT, port);
-    glBindFramebuffer(GL_FRAMEBUFFER, shadowMap_.buffer);
-    glViewport(0, 0, shadowMap_.size, shadowMap_.size);
+void SceneRenderer::drawShadowsInto(const ShadowMap& map, bool clear, const std::function<void()>& drawThings) {
+    glBindFramebuffer(GL_FRAMEBUFFER, map.buffer);
+    glViewport(0, 0, map.size, map.size);
     glEnable(GL_DEPTH_TEST);
     glDepthFunc(GL_LEQUAL);
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
     culling_ = false;
-    glClear(GL_DEPTH_BUFFER_BIT);
+    if (clear) {
+        glClear(GL_DEPTH_BUFFER_BIT);
+    }
     glEnable(GL_POLYGON_OFFSET_FILL);
     glPolygonOffset(1.6f, 3.0f);
     solidDepthProgram_.use();
-    solidDepthProgram_.set("uShadowView", view);
+    solidDepthProgram_.set("uShadowView", shadowView_);
     depthProgram_.use();
-    depthProgram_.set("uShadowView", view);
+    depthProgram_.set("uShadowView", shadowView_);
     depthProgram_.set("uLeaves", kLeafUnit);
     bind(kLeafUnit, leaves_);
     drawingShadows_ = true;
+    ++picture_;
     drawThings();
     drawingShadows_ = false;
-    haveShadows_ = true;
     ++picture_;
     glDisable(GL_POLYGON_OFFSET_FILL);
+}
+
+void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void()>& drawThings) {
+    if (shadowMap_.size == 0) {
+        return;
+    }
+    GLint before = 0;
+    GLint port[4];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &before);
+    glGetIntegerv(GL_VIEWPORT, port);
+    aimShadows(center, radius);
+    drawShadowsInto(shadowMap_, true, drawThings);
+    haveShadows_ = true;
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(before));
+    glViewport(port[0], port[1], port[2], port[3]);
+}
+
+void SceneRenderer::shadows(Vec3 center, float radius, unsigned world, const std::function<void()>& drawStill, const std::function<void()>& drawMoving) {
+    StillShadows& s = still_;
+    if (shadowMap_.size > 0 && !s.refused && s.map[0].size == 0) {
+        s.map[0] = makeShadowMap(shadowMap_.size, false);
+        s.map[1] = makeShadowMap(shadowMap_.size, false);
+        s.refused = s.map[0].size == 0 || s.map[1].size == 0;
+    }
+    if (shadowMap_.size == 0 || s.refused) {
+        shadows(center, radius, [&] {
+            drawStill();
+            drawMoving();
+        });
+        return;
+    }
+    GLint before = 0;
+    GLint port[4];
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &before);
+    glGetIntegerv(GL_VIEWPORT, port);
+    const Vec3 sun = environment_.sunDirection;
+    // How far a kept picture is from what is needed, as a part of its radius.
+    const auto off = [&](int i) {
+        const float size = radius / s.radius[i];
+        return size < 0.75f || size > 1.34f ? 9.0f : length(center - s.center[i]) / s.radius[i];
+    };
+    const auto keep = [&](int i) {
+        s.center[i] = center;
+        s.radius[i] = radius;
+        aimShadows(center, radius);
+    };
+    if (s.shown < 0 || s.world != world || length(s.sun - sun) > 0.0005f || off(s.shown) > 0.80f) {
+        // Another place: everything at once.
+        s.shown = 0;
+        s.next = -1;
+        s.world = world;
+        s.sun = sun;
+        keep(0);
+        drawShadowsInto(s.map[0], true, drawStill);
+    } else {
+        if (s.next < 0 && (off(s.shown) > 0.11f || s.radius[s.shown] != radius)) {
+            s.next = 1 - s.shown;
+            s.slice = 0;
+            keep(s.next);
+        }
+        if (s.next >= 0) {
+            // One quarter in each picture, so no single picture takes longer than the others.
+            aimShadows(s.center[s.next], s.radius[s.next]);
+            const int half = shadowMap_.size / 2;
+            slice_ = s.slice;
+            glEnable(GL_SCISSOR_TEST);
+            glScissor(slice_ % 2 * half, slice_ / 2 * half, half, half);
+            drawShadowsInto(s.map[s.next], true, drawStill);
+            glDisable(GL_SCISSOR_TEST);
+            slice_ = -1;
+            if (++s.slice == kSlices) {
+                s.shown = s.next;
+                s.next = -1;
+            }
+        }
+    }
+    aimShadows(s.center[s.shown], s.radius[s.shown]);
+    while (!s.refused && !triedCopy_ && glGetError() != GL_NO_ERROR) {
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, s.map[s.shown].buffer);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, shadowMap_.buffer);
+    glBlitFramebuffer(0, 0, shadowMap_.size, shadowMap_.size, 0, 0, shadowMap_.size, shadowMap_.size, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    if (!triedCopy_) {
+        triedCopy_ = true;
+        if (glGetError() != GL_NO_ERROR) {
+            LOG_ERROR("This phone cannot copy shadows");
+            s.refused = true;
+        }
+    }
+    drawShadowsInto(shadowMap_, false, drawMoving);
+    haveShadows_ = true;
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(before));
     glViewport(port[0], port[1], port[2], port[3]);
 }
@@ -1029,6 +1138,11 @@ void SceneRenderer::cull(bool on) {
 bool SceneRenderer::sees(Vec3 center, float radius) const {
     if (drawingShadows_) {
         const Vec3 to = center - shadowCenter_;
+        if (slice_ >= 0) {
+            const float x = dot(to, shadowSide_) * (slice_ % 2 == 0 ? -1.0f : 1.0f);
+            const float y = dot(to, shadowTop_) * (slice_ / 2 == 0 ? -1.0f : 1.0f);
+            return x > -radius && y > -radius && x < shadowRadius_ + radius && y < shadowRadius_ + radius;
+        }
         const Vec3 flat = to - environment_.sunDirection * dot(to, environment_.sunDirection);
         return length(flat) < shadowRadius_ * 1.42f + radius;
     }
@@ -1243,7 +1357,9 @@ void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place) {
     mesh.draw();
 }
 
-void SceneRenderer::fields(const Mesh& mesh) {
+void SceneRenderer::fields(const Mesh& mesh) { fields(mesh, {}, -1.0f, 1.0e9f); }
+
+void SceneRenderer::fields(const Mesh& mesh, Vec3 eye, float from, float to) {
     // Neighbours in the list are drawn together.
     GLsizei first = 0;
     GLsizei count = 0;
@@ -1275,7 +1391,16 @@ void SceneRenderer::fields(const Mesh& mesh) {
     };
     for (const bool closest : {true, false}) {
         for (const Mesh::Part& part : mesh.parts()) {
-            if (around(part) != closest || !seesBox(part.low, part.high)) {
+            if (around(part) != closest) {
+                continue;
+            }
+            if (from >= 0.0f || to < 1.0e8f) {
+                const float far = part.distance(eye);
+                if (far < from || far >= to) {
+                    continue;
+                }
+            }
+            if (!seesBox(part.low, part.high)) {
                 continue;
             }
             if (count > 0 && part.leaves == leaves && part.first == first + count) {

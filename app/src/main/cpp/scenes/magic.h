@@ -24,10 +24,8 @@ public:
     void draw(SceneRenderer& renderer, const Mat4& place, float seconds, int lod = 0) const;
     // Where a hero stands on the deck.
     static Mat4 deck(const Mat4& place, float seconds);
-    // Light, clouds and sparks. Call after the sky.
-    void drawMagic(SceneRenderer& renderer, const Mat4& place, float seconds, bool clouds = true) const;
-    // Smoke that lies in the air below its way over the island. way: where it flies to.
-    void drawTrail(SceneRenderer& renderer, Vec3 at, Vec3 way, float seconds) const;
+    // Light and sparks. Call after the sky.
+    void drawMagic(SceneRenderer& renderer, const Mat4& place, float seconds) const;
 
 private:
     std::shared_ptr<const character::GltfCharacter> model_;

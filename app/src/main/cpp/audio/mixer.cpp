@@ -125,7 +125,7 @@ float Mixer::sampleAt(const Clip& clip, double at) const {
 
 void Mixer::render(float* out, int frames, int rate) {
     std::fill(out, out + frames * 2, 0.0f);
-    if (!loaded() || rate <= 0) {
+    if (rate <= 0) {
         return;
     }
     const double rateStep = clipRate_ / rate;
@@ -148,9 +148,13 @@ void Mixer::render(float* out, int frames, int rate) {
         Loop& loop = loops_[id];
         if (loop.now < 0.0005f && loop.wanted <= 0.0f) {
             loop.now = 0.0f;
+            loop.at = 0.0;  // it begins at its beginning, so a dance and its music fit together
             continue;
         }
         const Clip& clip = clips_[id];
+        if (clip.length < 2 || clip.start + clip.length > samples_.size()) {
+            continue;  // the file of the phone is older than the app
+        }
         for (int i = 0; i < frames; ++i) {
             loop.now += (loop.wanted - loop.now) * ease;
             loop.pitch += (loop.wantedPitch - loop.pitch) * ease * 2.0f;
@@ -161,6 +165,23 @@ void Mixer::render(float* out, int frames, int rate) {
             if (loop.at >= static_cast<double>(clip.length)) {
                 loop.at -= static_cast<double>(clip.length);
             }
+        }
+    }
+    // Speech comes on top, and the game gets a little quieter below it.
+    speech_.assign(static_cast<std::size_t>(frames) * 2, 0.0f);
+    bool anybody = false;
+    for (std::size_t i = 0; i < kSpeakers; ++i) {
+        speakers_[i].render(speech_.data(), frames, rate);
+    }
+    for (const float s : speech_) {
+        anybody = anybody || std::fabs(s) > 0.01f;
+    }
+    const float calm = 1.0f - std::exp(-(anybody ? 9.0f : 2.0f) / static_cast<float>(rate));
+    for (int i = 0; i < frames; ++i) {
+        duck_ += ((anybody ? 0.62f : 1.0f) - duck_) * calm;
+        for (int side = 0; side < 2; ++side) {
+            const auto at = static_cast<std::size_t>(i * 2 + side);
+            out[at] = out[at] * duck_ + speech_[at];
         }
     }
     const float wanted = volume_.load(std::memory_order_relaxed);

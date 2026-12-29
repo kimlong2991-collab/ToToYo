@@ -22,6 +22,7 @@ enum class Sound {
     kDoorOpen, kDoorClose, kDoorBreak,
     kBoat, kRiver,           // these two repeat
     kTeleport, kBoxLand, kTurtleWalk,
+    kDanceTemple, kDanceBeat, kDanceBright,  // music of the dances, these three repeat
     kCount
 };
 constexpr std::size_t kSoundCount = static_cast<std::size_t>(Sound::kCount);

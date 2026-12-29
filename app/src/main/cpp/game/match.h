@@ -10,6 +10,7 @@
 #include "game/battle.h"
 #include "game/bots.h"
 #include "game/net_play.h"
+#include "game/talk.h"
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
 #include "scenes/hero_motion.h"
@@ -108,6 +109,18 @@ public:
     float bagShown() const { return bagShown_; }
     // A bar from 0 to 100 percent, red when nothing more fits.
     void drawBagBar(Ui& ui, Rect bar, float textSize, float opacity) const;
+    // Messages and voices. talk must live as long as the match.
+    void setTalk(Talk* talk) { talk_ = talk; }
+    bool wantsChat() const { return controls_.pressed(MatchButton::kChat); }
+    int teamSize() const { return teamSize_; }
+    // How loud each slot is at the place of the camera.
+    std::array<Talk::Ear, NetPlay::kSlots> ears() const;
+    // style: a place in kDances. The dance goes on until the player moves.
+    void dance(int style);
+    void stopDance();
+    int dancing() const { return dance_; }
+    // How loud the music of the dancers is here.
+    float danceMusic(Sound music) const;
     void setControls(const ControlLayout& layout) { layout_ = layout; }
     void drawMap(Ui& ui, Rect rect, const MatchModels& models) const;
 
@@ -229,6 +242,16 @@ private:
     };
 
     void begin(uint32_t seed, NetPlay* net);
+    enum class Panel { kNone, kDance, kMic, kListen };
+    bool mayDance() const;
+    void tellDance(int fighter, int amount);
+    void updateDances(float stepSeconds);
+    void drawDances(SceneRenderer& renderer) const;
+    void addTalkButtons(const Ui& ui, std::vector<MatchControls::Button>* buttons) const;
+    MatchControls::Button talkPlace(const Ui& ui, MatchButton id) const;
+    Rect rangeBox(const Ui& ui, std::size_t i) const;
+    void pressTalkButtons();
+    void drawTalk(Ui& ui) const;
     void setOwners();
     void netDown(int fighter, int by, int gun, int flags);
     void sendHit(const Hit& hit);
@@ -326,6 +349,17 @@ private:
 
     NetPlay* net_ = nullptr;  // none: a match against bots only
     double worldClock_ = 0.0;
+    Talk* talk_ = nullptr;
+    Panel panel_ = Panel::kNone;
+    float panelTime_ = 0.0f;
+    int dance_ = -1;           // a place in kDances
+    float danceTime_ = 0.0f;
+    float danceTell_ = 0.0f;   // seconds until the others hear of it again
+    float danceYaw_ = 0.0f;    // where the player looked before
+    float dancePitch_ = 0.0f;
+    bool danceLook_ = false;   // a finger moved the camera
+    bool joined_ = false;      // friends nearby have seen it
+    bool standUp_ = false;
     float sendIn_ = 0.0f;
     int sent_ = 0;
     bool winner_ = false;

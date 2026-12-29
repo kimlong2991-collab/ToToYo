@@ -19,6 +19,8 @@ public:
     bool buildSome(const WorldMap& world, int pieces);
     float progress() const { return static_cast<float>(next_) / static_cast<float>(side_ * side_); }
     void destroy();
+    // Another number for every world that was built.
+    unsigned version() const { return version_; }
 
     // Gives the walls around the eye to the renderer, so that things behind them are left out.
     // Call after SceneRenderer::begin().
@@ -35,6 +37,7 @@ public:
 private:
     int side_ = 15;  // pieces per side
     static constexpr int kCellsPerPiece = 16;
+    static constexpr int kFields = 4;  // of trees on each side of a piece
     static constexpr float kPieceSize = WorldMap::kCell * kCellsPerPiece;
 
     struct Wall {
@@ -46,6 +49,8 @@ private:
         Mesh groundFar;
         Mesh things;
         Mesh thingsFar;
+        Mesh trees;     // with rocks and bushes. Every field of 16 meters changes its form by itself
+        Mesh treesFar;
         Mesh glass;
         Mesh splinters;  // what is left in the frame of a broken pane
         struct Pane {
@@ -70,6 +75,7 @@ private:
 
     std::vector<Piece> pieces_;
     int next_ = 0;
+    unsigned version_ = 0;
     // Work lists. They keep their memory from picture to picture.
     mutable std::vector<std::pair<float, const Wall*>> walls_;
     mutable std::vector<std::pair<float, const Piece*>> order_;

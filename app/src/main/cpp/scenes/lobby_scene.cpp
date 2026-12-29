@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "scenes/dances.h"
+#include "scenes/hero_motion.h"
 #include "scenes/props.h"
 
 namespace totoyo {
@@ -256,6 +258,23 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
             pose.held = isLarge(gun.slot) ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
         }
     }
+    float dancing = 0.0f;
+    if (view.dance >= 0) {
+        dancing = std::min(1.0f, view.danced * 3.0f);
+        const float magic = pose.magic;
+        HeroPose dance = mixPoses(pose, dancePose(static_cast<std::size_t>(view.dance), view.danced), dancing);
+        dance.spin = std::remainder(dance.spin, 6.2831853f);
+        dance.breath = pose.breath;
+        dance.seconds = pose.seconds;
+        dance.face = pose.face;
+        dance.face.smile += 0.5f;
+        dance.magic = magic;
+        dance.pace = 0.35f;
+        dance.packDesign = pose.packDesign;
+        dance.bladeInHand = false;
+        dance.dancing = true;
+        pose = dance;
+    }
     // The vehicle stands behind.
     const Mat4 ridePlace = Mat4::translation({-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
     const auto drawNear = [&] {
@@ -319,6 +338,9 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     }
     const bool dressed = view.skins != nullptr && view.skins->outfit != nullptr && view.skins->outfit->pattern != Pattern::kNone;
     const Vec3 light = dressed ? view.skins->outfit->light.toVec3() : hero.energy();
+    if (view.dance >= 0) {
+        drawDanceLight(renderer, static_cast<std::size_t>(view.dance), view.danced, {}, 0.0f, dancing, 4.0f);
+    }
     renderer.magicCircle({0.0f, 0.022f, 0.0f}, 1.62f, light, 0.55f + 0.35f * view.stage + 0.6f * view.flash);
     // Up to the chest: the face stays clear.
     renderer.swirl({0.0f, 0.05f, 0.0f}, 1.32f, 0.62f, light, 0.22f + 0.33f * view.stage + 1.2f * view.flash);

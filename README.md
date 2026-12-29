@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.24.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.25.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -100,6 +100,21 @@ legendary or better prize comes within 50 draws. Prizes that you already own giv
 | 4 | Weapons and loot, sounds, new graphics, 120+ FPS |
 | 5 | Bots and safe zone |
 | 6 | Polish and optimization |
+
+## Dance and talk
+
+The four small buttons beside the stick (you can move them in **Settings > Controls**):
+
+| Button | What it does |
+|---|---|
+| Message | Write to ALL or TEAM, or send a ready message with one touch. MUTE is on the same page |
+| Dancer | Choose one of 8 dances. Moving, firing or a hit ends it |
+| Microphone | ALL (players within 160 meters), TEAM or OFF. It is always off when a match starts |
+| Speaker | Whose voices you hear: ALL, TEAM or OFF |
+
+Messages and voices need a login and other real players. The phone asks for the microphone when you turn it on for the first time.
+If you said no by mistake: phone settings > Apps > ToToYo > Permissions > Microphone. The server passes voices on and never keeps them.
+Each speaker needs about 8 kilobytes a second. Letters are A to Z, numbers and signs; Khmer letters are not in the font of the game yet.
 
 ## Settings for a match
 

@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "game/host.h"
+#include "platform/audio_input.h"
 
 struct GameActivity;
 
@@ -36,16 +37,27 @@ public:
     NetStatus netStatus() const override;
     bool netSend(const std::string& message) override;
     std::vector<std::string> netTake() override;
+    void setMic(bool on) override;
+    MicState micState() const override { return micState_; }
+    void micTake(std::vector<int16_t>* to, int* rate) override;
+    // In the background nothing is recorded.
+    void pauseMic();
+    void resumeMic() { paused_ = false; }
 
     // True once for each press of the phone's Back button.
     static bool takeBackPress();
 
 private:
     void call(const char* method) const;
+    bool ask(const char* method) const;
     bool forget() const;
 
     GameActivity* activity_;
     JNIEnv* env_ = nullptr;
+    AudioInput mic_;
+    MicState micState_ = MicState::kOff;
+    bool paused_ = false;
+    int micRetries_ = 0;
 };
 
 }  // namespace totoyo

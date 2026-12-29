@@ -1,5 +1,34 @@
 # Changes
 
+## 0.25.0
+
+- New: the heroes dance. Eight styles with their own steps, music and light: Apsara, Ramvong, Wave, Groove, Robot, Whirl, Dragon and Star Party. The button with the dancer opens the picker, where a small figure shows every dance. The camera walks around to the face, and the first step ends the dance.
+- Everybody sees the same step at the same time. Bots dance on the waiting island, and bots of the own team join in.
+- In the lobby the button DANCE shows one style after the other.
+- New: messages in a match, to all or only to the own team. With eight ready messages for one touch, the own keyboard of the game, and a list of the last messages.
+- New: voice in a match, to all near the player (160 meters, louder when close) or only to the own team. Microphone and voices have a button each: ALL, TEAM or OFF. Speakers have a sign with their name, and the game gets a little quieter while somebody speaks.
+- The microphone is off at the start of every match. The phone asks for permission only when it is turned on. Voices and messages are not kept anywhere, neither on the phone nor on the server.
+- MUTE for every player who talks. Who is out talks only with the own team.
+- The server passes on dances, messages and voices, and stops a flood of them. It must be updated for the new things to work. Players with 0.24 and 0.25 can play together, but 0.24 does not show dances, messages and voices.
+- Messages and voices need real players and a login. In a match with bots only, the game says so.
+
+**New files:** `scenes/dances.*`, `audio/voice.*`, `game/talk.*`, `game/talk_screen.cpp`, `platform/audio_input.*`.
+
+**Changed files:** `scenes/hero.*`, `scenes/hero_motion.*`, `scenes/lobby_scene.*`, `audio/mixer.*`, `audio/sounds.h`, `game/match.*`, `game/match_net.cpp`, `game/net_play.*`, `game/bots.*`, `game/game.*`, `game/host.h`, `game/screens.cpp`, `game/lobby_screen.cpp`, `game/online_screens.cpp`, `game/save_data.*`, `game/account.cpp`, `ui/control_layout.*`, `ui/match_controls.h`, `render/font.h`, `platform/android_host.*`, `platform/android_main.cpp`, `CMakeLists.txt`, `AndroidManifest.xml`, `MainActivity.kt`, `assets/ui.font`, `tests/core_tests.cpp`, `tests/play_tests.cpp`, `tools/build_font.py`, `tools/build_sounds.py`, `server/src/room.rs`, `server/test/play.mjs`; data: `sounds.bin`, `update.txt`.
+
+## 0.24.1
+
+- Smoother between many trees and houses. The shadows of trees and houses are kept and only drawn again, a quarter in each picture, when the player has moved. Before, they were drawn in every picture and were the most expensive part of a forest.
+- Every group of trees changes to its simple form by its own distance, not a whole piece of the map at once. Far pines look better than before.
+- The own hero uses lighter forms in a match. The home screen keeps the finest one.
+- Even pictures: with automatic graphics, a phone with a fast screen that cannot hold 90, 120 or 144 gets half the speed (at least 60) without ups and downs, and tries the full speed again later. The picture stays sharper, because detail goes down before sharpness.
+- The search of a way for bots is spread over several pictures. The simple graphics are prepared while loading. Both stopped the picture for a moment before.
+- Boughs right in front of the camera become thin, so the hero is seen in a thick forest.
+- No smoke clouds below the sailing ship any more.
+- The server and the game data are the same as for 0.24.0, and both versions can play together.
+
+**Changed files:** `render/scene_renderer.*`, `render/mesh.*`, `world/world_view.*`, `world/navigation.*`, `game/bots.*`, `game/match.cpp`, `game/game.*`, `core/quality_governor.h`, `scenes/hero.*`, `scenes/magic.*`, `character/gltf_character.cpp`, `tests/core_tests.cpp`.
+
 ## 0.24.0
 
 - New: a giant turtle to ride instead of car and motorcycle. Six legs walk and run with the real way on the ground, the long neck looks into the curve, it breathes, lamps and plants swing. Heavy steps, dust under the feet, white water. It climbs over low things and swims through rivers. The hero sits on a saddle and holds the reins. All ride skins fit on it.

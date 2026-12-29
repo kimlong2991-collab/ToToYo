@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <utility>
 #include <vector>
 
 #include "world/world_map.h"
@@ -16,6 +17,11 @@ public:
     // Way from one place to another as points to walk to. Far goals give only the first part.
     // Returns false if there is no way that comes closer.
     bool find(Vec3 from, Vec3 to, std::vector<Vec3>* way);
+    // The same in small pieces of work, so that a long search does not stop the picture. One search at a time.
+    enum class Search { kWorking, kFound, kNone };
+    void beginSearch(Vec3 from, Vec3 to);
+    // Looks at no more than *budget places and takes what it used away from it.
+    Search continueSearch(int* budget, std::vector<Vec3>* way);
     // Somebody can stand here.
     bool isOpen(float x, float z) { return stateOf(cellOf(x), cellOf(z)) == kOpen; }
     // Nothing is in the way of a straight walk.
@@ -47,6 +53,15 @@ private:
     };
     std::vector<Node> nodes_;
     uint32_t search_ = 0;
+    struct Job {
+        Vec3 from;
+        bool possible = false;
+        int firstColumn = 0, firstRow = 0;
+        int goalColumn = 0, goalRow = 0;
+        int start = 0, goal = 0, best = 0, looked = 0;
+        float bestGuess = 0.0f;
+        std::vector<std::pair<float, int>> open;  // a heap, the nearest one first
+    } job_;
 };
 
 }  // namespace totoyo

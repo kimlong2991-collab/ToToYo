@@ -8,6 +8,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # Shared by the phone build and the desktop tests.
 add_library(totoyo_game STATIC
     audio/mixer.cpp
+    audio/voice.cpp
     character/character_clothing.cpp
     character/character_face.cpp
     character/character_hair.cpp
@@ -38,6 +39,8 @@ add_library(totoyo_game STATIC
     game/match_watch.cpp
     game/matchmaking.cpp
     game/net_play.cpp
+    game/talk.cpp
+    game/talk_screen.cpp
     game/online.cpp
     game/online_screens.cpp
     game/play_online.cpp
@@ -61,6 +64,7 @@ add_library(totoyo_game STATIC
     scenes/guns.cpp
     scenes/hero.cpp
     scenes/hero_motion.cpp
+    scenes/dances.cpp
     scenes/khmer.cpp
     scenes/lobby_scene.cpp
     scenes/props.cpp
@@ -93,6 +97,7 @@ if(ANDROID)
     add_library(totoyo SHARED
         platform/android_host.cpp
         platform/android_main.cpp
+        platform/audio_input.cpp
         platform/audio_output.cpp
         platform/egl_window.cpp)
     target_compile_options(totoyo PRIVATE -Wall -Wextra)

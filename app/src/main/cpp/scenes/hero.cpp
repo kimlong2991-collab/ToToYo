@@ -28,16 +28,19 @@ void Hero::buildBody(const character::Style& style, float fineness) {
     }
     mesh_.upload(builder);
     shade_.destroy();
+    light_.destroy();
     if (style.detail > 1) {
-        character::CharacterBuilder simple(rest_, 0.36f);
-        character::Style plain = style;
-        plain.detail = 1;
-        character::addClothes(simple, plain);
-        character::addHead(simple, plain);
-        if (!style.ownHead) {
-            character::addHair(simple, plain);
+        for (const bool shade : {true, false}) {
+            character::CharacterBuilder simple(rest_, shade ? 0.36f : 0.62f);
+            character::Style plain = style;
+            plain.detail = shade ? 1 : 2;
+            character::addClothes(simple, plain);
+            character::addHead(simple, plain);
+            if (!style.ownHead) {
+                character::addHair(simple, plain);
+            }
+            (shade ? shade_ : light_).upload(simple);
         }
-        shade_.upload(simple);
     }
     look_.woman = style.woman;
     look_.hair = style.hair.toVec3();
@@ -186,6 +189,7 @@ void Hero::destroy() {
     head_.reset();
     mesh_.destroy();
     shade_.destroy();
+    light_.destroy();
     blade_.destroy();
 }
 
@@ -613,8 +617,9 @@ void Hero::magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pos
     }
 }
 
-void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
-                const GearModels* gear, const Skins* skins) const {
+void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose,
+                const GearModels* gear, const Skins* skins, bool inMatch) const {
+    const Mat4 place = pose.spin == 0.0f ? stand : stand * Mat4::rotationY(pose.spin);
     const Joints joints = jointsOf(place, pose);
     const Mat4& hips = joints.hips;
     const Mat4& chest = joints.chest;
@@ -682,6 +687,9 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         const Vec3 joint{shoulder_ * sign, 0.385f, 0.0f};
         Mat4 upperArm = chest * Mat4::translation(joint) * Mat4::rotationX(-pose.armSwing[side]) *
                         Mat4::rotationZ(pose.armOut[side] * sign);
+        if (pose.twist[side] != 0.0f) {
+            upperArm = upperArm * Mat4::rotationY(pose.twist[side] * sign);
+        }
         Mat4 forearm = upperArm * Mat4::translation({0.0f, -kUpperArmLength, 0.0f}) *
                        Mat4::rotationX(-pose.elbow[side]);
         if (armed) {
@@ -730,7 +738,7 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
                                         : chest * Mat4::translation({-0.16f, 0.42f, -0.175f}) * Mat4::rotationZ(3.14159f - 0.62f);
     const bool mayStaff = ownStaff && firstBlade_ && !armed && pose.melee == kFistsId;
     using character::Action;
-    const bool busy = pose.gripping || pose.inHand >= 0 || (pose.action == Action::kFall && !pose.jumping) || pose.action == Action::kSwim || pose.action == Action::kRide || pose.action == Action::kProne ||
+    const bool busy = pose.dancing || pose.gripping || pose.inHand >= 0 || (pose.action == Action::kFall && !pose.jumping) || pose.action == Action::kSwim || pose.action == Action::kRide || pose.action == Action::kProne ||
                       pose.action == Action::kDeath || (pose.action == Action::kAttack && pose.held != HeroPose::Held::kNothing);
     Mat4 staff = Mat4::identity();
     bool staffSeen = false;
@@ -754,7 +762,7 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
     }
     if (rigged) {
         look.dyed = 0.0f;
-        file_->drawRigged(renderer, bones, staffSeen ? &staff : ownSword && bladeSeen ? &blade : nullptr, look, renderer.drawingShadows() ? std::max(1, 2 - detail_) : 2 - detail_);
+        file_->drawRigged(renderer, bones, staffSeen ? &staff : ownSword && bladeSeen ? &blade : nullptr, look, renderer.drawingShadows() ? 2 : inMatch && renderer.quality() < 2 ? std::max(1, 2 - detail_) : 2 - detail_);
         if (staffSeen) {
             staffFire(renderer, staff, pose);
         }
@@ -762,12 +770,12 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         if (head_ != nullptr) {
             character::CharacterLook own = look;
             own.finish = nullptr;
-            head_->drawRigged(renderer, bones, nullptr, own, renderer.drawingShadows() ? 2 : 2 - detail_);
+            head_->drawRigged(renderer, bones, nullptr, own, renderer.drawingShadows() ? 2 : inMatch ? std::max(1, 2 - detail_) : 2 - detail_);
         }
         for (std::size_t i = 0; i < character::kBoneCount; ++i) {
             bones[i] = bones[i] * rest_.inverse[i];
         }
-        renderer.character(renderer.drawingShadows() && !shade_.empty() ? shade_ : mesh_, bones, look, far);
+        renderer.character(renderer.drawingShadows() && !shade_.empty() ? shade_ : inMatch && !light_.empty() ? light_ : mesh_, bones, look, far);
     } else {
         file_->draw(renderer, place, pose.before, pose.action, pose.since, pose.seconds, 2 - detail_);
     }
