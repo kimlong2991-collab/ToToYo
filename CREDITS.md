@@ -7,10 +7,11 @@
 | Snow Angel (`characters/female.glb`) | Figure supplied by the project owner; bones, lighter forms, clothes and face by `tools/rig_angel.py` | The project owner must confirm its origin and license before a public release |
 | Angkor Sun Warrior (`characters/angkor.glb`) | Figure supplied by the project owner, made with Tripo (tripo3d.ai); bones, lighter forms, own sword and metal by `tools/rig_warrior.py` | The project owner must check the terms of the Tripo plan that it was made with before a public release |
 | Fire Mage (`characters/mage.glb`) | Figure supplied by the project owner; bones, own staff and glowing flames by `tools/rig_fire_mage.py` | The project owner must confirm its origin and license before a public release |
+| Coin, diamond, knockout signs (`pictures/icons.png`) | Original, painted by `tools/build_icons.py` | Same as the project |
 | Haunted house (`models/haunted.glb`) | Model supplied by the project owner ("pixellabs haunted house"); door, lighter forms and window light by `tools/make_haunted_house.py`, rooms inside are original | The project owner must confirm its origin and license before a public release |
 | Loading picture (`pictures/loading.png`) and rank badges (`pictures/ranks.png`) | Pictures supplied by the project owner; bar removed by `tools/build_loading.py`, badges cut out by `tools/build_ranks.py` | The project owner must confirm their origin and license before a public release |
 | Map pictures (`maps/`, `content/maps`) | Pictures of the game itself | Belongs to the ToToYo project |
-| All other 3D models: characters, hair, clothes, finishes, ornaments, pets, island, buildings, vehicles, weapons, dragons of light, trees and flowers, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
+| All other 3D models: characters, hair, clothes, finishes, ornaments, island, buildings, vehicles, weapons, dragons of light, trees and flowers, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
 | Painted lobby skies (`content/sky`) | Original, painted by `tools/build_skies.py` | Belongs to the ToToYo project |
 | Faces, eyes, hair strands and embroidery (`textures.bin`) | Original, painted by `tools/build_textures.py`, no photos | Belongs to the ToToYo project |
 | All sounds and the home screen music | Original, calculated by `tools/build_sounds.py`, no recordings | Belongs to the ToToYo project |

@@ -500,7 +500,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
         "entry_save" | "entry_delete" => {
             let (file, kind, entry_id) = (m.str("file"), m.str("kind"), m.str("entry"));
             let file = if file.is_empty() { "catalog-admin.txt" } else { file };
-            if !["finish", "clothes", "hair", "blade", "pet", "sky", "pack", "drop", "season"].contains(&kind) {
+            if !["finish", "clothes", "hair", "blade", "sky", "pack", "drop", "season"].contains(&kind) {
                 return Err("Unknown kind".into());
             }
             if entry_id.is_empty() || entry_id.len() > 24 || !entry_id.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {

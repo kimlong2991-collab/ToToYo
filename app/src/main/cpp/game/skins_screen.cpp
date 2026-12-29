@@ -14,7 +14,7 @@ struct Page {
     Icon icon;
 };
 constexpr Page kPages[] = {{"", Icon::kClose}, {"CLOTHES", Icon::kShirt}, {"HAIR", Icon::kPerson}, {"WEAPON", Icon::kPistol}, {"BLADE", Icon::kSword},
-                           {"RIDE", Icon::kCar}, {"BACKPACK", Icon::kBag}, {"PET", Icon::kPaw}, {"DROP", Icon::kParachute}, {"SKY", Icon::kSky}};
+                           {"RIDE", Icon::kCar}, {"BACKPACK", Icon::kBag}, {"DROP", Icon::kParachute}, {"SKY", Icon::kSky}};
 constexpr const char* kRides[] = {"Car", "Motorcycle"};
 constexpr const char* kFilters[] = {"All qualities", "Rare", "Epic", "Legendary", "Mythic"};
 constexpr float kFinger = 16.0f;  // a finger that moved more than this scrolls and does not tap
@@ -36,7 +36,6 @@ bool Game::pageKind(SkinKind* kind) const {
         case Wardrobe::kBlades: *kind = SkinKind::kBlade; return true;
         case Wardrobe::kRides: *kind = SkinKind::kRide; return true;
         case Wardrobe::kPacks: *kind = SkinKind::kPack; return true;
-        case Wardrobe::kPets: *kind = SkinKind::kPet; return true;
         default: return false;
     }
 }
@@ -47,7 +46,6 @@ bool Game::pageShelf(Shelf* shelf) const {
         case Wardrobe::kHair: *shelf = Shelf::kHair; return true;
         case Wardrobe::kBlades: *shelf = Shelf::kBlade; return true;
         case Wardrobe::kPacks: *shelf = Shelf::kPack; return true;
-        case Wardrobe::kPets: *shelf = Shelf::kPet; return true;
         case Wardrobe::kDrops: *shelf = Shelf::kDrop; return true;
         case Wardrobe::kSkies: *shelf = Shelf::kSky; return true;
         default: return false;
@@ -130,7 +128,7 @@ void Game::drawSkins(Ui& ui) {
     const Rect rail{ui.right() - 118.0f + slide, 118.0f, 118.0f, 758.0f};
     ui.touch("skins rail", {rail.x, rail.y, 0.0f, 0.0f});
     draw.panel(rail, {Color{16, 26, 62, 225}, Color{8, 14, 38, 225}, colors::kLine.withAlpha(0.35f), 2.0f, 8.0f, 0.0f});
-    constexpr int kCount = 9;
+    constexpr int kCount = 8;
     const float step = rail.h / kCount;
     for (int i = 1; i <= kCount; ++i) {
         const Rect r{rail.x + 4.0f, rail.y + step * static_cast<float>(i - 1) + 2.0f, rail.w - 8.0f, step - 4.0f};

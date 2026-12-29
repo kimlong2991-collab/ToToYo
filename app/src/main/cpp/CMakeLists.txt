@@ -61,7 +61,6 @@ add_library(totoyo_game STATIC
     scenes/hero_motion.cpp
     scenes/khmer.cpp
     scenes/lobby_scene.cpp
-    scenes/pets.cpp
     scenes/props.cpp
     scenes/thumbnails.cpp
     scenes/vehicles.cpp

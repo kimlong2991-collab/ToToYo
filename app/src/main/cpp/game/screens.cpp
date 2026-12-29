@@ -338,7 +338,7 @@ void Game::drawPopup(Ui& ui) {
             const bool ready = save_.giftReady(day);
             const int coins = account() ? online_.cfg()["giftCoins"].number() : kDailyGift;
             const int gems = account() ? online_.cfg()["giftDiamonds"].number() : kDailyDiamonds;
-            ui.draw().icon(Icon::kCoin, box.centerX() - 230.0f, box.y + 158.0f, 84.0f, colors::kGold);
+            shine::coin(ui.draw(), box.centerX() - 230.0f, box.y + 158.0f, 84.0f);
             ui.title(format("+%d", coins), box.centerX() - 172.0f, box.y + 158.0f, 66.0f,
                      colors::kGoldLight, Align::kLeft);
             shine::gem(ui.draw(), box.centerX() + 86.0f, box.y + 158.0f, 78.0f);
@@ -482,7 +482,7 @@ void Game::drawSettings(Ui& ui, Rect box) {
     save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
     save_.reloadStyle = row("Reload style", {kReloadNames[0], kReloadNames[1], kReloadNames[2]}, save_.reloadStyle);
     save_.effects = row("Falling petals", {"Off", "On"}, save_.effects ? 1 : 0) == 1;
-    save_.showFps = row("Show FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
+    save_.showFps = row("Ping and FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
     ui.label("Controls", box.x + 48.0f, y + 26.0f, 27.0f);
     if (ui.button("edit controls", "EDIT PLACE, SIZE, OPACITY", {box.x + 340.0f, y, box.w - 388.0f, 52.0f}, colors::kGold, 27.0f)) {
         openPopup(Popup::kControls);
@@ -521,7 +521,7 @@ void Game::drawResult(Ui& ui, Rect box) {
     drawRankChange(ui, {box.x + 40.0f, box.y + 398.0f, box.w - 80.0f, 124.0f});
     const bool gems = rankResult_.diamonds > 0;
     const float x0 = gems ? middle - 210.0f : middle - 70.0f;
-    ui.draw().icon(Icon::kCoin, x0, box.y + 574.0f, 48.0f, colors::kGold);
+    shine::coin(ui.draw(), x0, box.y + 574.0f, 48.0f);
     ui.title(format("+%d", std::max(0, reward_) + rankResult_.coins), x0 + 36.0f, box.y + 574.0f, 46.0f, colors::kGoldLight, Align::kLeft);
     if (gems) {
         shine::gem(ui.draw(), middle + 70.0f, box.y + 574.0f, 46.0f);

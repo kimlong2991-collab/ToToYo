@@ -257,7 +257,9 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     shownHealth_ = Inventory::kFullHealth;
     stepsHeard_ = 0;
     lastTravel_ = Travel::kGround;
-    aimOn_ = throwing_ = tired_ = sprintOn_ = ready_ = false;
+    aimOn_ = throwing_ = tired_ = sprintOn_ = false;
+    countdown_ = 0;
+    sinceKill_ = 100.0f;
     yaw_ = 0.0f;
     pitch_ = -0.12f;
     camera_.verticalDegrees = 55.0f;
@@ -673,14 +675,21 @@ void Match::takeHit(const Hit& hit, float part) {
         netDown(hit.victim, hit.by, hit.gun, (hit.head ? NetEvent::kHead : 0) | (hit.grenade ? NetEvent::kGrenade : 0) | (hit.vehicle ? NetEvent::kVehicle : 0));
     }
     if (hit.by == 0) {
-        ++kills_;
-        battle_.confirmKnockout(hit.head);
+        countKnockout(victim.name, hit.head);
         burst(place, dropStyle_, 14, 3.5f);
     } else if (hit.by > 0) {
         ++bots_.list()[static_cast<std::size_t>(hit.by - 1)].kills;
     }
     cues_.push_back({Sound::kTargetDown, 1.0f, true, place});
-    feed_.push_back({nameOf(hit.by), victim.name, iconFor(hit.gun, hit.grenade, hit.vehicle), hit.by == 0 ? 1 : 0, 0.0f});
+    feed_.push_back({nameOf(hit.by), victim.name, iconFor(hit.gun, hit.grenade, hit.vehicle), hit.by == 0 ? 1 : 0, 0.0f, hit.head});
+}
+
+void Match::countKnockout(const std::string& victim, bool head) {
+    ++kills_;
+    battle_.confirmKnockout(head);
+    lastVictim_ = victim;
+    lastKillHead_ = head;
+    sinceKill_ = 0.0f;
 }
 
 void Match::applyHits() {
@@ -852,6 +861,7 @@ void Match::updateMotes(float stepSeconds) {
         motes_.push_back({Mote::Kind::kPlus, 0, player_.position() + Vec3{std::cos(a) * r, 0.3f + 1.0f * random(), std::sin(a) * r},
                           {0.0f, 0.9f + 0.7f * random(), 0.0f}, 0.05f + 0.05f * random(), 0.0f, 0.8f + 0.4f * random(), a});
     }
+    sinceKill_ += stepSeconds;
     for (Feed& line : feed_) {
         line.age += stepSeconds;
     }
@@ -899,9 +909,6 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     std::vector<Button> buttons = {{MatchButton::kMap, left + 128.0f, 138.0f, 122.0f, 0.0f},
                                    layout_.place(ui, MatchButton::kPause)};
     const Inventory& bag = battle_.bag();
-    if (phase_ == Phase::kWaiting && !ready_) {
-        buttons.push_back({MatchButton::kSkip, ui.width() * 0.5f, 196.0f, 30.0f, 128.0f});
-    }
     // While driving, other jobs take the places of buttons that are not needed.
     const auto instead = [&](MatchButton id, MatchButton of) {
         Button button = layout_.place(ui, of);
@@ -969,13 +976,13 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
     if (phase_ == Phase::kWaiting) {
         waitLeft_ = net_ != nullptr ? static_cast<float>(-net_->clock()) : waitLeft_ - stepSeconds;
-        if (net_ != nullptr && controls_.pressed(MatchButton::kSkip)) {
-            NetEvent e;
-            e.kind = NetEvent::kReady;
-            net_->send(e);
-            ready_ = true;
+        // The last five seconds are heard.
+        const int left = static_cast<int>(std::ceil(waitLeft_));
+        if (left != countdown_ && left > 0 && left <= 5) {
+            cues_.push_back({left == 1 ? Sound::kConfirm : Sound::kClick, 1.0f, false, {}});
         }
-        if (net_ != nullptr ? net_->begun() : waitLeft_ <= 0.0f || controls_.pressed(MatchButton::kSkip)) {
+        countdown_ = left;
+        if (net_ != nullptr ? net_->begun() : waitLeft_ <= 0.0f) {
             controls_.release();
             beginFlight();
             updateCamera(stepSeconds);
@@ -1193,7 +1200,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
                 ++bots_.list()[static_cast<std::size_t>(by - 1)].kills;
             }
             feed_.push_back({endedBy_.empty() ? "Fall" : endedBy_ == "the zone" ? "Zone" : endedBy_, "You",
-                             battle_.lastHurt().grenade ? Icon::kGrenade : gunOf(battle_.lastHurt().gun).section == Section::kMelee ? Icon::kSword : Icon::kRifle, 2, 0.0f});
+                             iconFor(battle_.lastHurt().gun, battle_.lastHurt().grenade, battle_.lastHurt().vehicle), 2, 0.0f, battle_.lastHurt().head});
             if (net_ != nullptr) {
                 const Hit& last = battle_.lastHurt();
                 netDown(0, by > 0 && endedBy_ == nameOf(by) ? by : endedBy_ == "the zone" ? -2 : -1, last.gun,
@@ -2243,7 +2250,7 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
                        y * ui.height(), style);
     }
     // What was picked up, newest at the bottom.
-    float y = ui.height() * 0.5f + 190.0f;
+    float y = ui.height() * 0.5f + (sinceKill_ < 2.6f ? 248.0f : 190.0f);
     for (auto note = battle_.notes().rbegin(); note != battle_.notes().rend(); ++note) {
         const float alpha = std::min(1.0f, (2.6f - note->age) * 2.5f);
         constexpr Icon kIcons[kLootCount] = {Icon::kRifle, Icon::kPistol, Icon::kBullet, Icon::kBullet,
@@ -2479,31 +2486,21 @@ void Match::drawStatus(Ui& ui) const {
     const auto pill = [&](float x, Icon icon, int number, Color color, const char* name) {
         const Rect box{x, 14.0f, 132.0f, 58.0f};
         draw.panel(box, {Color{9, 16, 44, 160}, Color{9, 16, 44, 160}, {}, 0.0f, 6.0f, 0.0f});
-        draw.icon(icon, box.x + 28.0f, box.centerY(), 34.0f, color);
+        if (icon != Icon::kCount) {
+            draw.icon(icon, box.x + 28.0f, box.centerY(), 34.0f, color);
+        }
         ui.label(std::to_string(number), box.x + 82.0f, box.y + 24.0f, 32.0f, colors::kWhite, Align::kCenter, Face::kTitle);
         ui.label(name, box.x + 82.0f, box.y + 47.0f, 15.0f, colors::kSoft, Align::kCenter);
     };
     if (phase_ == Phase::kWaiting) {
         pill(middle + half + 10.0f, Icon::kTarget, battle_.knockedDown(), rgb(0xFF7A6A), "TARGETS");
-        const int here = bots_.joined() + 1;
-        ui.title("Match starts in " + std::to_string(std::max(0, static_cast<int>(std::ceil(waitLeft_)))), middle, 104.0f,
-                 40.0f, colors::kGoldLight);
-        ui.title("Players " + std::to_string(here) + " / " + std::to_string(Bots::kCount + 1), middle, 146.0f, 28.0f, colors::kWhite);
-        if (net_ != nullptr) {
-            const int people = net_->humans();
-            ui.title(std::to_string(people) + (people == 1 ? " real player" : " real players") + (ready_ ? "   Ready! Waiting for the others" : ""), middle, 176.0f + (ready_ ? 14.0f : 70.0f), 25.0f, colors::kGreen);
-        }
-        if (ready_) {
-            return;
-        }
-        const Rect skip{middle - 128.0f, 168.0f, 256.0f, 56.0f};
-        const bool held = controls_.held(MatchButton::kSkip);
-        draw.panel(skip, {held ? colors::kGold : colors::kGoldLight, rgb(0xFFAE00), colors::kWhite, 2.5f, 8.0f, 12.0f});
-        ui.label(net_ != nullptr ? "I AM READY" : "START NOW", skip.centerX(), skip.centerY(), 30.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        drawWaiting(ui);
         return;
     }
     pill(middle - half - 142.0f, Icon::kPerson, fightersAlive(), colors::kGreen, "ALIVE");
-    pill(middle + half + 10.0f, Icon::kTarget, kills_, rgb(0xFF7A6A), "KILLS");
+    pill(middle + half + 10.0f, Icon::kCount, kills_, colors::kWhite, "KILLS");
+    // It jumps when the number goes up.
+    draw.art(Art::kKnockout, middle + half + 39.0f, 42.0f, 50.0f * (1.0f + 0.35f * std::exp(-sinceKill_ * 6.0f)));
     if (player_.travel() == Travel::kPlane) {
         return;
     }
@@ -2525,23 +2522,72 @@ void Match::drawStatus(Ui& ui) const {
     }
 }
 
-// Ping with bars like those of a phone, right of the small map. A big text when the line is gone.
-void Match::drawConnection(Ui& ui) const {
-    if (net_ == nullptr) {
+// While all are on the waiting island: the time that is left, and who is here.
+void Match::drawWaiting(Ui& ui) const {
+    UiRenderer& draw = ui.draw();
+    const float middle = ui.width() * 0.5f;
+    const int left = std::max(0, static_cast<int>(std::ceil(waitLeft_)));
+    const int here = bots_.joined() + 1;
+    const int all = Bots::kCount + 1;
+    const Rect box{middle - 190.0f, 82.0f, 380.0f, 104.0f};
+    const Color back = Color{9, 16, 44, 175};
+    draw.panel(box, {back, Color{9, 16, 44, 120}, colors::kWhite.withAlpha(0.20f), 1.5f, 8.0f, 0.0f});
+    ui.label(left > 0 ? "MATCH STARTS IN" : "GET READY", box.x + 22.0f, 108.0f, 21.0f, colors::kSoft, Align::kLeft, Face::kTitle);
+    char text[16];
+    std::snprintf(text, sizeof(text), "%02d:%02d", left / 60, left % 60);
+    ui.label(text, box.right() - 22.0f, 112.0f, 42.0f, left <= 5 ? rgb(0xFF7A5A) : colors::kGoldLight, Align::kRight, Face::kTitle);
+    // One small light for every place in the match.
+    const float step = (box.w - 44.0f) / static_cast<float>(all);
+    const int people = net_ != nullptr ? net_->humans() : 1;
+    for (int i = 0; i < all; ++i) {
+        const Color c = i < people ? rgb(0x6CF08E) : i < here ? colors::kGoldLight : colors::kWhite.withAlpha(0.20f);
+        draw.panel({box.x + 22.0f + step * static_cast<float>(i), 138.0f, step - 3.0f, 9.0f}, {c, c, {}, 0.0f, 2.0f, 0.0f});
+    }
+    draw.icon(Icon::kPerson, box.x + 32.0f, 166.0f, 22.0f, colors::kWhite);
+    ui.label("Players " + std::to_string(here) + " / " + std::to_string(all), box.x + 50.0f, 166.0f, 21.0f, colors::kWhite);
+    ui.label(net_ == nullptr ? std::string(here < all ? "Waiting..." : "All here") : std::to_string(people) + (people == 1 ? " real player" : " real players"), box.right() - 22.0f, 166.0f, 21.0f,
+             net_ == nullptr ? colors::kSoft : rgb(0x6CF08E), Align::kRight);
+    if (left >= 1 && left <= 5) {
+        // The last seconds, large. Every number falls onto the screen.
+        const float in = static_cast<float>(left) - waitLeft_;
+        const float size = 150.0f * (1.0f + 0.9f * std::exp(-in * 11.0f));
+        const float alpha = std::clamp(in * 9.0f, 0.0f, 1.0f) * std::clamp((1.0f - in) * 4.0f, 0.0f, 1.0f);
+        ui.title(std::to_string(left), middle, 300.0f, size, colors::kGoldLight.withAlpha(alpha));
+    }
+}
+
+// The sign for a knockout of the player: it falls into the picture, shines, and goes.
+void Match::drawKnockout(Ui& ui) const {
+    constexpr float kShown = 2.6f;
+    if (sinceKill_ >= kShown) {
         return;
     }
     UiRenderer& draw = ui.draw();
-    const Color light = !open_ ? rgb(0xFF6A5A) : ping_ <= 80 ? colors::kGreen : ping_ <= 180 ? colors::kGoldLight : rgb(0xFF9A50);
-    const Rect box{ui.left() + 236.0f, 98.0f, 128.0f, 36.0f};
-    draw.panel(box, {Color{9, 16, 44, 160}, Color{9, 16, 44, 160}, {}, 0.0f, 8.0f, 0.0f});
-    const int bars = !open_ ? 0 : ping_ <= 60 ? 4 : ping_ <= 120 ? 3 : ping_ <= 220 ? 2 : 1;
-    for (int i = 0; i < 4; ++i) {
-        const float h = 6.0f + 4.5f * static_cast<float>(i);
-        const Color c = i < bars ? light : colors::kWhite.withAlpha(0.25f);
-        draw.panel({box.x + 12.0f + 8.0f * static_cast<float>(i), box.bottom() - 8.0f - h, 6.0f, h}, {c, c, {}, 0.0f, 1.5f, 0.0f});
+    const float t = sinceKill_;
+    const float alpha = std::clamp(t * 10.0f, 0.0f, 1.0f) * std::clamp((kShown - t) * 3.0f, 0.0f, 1.0f);
+    const float x = ui.width() * 0.5f;
+    const float y = 566.0f;
+    const Color fire = lastKillHead_ ? rgb(0xFFB020) : rgb(0xFF3A2A);
+    draw.setLight(true);
+    draw.glow({x - 14.0f, y - 14.0f, 28.0f, 28.0f}, fire.withAlpha(alpha * (0.30f + 0.5f * std::exp(-t * 5.0f))), 90.0f, 14.0f);
+    // Two streaks of light run to the sides.
+    const float run = 1.0f - std::exp(-t * 7.0f);
+    for (const float side : {-1.0f, 1.0f}) {
+        const float from = x + side * 52.0f;
+        const float to = from + side * 190.0f * run;
+        const Color none = fire.withAlpha(0.0f);
+        const Color full = fire.withAlpha(alpha * 0.75f);
+        draw.quad({{from, y - 2.5f}, {to, y - 0.5f}, {to, y + 0.5f}, {from, y + 2.5f}}, {full, none, none, full});
     }
-    ui.label(open_ ? std::to_string(std::max(1, ping_)) + " ms" : "- ms", box.x + 52.0f, box.centerY(), 22.0f, light, Align::kLeft, Face::kTitle);
-    if (!open_ && !finished()) {
+    draw.setLight(false);
+    draw.art(lastKillHead_ ? Art::kHeadshot : Art::kKnockout, x, y, 104.0f * (1.0f + 1.1f * std::exp(-t * 13.0f)), alpha);
+    ui.title((lastKillHead_ ? "Headshot!  " : "You knocked out  ") + lastVictim_, x, y + 64.0f, 25.0f, colors::kWhite.withAlpha(alpha));
+    ui.title(std::to_string(kills_) + (kills_ == 1 ? " KILL" : " KILLS"), x, y + 94.0f, 30.0f, mix(fire, colors::kWhite, 0.25f).withAlpha(alpha));
+}
+
+// The ping itself is at the bottom of the screen, see Game::drawNetLine.
+void Match::drawConnection(Ui& ui) const {
+    if (net_ != nullptr && !open_ && !finished()) {
         ui.title("Connection lost. Trying again...", ui.width() * 0.5f, 286.0f, 34.0f, rgb(0xFF8A70));
     }
 }
@@ -2552,13 +2598,14 @@ void Match::drawFeed(Ui& ui) const {
         const float alpha = std::min(1.0f, (6.0f - line.age) * 2.0f);
         const float size = 22.0f;
         const float byWidth = ui.font().measure(Face::kBody, size, line.by);
-        const float width = byWidth + ui.font().measure(Face::kBody, size, line.victim) + 88.0f;
+        const float width = byWidth + ui.font().measure(Face::kBody, size, line.victim) + 126.0f;
         const Rect box{ui.right() - width - 4.0f, y - 16.0f, width, 32.0f};
         const Color back = (line.mine == 1 ? Color{120, 84, 10, 255} : line.mine == 2 ? Color{120, 20, 24, 255} : Color{9, 16, 44, 255})
                                .withAlpha(alpha * 0.66f);
         ui.draw().panel(box, {back, back, {}, 0.0f, 5.0f, 0.0f});
         ui.label(line.by, box.x + 14.0f, y, size, (line.mine == 1 ? colors::kGoldLight : colors::kWhite).withAlpha(alpha));
-        ui.draw().icon(line.icon, box.x + byWidth + 44.0f, y, 32.0f, colors::kSoft.withAlpha(alpha));
+        ui.draw().icon(line.icon, box.x + byWidth + 42.0f, y, 32.0f, colors::kSoft.withAlpha(alpha));
+        ui.draw().art(line.head ? Art::kHeadshot : Art::kKnockout, box.x + byWidth + 82.0f, y, 40.0f, alpha);
         ui.label(line.victim, box.right() - 14.0f, y, size, (line.mine == 2 ? colors::kGoldLight : colors::kWhite).withAlpha(alpha),
                  Align::kRight);
         y += 37.0f;
@@ -2609,6 +2656,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     }
     drawCompass(ui);
     drawNoises(ui);
+    drawKnockout(ui);
     drawConnection(ui);
     drawDropMarks(ui, renderer);
     drawMiniMap(ui, (phase_ == Phase::kWaiting ? models.waiting : models.world).mapPicture());
@@ -2666,7 +2714,6 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kRifle2:
             case MatchButton::kPistol:
             case MatchButton::kFists: continue;  // drawn with their ammo
-            case MatchButton::kSkip:
             case MatchButton::kStick:
             case MatchButton::kPick0:
             case MatchButton::kPick1:

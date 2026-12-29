@@ -150,7 +150,7 @@ void LobbyScene::destroy() {
     }
 }
 
-void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet, float aspect, float seconds, const View& view) const {
+void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, float seconds, const View& view) const {
     Camera camera;
     camera.eye = {0.0f, view.high + 0.08f, view.far};
     camera.target = {0.0f, view.high, 0.0f};
@@ -237,14 +237,10 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
             pose.held = isLarge(gun.slot) ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
         }
     }
-    // The pet turns with the finger while pets are chosen, the vehicle stands on the other side.
-    const Mat4 petPlace = Mat4::translation({0.86f, 0.0f, 0.42f}) * Mat4::rotationY(-0.28f + view.petTurn);
+    // The vehicle stands behind.
     const Mat4 ridePlace = Mat4::translation({-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
     const auto drawNear = [&] {
         hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
-        if (view.showPet) {
-            pet.draw(renderer, petPlace, seconds, view.skins != nullptr ? view.skins->pet : nullptr);
-        }
         if (view.vehicles != nullptr && view.showRide) {
             const Vehicle vehicle(view.ride == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, {}, 0.0f);
             view.vehicles->drawAt(renderer, vehicle, ridePlace, view.skins != nullptr ? view.skins->rides[static_cast<std::size_t>(view.ride)] : nullptr);
@@ -271,9 +267,6 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
         renderer.mesh(plaza_, Mat4::identity());
     }
     renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
-    if (view.showPet) {
-        renderer.groundShadow({0.86f, 0.012f, 0.40f}, 0.40f);
-    }
     drawNear();
     drawFar();
     renderer.water(kLake);

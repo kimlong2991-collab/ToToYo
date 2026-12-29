@@ -21,7 +21,7 @@ you made yourself or that are CC0. The repo with these files is public.
 
 A thing with a mistake is left out, everything else works.
 
-## A finish (a skin that fits on guns, clothes, cars, pets, ...)
+## A finish (a skin that fits on guns, clothes, cars, ...)
 
     [finish]
     id=ruby
@@ -77,7 +77,7 @@ Put `yourname.glb` into `characters/` and add:
 `body` is `man` or `woman`. README.md, "Use your own 3D characters", explains what the file needs. The easiest way is
 a figure with the bones of the game (`tools/rig_warrior.py`). Keep it under 8 MB and 50,000 triangles.
 
-## Hair, blades, backpacks, drop styles, pets
+## Hair, blades, backpacks, drop styles
 
     [hair]
     id=lotus
@@ -86,7 +86,7 @@ a figure with the bones of the game (`tools/rig_warrior.py`). Keep it under 8 MB
     accent=#FFB4DC
     price=500
 
-`[blade]` and `[drop]` work in the same way. `[pack]` and `[pet]` also need `like=` with the id of one that is in the game,
+`[blade]` and `[drop]` work in the same way. `[pack]` also needs `like=` with the id of one that is in the game,
 for example `like=dragon` for a backpack.
 
 ## Sky of the lobby
@@ -123,7 +123,7 @@ To go back to the picture inside the app, write `pictures/loading.png` and `pict
 
 ## Things for diamonds
 
-Write `diamonds=300` into a `[finish]`, `[clothes]`, `[blade]`, `[pack]`, `[pet]`, `[hair]`, `[drop]` or `[sky]`. It then costs diamonds, stands in the
+Write `diamonds=300` into a `[finish]`, `[clothes]`, `[blade]`, `[pack]`, `[hair]`, `[drop]` or `[sky]`. It then costs diamonds, stands in the
 DIAMOND SHOP and is in the Diamond Draw, but not in the draw with coins. Phones with version 0.14 do not know diamonds:
 give a `price=` as well (like 3000), or it is free there.
 

@@ -27,7 +27,7 @@ void Game::drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity) {
     UiRenderer& draw = ui.draw();
     const Thumbnails& pictures = gpu_->match.pictures;
     switch (prize.kind) {
-        case Prize::Kind::kCoins: draw.icon(Icon::kCoin, square.centerX(), square.centerY(), square.w * 0.55f, colors::kGold.withAlpha(opacity)); return;
+        case Prize::Kind::kCoins: shine::coin(draw, square.centerX(), square.centerY(), square.w * 0.55f, opacity); return;
         case Prize::Kind::kFinish: pictures.drawFinish(draw, square, prize.item, opacity); return;
         case Prize::Kind::kCharm: pictures.drawCharm(draw, square, prize.item, opacity); return;
         case Prize::Kind::kItem: break;
@@ -35,7 +35,7 @@ void Game::drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity) {
     switch (prize.shelf) {
         case Shelf::kOutfit: pictures.drawItem(draw, square, SkinKind::kOutfit, prize.item, opacity); break;
         case Shelf::kBlade: pictures.drawItem(draw, square, SkinKind::kBlade, prize.item, opacity); break;
-        case Shelf::kPet: pictures.drawItem(draw, square, SkinKind::kPet, prize.item, opacity); break;
+        case Shelf::kPet: draw.icon(Icon::kPaw, square.centerX(), square.centerY(), square.w * 0.5f, colors::kGoldLight.withAlpha(opacity)); break;  // only from an old server
         case Shelf::kPack: pictures.drawPack(draw, square, prize.item, 3, opacity); break;
         case Shelf::kHair: pictures.drawHair(draw, square, prize.item, opacity); break;
         case Shelf::kSky: {
@@ -132,7 +132,7 @@ void Game::drawLucky(Ui& ui) {
     if (gemDraw_) {
         gem(draw, money.x + 38.0f, money.centerY(), 40.0f);
     } else {
-        draw.icon(Icon::kCoin, money.x + 38.0f, money.centerY(), 42.0f, colors::kGold);
+        shine::coin(draw, money.x + 38.0f, money.centerY(), 42.0f);
     }
     ui.label(moneyText(gemDraw_ ? save_.diamonds : save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
 
@@ -223,7 +223,7 @@ void Game::drawLucky(Ui& ui) {
         if (gemDraw_) {
             gem(draw, box.centerX() - 40.0f, box.y + 80.0f, 30.0f);
         } else {
-            draw.icon(Icon::kCoin, box.centerX() - 40.0f, box.y + 80.0f, 32.0f, colors::kGold);
+            shine::coin(draw, box.centerX() - 40.0f, box.y + 80.0f, 32.0f);
         }
         ui.label(std::to_string(coins), box.centerX() - 16.0f, box.y + 80.0f, 28.0f, (gemDraw_ ? save_.diamonds : save_.coins) >= coins ? colors::kGoldLight : rgb(0xFF8A7A), Align::kLeft, Face::kTitle);
     };
@@ -337,7 +337,7 @@ void Game::drawWins(Ui& ui) {
             if (win.fresh && win.prize.kind != Prize::Kind::kCoins) {
                 ui.label("NEW", cx, card.bottom() - 22.0f, 23.0f, colors::kGreen, Align::kCenter, Face::kTitle);
             } else if (win.prize.kind != Prize::Kind::kCoins) {
-                draw.icon(Icon::kCoin, cx - 34.0f, card.bottom() - 22.0f, 24.0f, colors::kGold);
+                shine::coin(draw, cx - 34.0f, card.bottom() - 22.0f, 24.0f);
                 ui.label("+" + std::to_string(win.coins), cx - 16.0f, card.bottom() - 22.0f, 22.0f, colors::kGoldLight, Align::kLeft, Face::kTitle);
             }
         }

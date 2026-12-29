@@ -26,7 +26,6 @@
 #include "render/ui_renderer.h"
 #include "scenes/hero.h"
 #include "scenes/lobby_scene.h"
-#include "scenes/pets.h"
 #include "ui/ui.h"
 
 namespace totoyo {
@@ -72,11 +71,11 @@ private:
         SceneRenderer scene;
         SceneTarget target;
         Hero hero;
-        Pet pet;
         LobbyScene lobby;
         MatchModels match;
         GLuint sky = 0;
         Backdrop backdrop;
+        Backdrop icons;           // coin, diamond and the signs for a knockout
         Backdrop badges;          // all ranks and titles on one sheet
         Backdrop payment;         // the QR code for top-ups, if the download has one
         std::map<std::string, Backdrop> mapCards;  // by the id of the map
@@ -90,7 +89,7 @@ private:
     // A file from the download, or else the one inside the app.
     std::vector<uint8_t> asset(const std::string& name) const;
     // The page of the skins screen.
-    enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kPets, kDrops, kSkies };
+    enum class Wardrobe { kClosed, kOutfits, kHair, kGuns, kBlades, kRides, kPacks, kDrops, kSkies };
 
     void go(Screen next);
     void openPopup(Popup popup);
@@ -147,6 +146,7 @@ private:
     void drawProfile(Ui& ui);
     void drawMoney(Ui& ui);
     void drawConnection(Ui& ui, float x, float y);
+    void drawNetLine(Ui& ui);
     void drawParty(Ui& ui);
     bool homeTile(Ui& ui, std::string_view text, Icon icon, Rect rect, Color light, bool dot);
     void drawModeCard(Ui& ui);

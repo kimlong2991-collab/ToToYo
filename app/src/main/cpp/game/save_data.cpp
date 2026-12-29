@@ -214,7 +214,7 @@ std::string SaveData::toText() const {
         << "wins=" << wins << "\n"
         << "sound=" << sound << "\n"
         << "effects=" << (effects ? 1 : 0) << "\n"
-        << "showFps=" << (showFps ? 1 : 0) << "\n"
+        << "netLine=" << (showFps ? 1 : 0) << "\n"
         << "giftDay=" << lastGiftDay << "\n"
         << "freeDraw=" << lastFreeDraw << "\n"
         << "sinceBest=" << drawsSinceBest << "\n"
@@ -350,7 +350,7 @@ SaveData SaveData::fromText(const std::string& text) {
             save.lookSpeed = limited(0, 2);
         } else if (key == "effects") {
             save.effects = number != 0;
-        } else if (key == "showFps") {
+        } else if (key == "netLine") {
             save.showFps = number != 0;
         } else if (key == "giftDay") {
             save.lastGiftDay = number;

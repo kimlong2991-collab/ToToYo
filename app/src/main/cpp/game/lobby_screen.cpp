@@ -130,12 +130,47 @@ void Game::drawConnection(Ui& ui, float x, float y) {
     }
 }
 
+// Below everything else, left: ping with bars and how many pictures there are in a second.
+void Game::drawNetLine(Ui& ui) {
+    if (screen_ != Screen::kLobby && screen_ != Screen::kMatch) {
+        return;
+    }
+    UiRenderer& draw = ui.draw();
+    const bool match = screen_ == Screen::kMatch;
+    const float y = ui.height() - 13.0f;
+    float x = match ? ui.left() + 26.0f : ui.width() * 0.5f - 36.0f;
+    const auto text = [&](const std::string& words, Color color) {
+        TextStyle style{Face::kBody, 22.0f, color, Align::kLeft, Color{4, 8, 24, 190}, 2.0f};
+        draw.text(words, x, y, style);
+        x += font_.measure(Face::kBody, 22.0f, words);
+    };
+    // The home screen shows the ping beside the money already.
+    if (match && online_.exists()) {
+        const bool good = online_.connected();
+        const int ping = online_.ping();
+        const Color light = !good ? rgb(0xFF6A5A) : ping <= 80 ? rgb(0x6CF08E) : ping <= 180 ? rgb(0xFFDC5A) : rgb(0xFF9A50);
+        const int bars = !good ? 0 : ping <= 60 ? 4 : ping <= 120 ? 3 : ping <= 220 ? 2 : 1;
+        for (int i = 0; i < 4; ++i) {
+            const float h = 5.0f + 3.5f * static_cast<float>(i);
+            const Color c = i < bars ? light : colors::kWhite.withAlpha(0.35f);
+            draw.panel({x - 1.0f, y + 6.5f - h, 6.5f, h + 2.0f}, {Color{4, 8, 24, 150}, Color{4, 8, 24, 150}, {}, 0.0f, 1.5f, 0.0f});
+            draw.panel({x, y + 7.5f - h, 4.5f, h}, {c, c, {}, 0.0f, 1.0f, 0.0f});
+            x += 6.5f;
+        }
+        x += 8.0f;
+        text(!good ? "- ms" : std::to_string(std::max(1, ping)) + " ms", light);
+        x += 22.0f;
+    }
+    const Color color = fpsShown_ >= 50 ? rgb(0x6CF08E) : fpsShown_ >= 28 ? rgb(0xFFDC5A) : rgb(0xFF6A5A);
+    text("FPS " + std::to_string(fpsShown_), color);
+}
+
 void Game::drawMoney(Ui& ui) {
     UiRenderer& draw = ui.draw();
     const float x = ui.left() + 460.0f;
     const Rect money{x, 18.0f, 206.0f, 54.0f};
     glass(draw, money, colors::kGold, 27.0f);
-    draw.icon(Icon::kCoin, money.x + 32.0f, money.centerY(), 42.0f, colors::kGold);
+    shine::coin(draw, money.x + 32.0f, money.centerY(), 42.0f);
     ui.label(moneyText(save_.coins), money.right() - 22.0f, money.centerY(), 29.0f, colors::kWhite, Align::kRight, Face::kTitle);
     const Rect gems{money.right() + 12.0f, 18.0f, 226.0f, 54.0f};
     const Ui::Touch t = ui.touch("top diamonds", gems);
@@ -318,7 +353,7 @@ void Game::drawLobby(Ui& ui) {
     const Ui::Touch t = ui.touch("WARDROBE", all);
     const Rect r = t.held ? all.grown(-4.0f) : all;
     glass(draw, r, rgb(0xC48CFF), 22.0f, t.held);
-    constexpr Icon kInside[] = {Icon::kShirt, Icon::kRifle, Icon::kBag, Icon::kPaw};
+    constexpr Icon kInside[] = {Icon::kShirt, Icon::kRifle, Icon::kBag, Icon::kParachute};
     for (std::size_t i = 0; i < std::size(kInside); ++i) {
         const float px = r.x + 48.0f + 52.0f * static_cast<float>(i);
         draw.setLight(true);
@@ -327,10 +362,10 @@ void Game::drawLobby(Ui& ui) {
         draw.icon(kInside[i], px, r.centerY() + 2.0f * std::sin(seconds_ * 1.8f + static_cast<float>(i)), 40.0f, mix(rgb(0xC48CFF), colors::kWhite, 0.6f));
     }
     ui.label("WARDROBE", r.x + 252.0f, r.centerY() - 14.0f, 34.0f, colors::kWhite, Align::kLeft, Face::kTitle);
-    ui.label("clothes, weapons, pets", r.x + 252.0f, r.centerY() + 20.0f, 18.0f, colors::kSoft);
+    ui.label("clothes, weapons, skins", r.x + 252.0f, r.centerY() + 20.0f, 18.0f, colors::kSoft);
     sweep(draw, r, seconds_ + 1.0f, 5.5f, 0.18f);
     bool fresh = false;
-    for (const char* key : {"outfit/", "hair/", "finish/", "charm/", "blade/", "pack/", "pet/", "drop/", "sky/"}) {
+    for (const char* key : {"outfit/", "hair/", "finish/", "charm/", "blade/", "pack/", "drop/", "sky/"}) {
         fresh = fresh || isNew(key);
     }
     if (fresh) {

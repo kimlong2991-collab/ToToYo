@@ -63,7 +63,7 @@ public:
         : island_(island), waiting_(waiting), islandWays_(island), waitingWays_(waiting) {}
 
     enum class Phase { kWaiting, kPlaying };
-    static constexpr float kWaitSeconds = 32.0f;
+    static constexpr float kWaitSeconds = 25.0f;
 
     // Begins on the waiting island.
     void start(uint32_t seed, int teamSize, BotLevel level);
@@ -75,7 +75,7 @@ public:
     // What the screen shows about the connection.
     void setConnection(int ping, bool open) { ping_ = ping; open_ = open; }
     // More time on the waiting island, for tests.
-    void holdWaiting() { waitLeft_ = 1000.0f; }
+    void holdWaiting(float seconds = 1000.0f) { waitLeft_ = seconds; }
     float lean() const { return lean_; }
     // Ends the waiting: everybody is in the plane.
     void beginFlight();
@@ -170,6 +170,7 @@ private:
         Icon icon = Icon::kRifle;
         int mine = 0;  // 1 the player did it, 2 it was done to the player
         float age = 0.0f;
+        bool head = false;
     };
 
     // Somebody that the radar has found.
@@ -193,6 +194,9 @@ private:
     bool drivenByOther(std::size_t vehicle) const;
     float worldSteps();
     void drawConnection(Ui& ui) const;
+    void drawWaiting(Ui& ui) const;
+    void drawKnockout(Ui& ui) const;
+    void countKnockout(const std::string& victim, bool head);
 
     void parkVehicles();
     void enter(std::size_t vehicle);
@@ -250,7 +254,10 @@ private:
     float sendIn_ = 0.0f;
     int sent_ = 0;
     bool winner_ = false;
-    bool ready_ = false;  // does not want to wait any longer
+    int countdown_ = 0;       // the last second that was heard
+    float sinceKill_ = 100.0f;
+    std::string lastVictim_;
+    bool lastKillHead_ = false;
     int ping_ = 0;
     bool open_ = true;
     int teamSize_ = 1;

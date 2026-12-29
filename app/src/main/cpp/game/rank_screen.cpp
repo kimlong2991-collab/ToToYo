@@ -419,7 +419,7 @@ void Game::drawRankUp(Ui& ui) {
             ui.label(names, x, 646.0f, 28.0f, colors::kWhite.withAlpha(show), Align::kCenter);
         }
         if (r.coins > 0) {
-            draw.icon(Icon::kCoin, x - 190.0f, 702.0f, 50.0f, colors::kGold.withAlpha(show));
+            shine::coin(draw, x - 190.0f, 702.0f, 50.0f, show);
             ui.title("+" + std::to_string(r.coins), x - 156.0f, 702.0f, 42.0f, colors::kGoldLight.withAlpha(show), Align::kLeft);
         }
         gem(draw, x + (r.coins > 0 ? 56.0f : -60.0f), 702.0f, 48.0f, show);

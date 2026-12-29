@@ -178,6 +178,7 @@ void Game::releaseGpu() {
     gpu_->match.pictures.destroy();
     gpu_->backdrop.destroy();
     gpu_->badges.destroy();
+    gpu_->icons.destroy();
     for (auto& card : gpu_->mapCards) {
         card.second.destroy();
     }
@@ -270,7 +271,6 @@ void Game::applyLook() {
     gpu_->hero.build(clothes, kBlades[look.wornOn(Shelf::kBlade)], 2, &kHairs[look.wornOn(Shelf::kHair)]);
     gpu_->hero.useModel(modelOf(clothes));
     forgetModels();
-    gpu_->pet.build(look.wornOn(Shelf::kPet));
 }
 
 void Game::applySky() {
@@ -311,6 +311,8 @@ bool Game::loadStep(int step) {
                 return true;
             }
             gpu_->sceneReady = true;
+            gpu_->icons.show({"pictures/icons.png"}, [this](const std::string& name) { return asset(name); });
+            gpu_->ui.setArt(gpu_->icons.texture());
             return true;
         case 1: applyLook(); return true;
         case 2: gpu_->lobby.build(); return true;
@@ -650,17 +652,14 @@ void Game::drawWorld(float aspect) {
             case Wardrobe::kBlades: goal.far = 3.5f; goal.high = 0.85f; goal.turn = 0.45f; break;
             case Wardrobe::kRides: goal.far = 4.4f; goal.high = 0.92f; goal.shift = 0.10f; break;
             case Wardrobe::kPacks: goal.far = 2.7f; goal.high = 1.20f; goal.turn = 2.65f; break;
-            case Wardrobe::kPets: goal.far = 2.9f; goal.high = 0.50f; goal.shift = -0.88f; break;
         }
         const float soft = 1.0f - std::exp(-stepSeconds_ * 6.0f);
         const auto follow = [soft](float* value, float to) { *value += (to - *value) * soft; };
         follow(&view_.shift, goal.shift);
         follow(&view_.far, goal.far);
         follow(&view_.high, goal.high);
-        const bool pets = wardrobe_ == Wardrobe::kPets;
         const bool rides = wardrobe_ == Wardrobe::kRides;
-        follow(&view_.turn, goal.turn + 1.4f * view_.flash * view_.flash * view_.stage + (pets || rides ? 0.0f : heroTurn_));
-        view_.petTurn = pets ? heroTurn_ : 0.0f;
+        follow(&view_.turn, goal.turn + 1.4f * view_.flash * view_.flash * view_.stage + (rides ? 0.0f : heroTurn_));
         view_.rideTurn = rides ? heroTurn_ : 0.0f;
         // The skins screen is a dark place where only the hero shines.
         const bool stage = wardrobe_ != Wardrobe::kClosed && wardrobe_ != Wardrobe::kSkies && wardrobe_ != Wardrobe::kDrops;
@@ -668,7 +667,6 @@ void Game::drawWorld(float aspect) {
         view_.stage = !stage && view_.stage < 0.02f ? 0.0f : view_.stage;
         view_.flash *= std::exp(-stepSeconds_ * 1.6f);
         view_.showPack = wardrobe_ == Wardrobe::kPacks;
-        view_.showPet = !stage || pets;
         view_.showRide = !stage || rides;
         slashTime_ = wardrobe_ == Wardrobe::kBlades ? std::fmod(slashTime_ + stepSeconds_, 3.6f) : 0.0f;
         view_.slash = std::clamp((slashTime_ - 1.2f) / 1.3f, 0.0f, 1.0f);
@@ -680,7 +678,7 @@ void Game::drawWorld(float aspect) {
         view_.pack = look.wornOn(Shelf::kPack);
         view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : 0;
         view_.ride = rides ? static_cast<int>(item_) : 0;
-        gpu_->lobby.draw(gpu_->scene, gpu_->hero, gpu_->pet, aspect, seconds_, view_);
+        gpu_->lobby.draw(gpu_->scene, gpu_->hero, aspect, seconds_, view_);
     } else if (screen_ == Screen::kMatch) {
         match_.draw(gpu_->scene, gpu_->match, gpu_->hero, aspect, seconds_, sky, gpu_->sky);
     }
@@ -800,8 +798,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     }
     drawToast(ui);
     if (save_.showFps) {
-        ui.label(std::to_string(fpsShown_) + " FPS", ui.width() * 0.5f, 20.0f, 22.0f,
-                 colors::kGreen, Align::kCenter);
+        drawNetLine(ui);
     }
     if (fade_ > 0.0f) {
         cover(Color{4, 7, 20, 255}.withAlpha(fade_));

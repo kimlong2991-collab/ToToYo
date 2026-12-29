@@ -145,12 +145,11 @@ void Match::happened(const NetEvent& e) {
             bots_.setDown(static_cast<std::size_t>(who - 1));
             const Vec3 place = b->body.position() + Vec3{0.0f, 1.0f, 0.0f};
             if (by == 0) {
-                ++kills_;
-                battle_.confirmKnockout((e.flags & NetEvent::kHead) != 0);
+                countKnockout(b->name, (e.flags & NetEvent::kHead) != 0);
                 burst(place, dropStyle_, 14, 3.5f);
             }
             cues_.push_back({Sound::kTargetDown, 1.0f, true, place});
-            feed_.push_back({name, b->name, iconFor(e.gun, (e.flags & NetEvent::kGrenade) != 0, (e.flags & NetEvent::kVehicle) != 0), by == 0 ? 1 : 0, 0.0f});
+            feed_.push_back({name, b->name, iconFor(e.gun, (e.flags & NetEvent::kGrenade) != 0, (e.flags & NetEvent::kVehicle) != 0), by == 0 ? 1 : 0, 0.0f, (e.flags & NetEvent::kHead) != 0});
             break;
         }
         case NetEvent::kLoot:

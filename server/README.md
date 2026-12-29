@@ -43,8 +43,7 @@ Texts for the game may only have English letters: the font of the game has no Kh
 
 ## Matches
 
-A room holds 32 fighters. Players with the same map and team size meet, first those of about the same rank. The room waits 25 seconds, or
-until everybody is ready, then bots fill the free places. One phone moves the bots; if it leaves, another one goes on. The
+A room holds 32 fighters. Players with the same map and team size meet, first those of about the same rank. The room waits 25 seconds, then bots fill the free places. One phone moves the bots; if it leaves, another one goes on. The
 data of a match is about 5 kB per second for each player. The app needs version 0.17.0 for it; older ones still play with bots.
 
 ## Protection

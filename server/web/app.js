@@ -170,7 +170,7 @@ pages.packs = async () => {
 };
 
 // ------------------------------------------------------------------ shop
-const GRADES = ['Rare', 'Epic', 'Legendary', 'Mythic'], KINDS = { outfit: 'Clothes', finish: 'Skins', pack: 'Backpacks', pet: 'Pets', blade: 'Blades', hair: 'Hair', drop: 'Drop styles', sky: 'Skies', charm: 'Ornaments' };
+const GRADES = ['Rare', 'Epic', 'Legendary', 'Mythic'], KINDS = { outfit: 'Clothes', finish: 'Skins', pack: 'Backpacks', blade: 'Blades', hair: 'Hair', drop: 'Drop styles', sky: 'Skies', charm: 'Ornaments' };
 pages.shop = async () => {
   const r = await api('shop'), kind = select('', [['', 'Everything'], ...Object.entries(KINDS)]), q = text('', { placeholder: 'Search' }), on = check('Shop is open', r.on), place = h('div.card'), chosen = new Set();
   const edit = keys => {
@@ -219,14 +219,14 @@ pages.seasons = async () => {
 
 // ------------------------------------------------------------------ skins and items
 const THINGS = {
-  finish: { name: 'Skin for guns, clothes, cars, pets …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'draw_only'] },
+  finish: { name: 'Skin for guns, clothes, cars …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'draw_only'] },
   clothes: { name: 'Clothes', fields: ['name', 'like', 'dress', 'main', 'accent', 'price', 'diamonds', 'power', 'line1', 'line2', 'line3', 'model', 'body'] },
-  pack: { name: 'Backpack', fields: ['name', 'like', 'main', 'accent', 'price', 'diamonds'] }, pet: { name: 'Pet', fields: ['name', 'like', 'main', 'accent', 'price', 'diamonds'] },
+  pack: { name: 'Backpack', fields: ['name', 'like', 'main', 'accent', 'price', 'diamonds'] },
   blade: { name: 'Blade', fields: ['name', 'main', 'accent', 'price', 'diamonds'] }, hair: { name: 'Hair color', fields: ['name', 'main', 'accent', 'price', 'diamonds'] }, drop: { name: 'Drop style', fields: ['name', 'main', 'accent', 'price', 'diamonds'] },
   sky: { name: 'Sky of the lobby', fields: ['name', 'picture', 'main', 'accent', 'price', 'diamonds'] },
 };
 const LABELS = { name: 'Name', quality: 'Grade', price: 'Price in coins (0: free)', diamonds: 'Price in diamonds (0: coins)', pattern: 'Pattern', dark: 'Dark color', main: 'Main color', light: 'Light color', accent: 'Second color', size: 'Size of the pattern', metal: 'Metal, 0 to 1', dragon: 'Dragon of light', body: 'Body', draw_only: 'Only in the Lucky Draw', like: 'Shape of', dress: 'Covered with skin', power: 'Power', line1: 'Story, line 1', line2: 'Line 2', line3: 'Line 3', model: 'Own 3D model (characters/NAME.glb)', picture: 'Picture (sky/NAME.png)' };
-const SHAPES = { clothes: [['angkor', 'Man: Sun Warrior'], ['mage', 'Man: Fire Warlord'], ...['crimson', 'azure', 'jade', 'ink', 'sakura', 'gold', 'captain', 'snow', 'lotus', 'phoenix'].map(i => [i, 'Man: ' + i]), ['angel', 'Woman: Snow Angel'], ['firemage', 'Woman: Fire Mage']], pack: ['dragon', 'ranger', 'frost', 'volt', 'amethyst', 'bunny', 'panda', 'cat'], pet: ['fox', 'panda', 'owl'] };
+const SHAPES = { clothes: [['angkor', 'Man: Sun Warrior'], ['mage', 'Man: Fire Warlord'], ...['crimson', 'azure', 'jade', 'ink', 'sakura', 'gold', 'captain', 'snow', 'lotus', 'phoenix'].map(i => [i, 'Man: ' + i]), ['angel', 'Woman: Snow Angel'], ['firemage', 'Woman: Fire Mage']], pack: ['dragon', 'ranger', 'frost', 'volt', 'amethyst', 'bunny', 'panda', 'cat'] };
 pages.skins = async () => {
   const [r, shop] = await Promise.all([api('entries'), api('shop')]), list = r.list.filter(e => THINGS[e.kind]);
   const edit = (e, fresh) => {

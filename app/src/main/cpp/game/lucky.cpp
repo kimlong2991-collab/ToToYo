@@ -65,6 +65,9 @@ const std::vector<Prize>& LuckyDraw::prizes() {
         }
         for (std::size_t s = 0; s < kShelfCount; ++s) {
             const auto shelf = static_cast<Shelf>(s);
+            if (shelf == Shelf::kPet) {
+                continue;  // there are no pets any more
+            }
             for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
                 const int price = itemsOn(shelf).items[i].price;
                 if (price > 0 && !itemsOn(shelf).items[i].closed) {

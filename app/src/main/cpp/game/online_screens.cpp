@@ -492,7 +492,11 @@ void Game::drawEvents(Ui& ui) {
         if (kind == "gift" || kind == "bonus") {
             gem(draw, r.x + 90.0f, r.centerY(), 84.0f);
         } else {
-            draw.icon(kind == "sale" ? Icon::kCart : kind == "points" ? Icon::kStar : kind == "coins" ? Icon::kCoin : Icon::kHorn, r.x + 90.0f, r.centerY(), 84.0f, colors::kGoldLight);
+            if (kind == "coins") {
+                shine::coin(draw, r.x + 90.0f, r.centerY(), 90.0f);
+            } else {
+            draw.icon(kind == "sale" ? Icon::kCart : kind == "points" ? Icon::kStar : Icon::kHorn, r.x + 90.0f, r.centerY(), 84.0f, colors::kGoldLight);
+            }
         }
         ui.title(e["title"].text(), r.x + 186.0f, r.y + 44.0f, 40.0f, colors::kWhite, Align::kLeft);
         ui.label(e["text"].text(), r.x + 186.0f, r.y + 88.0f, 26.0f, colors::kSoft);

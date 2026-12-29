@@ -35,6 +35,9 @@ struct PanelStyle {
     float slant = 0.0f;  // how far the top edge leans to the right
 };
 
+// Painted signs, all on one sheet (see tools/build_icons.py).
+enum class Art { kCoin, kDiamond, kKnockout, kHeadshot };
+
 enum class Align { kLeft, kCenter, kRight };
 
 struct TextStyle {
@@ -67,6 +70,9 @@ public:
     // y is the middle of the capital letters.
     void text(std::string_view text, float x, float y, const TextStyle& style);
     void icon(Icon icon, float centerX, float centerY, float size, Color color);
+    // The sheet stays bound all the time, so these cost no more than letters.
+    void setArt(GLuint texture) { art_ = texture; }
+    void art(Art art, float centerX, float centerY, float size, float opacity = 1.0f);
     // Texture for the next pictures. Changing it often in one frame costs time.
     void setPicture(GLuint texture);
     // u and v go from 0 to 1. A see-through color makes the picture see-through too.
@@ -99,6 +105,7 @@ private:
     GLuint indexBuffer_ = 0;
     GLuint atlas_ = 0;
     GLuint picture_ = 0;
+    GLuint art_ = 0;
     bool light_ = false;
     std::vector<Vertex> vertices_;
     float pixelsPerUnit_ = 1.0f;

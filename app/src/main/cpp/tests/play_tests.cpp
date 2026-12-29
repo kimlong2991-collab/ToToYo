@@ -521,7 +521,7 @@ int main(int argc, char** argv) {
     // Buy and wear an outfit. The pages are on the right, then the things, then their finishes.
     const auto item = [&](int place) { player.tap(-253.0f, 253.0f + 134.0f * static_cast<float>(place)); };
     const auto finish = [&](int place) { player.tap(-599.0f, 349.0f + 208.0f * static_cast<float>(place)); };
-    const auto page = [&](int place) { player.tap(-83.0f, 118.0f + 84.2f * (static_cast<float>(place) + 0.5f)); };
+    const auto page = [&](int place) { player.tap(-83.0f, 118.0f + 94.75f * (static_cast<float>(place) + 0.5f)); };
     const auto back = [&] {
         game.backPressed();
         player.wait(0.8f);
@@ -668,12 +668,12 @@ int main(int argc, char** argv) {
 
     // Drop styles. Skies are free once the data is there.
     wardrobe();
-    page(7);
+    page(6);
     player.wait(0.8f);
     player.picture("31-drop-style");
     back();
     wardrobe();
-    page(8);
+    page(7);
     player.wait(0.8f);
     player.tap(-385.0f, 707.0f);
     player.tap(-385.0f, 825.0f);
@@ -961,8 +961,15 @@ int main(int argc, char** argv) {
     CHECK_NEAR(battle.bag().health(), 175.0f);
 
     // Out of the plane, down to the island.
-    // START NOW ends the waiting. Nothing from the practice is kept.
+    // The waiting ends by itself, a touch does not end it. Nothing from the practice is kept.
     player.tap(middle, 196.0f);
+    CHECK(game.match().phase() == Match::Phase::kWaiting);
+    game.match().holdWaiting(3.4f);
+    player.wait(0.6f);
+    player.picture("11-countdown");
+    for (float t = 0.0f; t < 5.0f && game.match().phase() == Match::Phase::kWaiting; t += 0.1f) {
+        player.wait(0.1f);
+    }
     CHECK(game.match().phase() == Match::Phase::kPlaying);
     CHECK(!battle.bag().owns(Slot::kMain) && battle.bag().health() == Inventory::kFullHealth);
     CHECK(game.match().fightersAlive() == 32);
@@ -1063,7 +1070,8 @@ int main(int argc, char** argv) {
     CHECK(game.screen() == Screen::kMatch);
     CHECK(!game.match().eliminated() && battle.bag().health() == Inventory::kFullHealth);
     // The last one on the island wins.
-    player.tap(middle, 196.0f);
+    game.match().holdWaiting(0.0f);
+    player.wait(0.1f);
     game.match().player().placeOnGround(game.world(), 20.0f, 40.0f);
     player.keepAlive = true;
     player.wait(0.6f);
@@ -1095,7 +1103,8 @@ int main(int argc, char** argv) {
         player.wait(0.1f);
     }
     player.wait(0.5f);
-    player.tap(middle, 196.0f);
+    game.match().holdWaiting(0.0f);
+    player.wait(0.1f);
     CHECK(game.match().phase() == Match::Phase::kPlaying);
     game.backPressed();
     player.wait(0.2f);

@@ -19,8 +19,7 @@ constexpr int kFirstScope = 10;
 int firstGun() { return kGearCount + static_cast<int>(kPacks.size()) * 3; }
 int firstOutfit() { return firstGun() + static_cast<int>(kGunCount) - 1; }
 int firstBlade() { return firstOutfit() + static_cast<int>(kOutfits.size()); }
-int firstPet() { return firstBlade() + static_cast<int>(kBlades.size()); }
-int firstRide() { return firstPet() + static_cast<int>(kPets.size()); }
+int firstRide() { return firstBlade() + static_cast<int>(kBlades.size()); }
 int firstFeature() { return firstRide() + 2; }
 int firstFinish() { return firstFeature() + 5; }
 int firstCharm() { return firstFinish() + static_cast<int>(kFinishes.size()); }
@@ -71,8 +70,8 @@ Thumbnails::Look Thumbnails::lookOf(SkinKind kind, std::size_t item) {
         case SkinKind::kGun: return lookOfGun(static_cast<int>(item));
         case SkinKind::kOutfit: return {{0.0f, 1.47f, 0.0f}, 0.36f, 0.42f, 0.02f};
         case SkinKind::kBlade: return {{0.0f, 0.44f, 0.0f}, 0.64f, 0.0f, 0.0f};
-        case SkinKind::kPet: return {{0.0f, 0.34f, 0.0f}, 0.42f, 0.45f, 0.08f};
         case SkinKind::kRide: return item == 0 ? Look{{0.0f, 0.86f, 0.0f}, 1.62f, 0.85f, 0.20f} : Look{{0.0f, 0.60f, 0.0f}, 0.92f, 1.05f, 0.14f};
+        case SkinKind::kPet:
         case SkinKind::kPack: break;
     }
     const float height = GearModels::kPackHeight[2];
@@ -243,7 +242,6 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
 bool Thumbnails::buildSome(SceneRenderer& renderer, const ModelOf& modelOf) {
     const auto outfits = static_cast<int>(kOutfits.size());
     const auto blades = static_cast<int>(kBlades.size());
-    const auto pets = static_cast<int>(kPets.size());
     if (built_ < outfits) {
         Hero hero;
         const auto id = static_cast<std::size_t>(built_);
@@ -263,15 +261,9 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const ModelOf& modelOf) {
         render(renderer, small_, firstBlade() + id, lookOf(SkinKind::kBlade, 0),
                [&](const Mat4& place) { blade.draw(renderer, place * Mat4::translation({0.0f, 0.44f, 0.0f}) * Mat4::rotationZ(-0.75f) * Mat4::translation({0.0f, -0.44f, 0.0f}), nullptr); });
         blade.destroy();
-    } else if (built_ < outfits + blades + pets) {
-        const int id = built_ - outfits - blades;
-        Pet pet;
-        pet.build(static_cast<std::size_t>(id));
-        render(renderer, small_, firstPet() + id, lookOf(SkinKind::kPet, 0), [&](const Mat4& place) { pet.draw(renderer, place, 1.0f); });
-        pet.destroy();
-    } else if (built_ < outfits + blades + pets + static_cast<int>(kHairs.size())) {
+    } else if (built_ < outfits + blades + static_cast<int>(kHairs.size())) {
         // From the side, so that the long hair and its color can be seen.
-        const int id = built_ - outfits - blades - pets;
+        const int id = built_ - outfits - blades;
         Hero hero;
         hero.build(kOutfits[8], kBlades[0], 2, &kHairs[static_cast<std::size_t>(id)]);
         HeroPose pose;
@@ -305,11 +297,8 @@ void Thumbnails::dressUp(SceneRenderer& renderer, const GearModels& gear, const 
 }
 
 void Thumbnails::showFinishes(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const Hero& hero, SkinKind kind, std::size_t item) {
-    Pet pet;
     BladeModel blade;
-    if (kind == SkinKind::kPet) {
-        pet.build(item);
-    } else if (kind == SkinKind::kBlade) {
+    if (kind == SkinKind::kBlade) {
         blade.build(kBlades[item]);
     }
     Look look = lookOf(kind, item);
@@ -334,8 +323,6 @@ void Thumbnails::showFinishes(SceneRenderer& renderer, const GearModels& gear, c
                 HeroPose pose;
                 pose.bladeInHand = true;
                 hero.draw(renderer, place, pose, nullptr, &skins);
-            } else if (kind == SkinKind::kPet) {
-                pet.draw(renderer, place, 1.0f, finish);
             } else if (kind == SkinKind::kBlade) {
                 blade.draw(renderer, lying, finish);
             } else if (kind == SkinKind::kGun && gunOf(static_cast<int>(item)).slot == Slot::kMelee) {
@@ -345,7 +332,6 @@ void Thumbnails::showFinishes(SceneRenderer& renderer, const GearModels& gear, c
             }
         });
     }
-    pet.destroy();
     blade.destroy();
 }
 
@@ -389,7 +375,7 @@ void Thumbnails::drawItem(UiRenderer& ui, Rect square, SkinKind kind, std::size_
         case SkinKind::kPack: drawPack(ui, square, item, 3, opacity); break;
         case SkinKind::kOutfit: cell(ui, square, firstOutfit() + id, opacity); break;
         case SkinKind::kBlade: cell(ui, square, firstBlade() + id, opacity); break;
-        case SkinKind::kPet: cell(ui, square, firstPet() + id, opacity); break;
+        case SkinKind::kPet: break;
         case SkinKind::kRide: cell(ui, square, firstRide() + id, opacity); break;
     }
 }

@@ -169,7 +169,7 @@ void Game::stepPlay(float stepSeconds) {
 std::string Game::seenFile() const { return host_.saveFile() + ".seen"; }
 
 std::string Game::pageKeyOf(Wardrobe page) {
-    constexpr const char* kKeys[] = {"", "outfit/", "hair/", "finish/", "blade/", "ride/", "pack/", "pet/", "drop/", "sky/"};
+    constexpr const char* kKeys[] = {"", "outfit/", "hair/", "finish/", "blade/", "ride/", "pack/", "drop/", "sky/"};
     return kKeys[static_cast<int>(page)];
 }
 
@@ -203,6 +203,9 @@ std::vector<std::string> Game::everything() const {
     std::vector<std::string> all{"list"};
     for (std::size_t s = 0; s < kShelfCount; ++s) {
         const auto shelf = static_cast<Shelf>(s);
+        if (shelf == Shelf::kPet) {
+            continue;
+        }
         for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
             if (!itemsOn(shelf).items[i].closed) {
                 all.push_back(itemKey(shelf, i));

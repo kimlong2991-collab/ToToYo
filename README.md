@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.17.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.18.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -12,8 +12,7 @@ follow their team. Solo, duo and squad work.
 parties, events, sales, seasons, diamond packs and an admin page. Money, prizes and rank points are then decided by the server.
 
 **Real players.** With an account START looks for other players of about the same rank on the same map and team size. All meet on the
-waiting island for 25 seconds, and bots fill the free places. The bots are stronger in higher ranks. A party plays as one team. The
-small map shows the ping. Who loses the connection has 25 seconds to come back. Every phone moves its own fighter, one phone moves the
+waiting island for 25 seconds, and bots fill the free places. The bots are stronger in higher ranks. A party plays as one team. The ping and the pictures per second are at the bottom of the screen. Who loses the connection has 25 seconds to come back. Every phone moves its own fighter, one phone moves the
 bots, and the server passes everything on, checks speed, shots and damage for what is possible, and decides place and prizes.
 
 **Maps.** Lighthouse Island and the large Haunted Forest are in the app. The Forest is more than one kilometer wide, with thick woods,
@@ -43,12 +42,12 @@ Sunny Farm and Lotus Lake. Lotus Lake lies north of the town, with lotus on the 
 along the streets. Petals fall below the trees and lie on the ground.
 
 **Skins.** The WARDROBE button in the lobby opens pages for clothes, hair, weapons, blades, rides,
-backpacks, pets, drop styles and skies. There are 21 finishes in four qualities. A finish that you
+backpacks, drop styles and skies. There are 21 finishes in four qualities. A finish that you
 own can be put on one thing or on everything. Weapons can also carry an ornament.
 
 **Characters.** There are two, and the wardrobe changes between them. The man has short hair, a jacket over
 trousers, eleven clothes and nine hair colors, or he is the Angkor Sun Warrior with a gold crown, long hair and a naga sword. The woman is Snow Angel with cat ears, wings and a tail, or the
-Fire Mage with a hood, a robe of flames and a black staff. Each has own clothes, hair colors are for the man; guns, blades, backpacks, pets and vehicles are for both. A finger turns the character freely.
+Fire Mage with a hood, a robe of flames and a black staff. Each has own clothes, hair colors are for the man; guns, blades, backpacks and vehicles are for both. A finger turns the character freely.
 
 **AK-47 Golden Naga and QBZ Moon Lotus.** Two gun skins with an own body for all five rifles of the section AR. On other
 things they are a finish. They come only from the Lucky Draw.

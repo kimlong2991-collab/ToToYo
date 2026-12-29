@@ -518,7 +518,7 @@ fn draw(s: &mut State, id: u32, gems: bool, count: i64, m: &J) -> Result<J, Stri
             quality += 1;
         }
         *since = if quality >= 2 { 0 } else { *since + 1 };
-        let fitting: Vec<(&String, &Item)> = s.items.iter().filter(|(k, i)| i.price > 0 && i.quality == quality && i.open(at) && (gems || i.diamonds == 0) && !drawn.contains(k)).collect();
+        let fitting: Vec<(&String, &Item)> = s.items.iter().filter(|(k, i)| i.price > 0 && !k.starts_with("pet/") && i.quality == quality && i.open(at) && (gems || i.diamonds == 0) && !drawn.contains(k)).collect();
         // Coins are one more thing among the rare ones.
         let coins = quality == 0 || fitting.is_empty();
         let pick = crypt::random_below((fitting.len() + coins as usize) as u32) as usize;
@@ -545,7 +545,7 @@ fn draw(s: &mut State, id: u32, gems: bool, count: i64, m: &J) -> Result<J, Stri
 fn buy(s: &mut State, id: u32, m: &J) -> Result<J, String> {
     let key = m.str("key").to_string();
     let item = s.items.get(&key).cloned().ok_or("This is not for sale.")?;
-    if !s.cfg.on("shop") || !item.open(now()) || item.draw_only {
+    if !s.cfg.on("shop") || key.starts_with("pet/") || !item.open(now()) || item.draw_only {
         return Err("This is not for sale right now.".into());
     }
     let (price, diamonds) = s.price(&item, s.event("sale", 0));

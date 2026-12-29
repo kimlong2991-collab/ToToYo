@@ -17,7 +17,7 @@ void Game::drawPrice(Ui& ui, int price, int diamonds, float right, float y, floa
     if (diamonds > 0) {
         gem(ui.draw(), x, y, size * 1.05f);
     } else {
-        ui.draw().icon(Icon::kCoin, x, y, size * 1.1f, colors::kGold);
+        shine::coin(ui.draw(), x, y, size * 1.1f);
     }
 }
 
@@ -168,7 +168,7 @@ void Game::lookAt(const Prize& thing) {
         applyLook();
         return;
     }
-    constexpr Wardrobe kPagesOf[kShelfCount] = {Wardrobe::kOutfits, Wardrobe::kBlades, Wardrobe::kPets, Wardrobe::kSkies, Wardrobe::kPacks, Wardrobe::kDrops, Wardrobe::kHair};
+    constexpr Wardrobe kPagesOf[kShelfCount] = {Wardrobe::kOutfits, Wardrobe::kBlades, Wardrobe::kClosed, Wardrobe::kSkies, Wardrobe::kPacks, Wardrobe::kDrops, Wardrobe::kHair};
     if (thing.shelf == Shelf::kOutfit) {
         save_.woman = kOutfits[thing.item].woman;
         store();

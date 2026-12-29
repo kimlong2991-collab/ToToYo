@@ -42,7 +42,7 @@ struct SaveData {
     int offered = 0;                              // the newest download that was offered
     int lookSpeed = 1;                            // 0 slow, 1 normal, 2 fast
     bool effects = true;
-    bool showFps = false;
+    bool showFps = true;                          // with the ping, at the bottom
     int64_t lastGiftDay = -1;
     std::map<std::string, std::size_t> skins;     // like "gun/1" to a place in kFinishes
     std::size_t charm = 0;                        // a place in kCharms

@@ -11,6 +11,7 @@ constexpr std::size_t kMostQuads = 4096;
 constexpr float kShapeMode = 0.0f;
 constexpr float kTextMode = 1.0f;
 constexpr float kPictureMode = 2.0f;
+constexpr float kArtMode = 3.0f;
 
 constexpr char kVertexShader[] = R"(#version 300 es
 layout(location = 0) in vec2 aPosition;
@@ -43,13 +44,14 @@ flat in vec4 vShape;
 flat in vec2 vMode;
 uniform sampler2D uAtlas;
 uniform sampler2D uPicture;
+uniform sampler2D uArt;
 out vec4 fragColor;
 void main() {
     // 4 is added to the mode for things that only give light.
     float light = step(3.5, vMode.y);
     float mode = vMode.y - 4.0 * light;
     if (mode > 1.5) {
-        vec4 c = texture(uPicture, vPlace) * vColor;
+        vec4 c = (mode > 2.5 ? texture(uArt, vPlace) : texture(uPicture, vPlace)) * vColor;
         fragColor = vec4(c.rgb * c.a, c.a * (1.0 - light));
         return;
     }
@@ -175,6 +177,9 @@ void UiRenderer::flush() {
     program_.set("uScreen", width_, height_);
     program_.set("uAtlas", 0);
     program_.set("uPicture", 1);
+    program_.set("uArt", 2);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, art_);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, picture_);
     glActiveTexture(GL_TEXTURE0);
@@ -304,6 +309,23 @@ void UiRenderer::picture(Rect rect, float u0, float v0, float u1, float v1, Colo
     };
     add({corner(rect.x, rect.y, u0, v0), corner(rect.right(), rect.y, u1, v0),
          corner(rect.right(), rect.bottom(), u1, v1), corner(rect.x, rect.bottom(), u0, v1)});
+}
+
+void UiRenderer::art(Art art, float centerX, float centerY, float size, float opacity) {
+    if (art_ == 0) {
+        return;
+    }
+    const float k = pixelsPerUnit_;
+    const float half = size * 0.5f;
+    const auto id = static_cast<int>(art);
+    const float u = static_cast<float>(id % 2) * 0.5f;
+    const float v = static_cast<float>(id / 2) * 0.5f;
+    const Color color = Color{}.withAlpha(opacity);
+    const auto corner = [&](float x, float y, float right, float down) {
+        return Vertex{x * k, y * k, u + right * 0.5f, v + down * 0.5f, color, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kArtMode};
+    };
+    add({corner(centerX - half, centerY - half, 0.0f, 0.0f), corner(centerX + half, centerY - half, 1.0f, 0.0f),
+         corner(centerX + half, centerY + half, 1.0f, 1.0f), corner(centerX - half, centerY + half, 0.0f, 1.0f)});
 }
 
 void UiRenderer::pictureCircle(float centerX, float centerY, float radius, float u, float v,

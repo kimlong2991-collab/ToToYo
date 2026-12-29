@@ -89,6 +89,7 @@ constexpr std::array<Item, 3> kFirstBlades{{
     {"volt", "Volt Blade", 400, rgb(0x2A2412), rgb(0xFFD42E)},
 }};
 
+// Pets are not in the game any more. Accounts may still own them, so their names stay known.
 constexpr std::array<Item, 3> kFirstPets{{
     {"fox", "Yuki the Fox", 0, rgb(0xF6F2F2), rgb(0xE23A3A)},
     {"panda", "Bao the Panda", 800, rgb(0xF7F4EE), rgb(0x24242C)},

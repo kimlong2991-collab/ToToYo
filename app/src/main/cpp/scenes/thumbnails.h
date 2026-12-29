@@ -10,7 +10,6 @@
 #include "game/save_data.h"
 #include "scenes/gear.h"
 #include "scenes/hero.h"
-#include "scenes/pets.h"
 #include "scenes/vehicles.h"
 
 namespace totoyo {
@@ -20,12 +19,12 @@ class Thumbnails {
 public:
     // All things that never change. The finishes of the player come with dressUp.
     void build(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles);
-    // One portrait or pet for each call, because these models are made only for the picture.
+    // One portrait for each call, because these models are made only for the picture.
     // Returns true when all are there.
     bool buildSome(SceneRenderer& renderer, const ModelOf& modelOf);
     void destroy();
 
-    // Draws weapons, backpacks, pets and vehicles again with the finishes that are on them.
+    // Draws weapons, backpacks and vehicles again with the finishes that are on them.
     void dressUp(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save);
     // Large pictures of one thing with every finish. hero wears the outfit.
     void showFinishes(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const Hero& hero, SkinKind kind, std::size_t item);

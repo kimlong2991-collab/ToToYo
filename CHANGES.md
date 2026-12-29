@@ -1,5 +1,19 @@
 # Changes
 
+## 0.18.0
+
+- No button to begin a match any more. All wait on the island for 25 seconds: a clock, the number of players, and a large count for the last five seconds with sound.
+- Ping (ms) and FPS are at the bottom of the screen during a match. The setting "Ping and FPS" hides them.
+- New painted icons: coin, diamond, knockout, headshot. A large sign shows every knockout of the player.
+- Pets are gone from the game, the shop, the draws and the admin page. What accounts own stays saved.
+
+**New files:** `tools/build_icons.py`, `assets/pictures/icons.png`. **Removed:** `scenes/pets.*`.
+
+**Changed files:** `render/ui_renderer.*`, `game/match.*`, `game/match_net.cpp`, `game/shine.h`, `game/lobby_screen.cpp`, `game/skins_screen.cpp`,
+`game/shop_screen.cpp`, `game/lucky*.cpp`, `game/rank_screen.cpp`, `game/online_screens.cpp`, `game/screens.cpp`, `game/play_online.cpp`, `game/account.cpp`,
+`game/save_data.*`, `game/game.*`, `game/catalog.h`, `scenes/lobby_scene.*`, `scenes/thumbnails.*`, `ui/match_controls.h`, `CMakeLists.txt`, the tests,
+`server/src/{play,admin}.rs`, `server/web/app.js`.
+
 ## 0.17.0
 
 - New: matches with real players and bots together, by rank. Needs the new server. Without it everybody plays with bots as before.

@@ -69,18 +69,8 @@ inline void seal(UiRenderer& draw, float x, float y, float radius, float turn, C
     }
 }
 
-// The diamond of the game: a cut stone with light and dark sides.
-inline void gem(UiRenderer& draw, float x, float y, float size, float opacity = 1.0f) {
-    const float s = size * 0.5f;
-    const auto at = [&](float px, float py) { return Point2{x + px * s, y + py * s}; };
-    const auto c = [opacity](uint32_t hex) { return rgb(hex).withAlpha(opacity); };
-    draw.polygon({at(-0.62f, -0.82f), at(0.62f, -0.82f), at(1.0f, -0.22f), at(0.0f, 1.0f), at(-1.0f, -0.22f)}, c(0x1A62D8));
-    draw.polygon({at(-0.55f, -0.72f), at(-0.20f, -0.72f), at(-0.42f, -0.22f), at(-0.88f, -0.22f)}, c(0xA8ECFF));
-    draw.polygon({at(-0.20f, -0.72f), at(0.20f, -0.72f), at(0.42f, -0.22f), at(-0.42f, -0.22f)}, c(0xE8FBFF));
-    draw.polygon({at(0.20f, -0.72f), at(0.55f, -0.72f), at(0.88f, -0.22f), at(0.42f, -0.22f)}, c(0x7AD4FF));
-    draw.polygon({at(-0.86f, -0.14f), at(-0.42f, -0.14f), at(-0.04f, 0.84f)}, c(0x58BCFF));
-    draw.polygon({at(-0.38f, -0.14f), at(0.38f, -0.14f), at(0.0f, 0.88f)}, c(0x9CE4FF));
-    draw.polygon({at(0.42f, -0.14f), at(0.86f, -0.14f), at(0.04f, 0.84f)}, c(0x2E8CF4));
-}
+// The money of the game.
+inline void gem(UiRenderer& draw, float x, float y, float size, float opacity = 1.0f) { draw.art(Art::kDiamond, x, y, size * 1.16f, opacity); }
+inline void coin(UiRenderer& draw, float x, float y, float size, float opacity = 1.0f) { draw.art(Art::kCoin, x, y, size * 1.06f, opacity); }
 
 }  // namespace totoyo::shine
