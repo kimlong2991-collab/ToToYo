@@ -1,5 +1,24 @@
 # Changes
 
+## 0.24.0
+
+- New: a giant turtle to ride instead of car and motorcycle. Six legs walk and run with the real way on the ground, the long neck looks into the curve, it breathes, lamps and plants swing. Heavy steps, dust under the feet, white water. It climbs over low things and swims through rivers. The hero sits on a saddle and holds the reins. All ride skins fit on it.
+- New: the sailing ship is the one from the file of the project owner, with sails that fill and flags that beat. Smoke clouds lie over the map below it.
+- New: all men have the new 3D head with long hair that moves. The hair colors of the wardrobe work on it.
+- Item list: rounds for the gun in the hands are green, for the other guns blue.
+- New setting "Smart auto pick" (off at first): useful things come into the bag by themselves: rounds for the own guns, a first gun, a better bag or scope, some things to heal. What the player put down stays there.
+- New setting "Aim": Normal is without help. Help 10% and Help 20% turn the view that small part of the way to an enemy near the middle, never all the way and never through walls.
+- Much more on the ground: also outside of houses, along roads and in the wild, and often two things together.
+- The bag has a bar from 0 to 100% on its button and in the backpack screen. It turns gold, then red and beats when the bag is full.
+- Faster with many players: the Fire Mage had only one very heavy form, now it has three. Only the nearest fighters are fine, a crowd has fewer shadows, the own shadow uses a simple form. In a test with 31 fighters around the hero there are 60% fewer triangles to draw.
+- Real players meet only players with the same version.
+
+**New files:** `tools/glb_kit.py`, `tools/rig_turtle.py`, `tools/make_ship.py`, `tools/rig_head.py`, `tools/add_lods.py`; data: `characters/male_head.glb`, `models/turtle.glb`, `models/ship.glb`.
+
+**Changed files:** `world/vehicle.*`, `world/world_map.*`, `scenes/vehicles.*`, `scenes/magic.*`, `scenes/hero.*`, `scenes/hero_motion.*`, `scenes/lobby_scene.*`, `scenes/thumbnails.cpp`, `character/gltf_character.*`, `character/character_renderer.h`, `character/character_parts.h`, `character/character_face.cpp`,
+`game/match.*`, `game/match_net.cpp`, `game/battle.*`, `game/bots.cpp`, `game/game.*`, `game/screens.cpp`, `game/skins.h`, `game/skins_screen.cpp`, `game/online_screens.cpp`, `game/backpack_screen.cpp`, `game/save_data.*`, `game/account.cpp`, `game/play_online.cpp`, `render/font.h`, `ui/control_layout.cpp`, `audio/sounds.h`,
+`assets/needed.txt`, `assets/ui.font`, the tests, `tools/build_font.py`, `tools/build_sounds.py`, `server/src/content.rs`, `server/CONTENT.md`; data: `characters/mage.glb`, `sounds.bin`.
+
 ## 0.23.0
 
 - New: a sailing ship with a dragon head flies everybody to the island instead of the airplane. Its sails fill with wind, flags beat, feathers of light row through the air, and it swims on a bed of clouds. It also flies over the lake of the home screen and waits above the starting island.

@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 
+#include "character/gltf_character.h"
 #include "core/mat4.h"
 #include "render/mesh.h"
 #include "render/scene_renderer.h"
@@ -11,19 +13,24 @@
 // to the island, and what happens when somebody is knocked out.
 namespace totoyo {
 
-// A wooden sailing ship of about 34 meters. It sails along +z, like a hero looks. The deck in the middle is at y = 0.
+// A wooden sailing ship of about 35 meters. It sails along +z, like a hero looks. The deck in the middle is at y = 0.
 class SkyShip {
 public:
     void build();
     void destroy();
-    // detail false: only hull and sails, for far away.
-    void draw(SceneRenderer& renderer, const Mat4& place, float seconds, bool detail = true) const;
-    // Light, clouds and sparks. Call after the sky.
+    // The model from a file. Without it a simpler ship is drawn.
+    void useModel(std::shared_ptr<const character::GltfCharacter> model);
+    // lod 0: close, 1: a little away, 2: far away.
+    void draw(SceneRenderer& renderer, const Mat4& place, float seconds, int lod = 0) const;
     // Where a hero stands on the deck.
     static Mat4 deck(const Mat4& place, float seconds);
+    // Light, clouds and sparks. Call after the sky.
     void drawMagic(SceneRenderer& renderer, const Mat4& place, float seconds, bool clouds = true) const;
+    // Smoke that lies in the air below its way over the island. way: where it flies to.
+    void drawTrail(SceneRenderer& renderer, Vec3 at, Vec3 way, float seconds) const;
 
 private:
+    std::shared_ptr<const character::GltfCharacter> model_;
     Mesh hull_;
     Mesh sail_;
     Mesh flag_;

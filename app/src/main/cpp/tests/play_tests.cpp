@@ -793,37 +793,46 @@ int main(int argc, char** argv) {
     player.tap(-139.0f, 49.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
-    player.tap(middle - 83.0f, 204.0f);
+    player.tap(middle - 83.0f, 192.0f);
     CHECK(game.fpsLimit() == 30);
-    player.tap(middle + 260.0f, 204.0f);
+    player.tap(middle + 260.0f, 192.0f);
     CHECK(game.fpsLimit() == 120);
     host.screenRate = 90;  // for example on another screen
     CHECK(game.fpsLimit() == 90);
     host.screenRate = 144;
-    player.tap(middle + 375.0f, 204.0f);
+    player.tap(middle + 375.0f, 192.0f);
     CHECK(game.fpsLimit() == 144 && game.save().fps == 0);
-    player.tap(middle + 337.0f, 146.0f);
+    player.tap(middle + 337.0f, 142.0f);
     CHECK(game.save().quality == 2);
-    player.tap(middle - 45.0f, 146.0f);
+    player.tap(middle - 45.0f, 142.0f);
     CHECK(game.save().quality == 3);  // finds the best by itself
-    player.tap(middle + 337.0f, 146.0f);
-    player.tap(middle - 45.0f, 262.0f);
+    player.tap(middle + 337.0f, 142.0f);
+    player.tap(middle - 45.0f, 242.0f);
     CHECK(game.save().sound == 0);
-    player.tap(middle + 337.0f, 262.0f);
+    player.tap(middle + 337.0f, 242.0f);
     CHECK(game.save().sound == 2);
-    player.tap(middle - 45.0f, 378.0f);
+    player.tap(middle - 45.0f, 342.0f);
     CHECK(game.save().bots == 0);
-    player.tap(middle + 337.0f, 436.0f);
+    player.tap(middle + 337.0f, 392.0f);
     CHECK(game.save().lookSpeed == 2);
-    player.tap(middle + 3.0f, 320.0f);
+    player.tap(middle + 3.0f, 292.0f);
     CHECK(!game.save().music);
-    player.tap(middle + 280.0f, 320.0f);
+    player.tap(middle + 280.0f, 292.0f);
     CHECK(game.save().music);
-    player.tap(middle + 146.0f, 494.0f);
+    player.tap(middle + 146.0f, 542.0f);
     CHECK(game.save().reloadStyle == 1);
+    CHECK(game.save().aimHelp == 0 && !game.save().smartPick);
+    player.tap(middle + 337.0f, 442.0f);
+    player.tap(middle + 280.0f, 492.0f);
+    CHECK(game.save().aimHelp == 2 && game.save().smartPick);
+    CHECK(SaveData::fromText(game.save().toText()).aimHelp == 2 && SaveData::fromText(game.save().toText()).smartPick);
+    player.picture("09-settings-more");
+    player.tap(middle - 45.0f, 442.0f);
+    player.tap(middle + 3.0f, 492.0f);
+    CHECK(game.save().aimHelp == 0 && !game.save().smartPick);
 
     // Move the fire button, make it larger and more see-through.
-    player.tap(middle + 146.0f, 668.0f);
+    player.tap(middle + 146.0f, 692.0f);
     CHECK(game.popup() == Popup::kControls);
     const auto place = [&](float x, float y) {
         const float scale = static_cast<float>(kHeight) / 900.0f;
@@ -993,7 +1002,7 @@ int main(int argc, char** argv) {
         player.wait(0.3f);
         CHECK(!game.match().scoped());
     }
-    // Cars and motorcycles: get in, drive, honk, get out.
+    // Turtles: climb on, ride, honk, get down.
     for (const std::size_t number : {std::size_t{0}, std::size_t{1}}) {
         Match& match = game.match();
         const Vehicle& vehicle = match.vehicles()[number];
@@ -1007,8 +1016,9 @@ int main(int argc, char** argv) {
         player.frame({{PointerEvent::Type::kMove, 1, at(270.0f, 570.0f)}});
         player.wait(1.6f);
         CHECK(vehicle.speed() > 6.0f);
-        CHECK(length(match.player().position() - vehicle.position()) < 1.2f);
-        player.picture(number == 0 ? "38-car" : "39-motorcycle");
+        CHECK(length(match.player().position() - vehicle.position()) < 1.4f);
+        CHECK(match.vehicles()[number].kind() == Vehicle::Kind::kTurtle && vehicle.gait() != 0.0f);
+        player.picture(number == 0 ? "38-turtle" : "39-turtle");
         player.frame({{PointerEvent::Type::kUp, 1, at(270.0f, 570.0f)}});
         player.tap(-80.0f, 470.0f);
         // Rolls out by itself.

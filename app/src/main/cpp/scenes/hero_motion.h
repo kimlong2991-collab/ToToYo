@@ -20,7 +20,7 @@ public:
         float reload = 0.0f;
         int reloadStyle = 0;
         int sight = 0;
-        int driving = 0;          // 1 a car, 2 a motorcycle
+        int driving = 0;          // 1 a turtle, 3 a boat
         float steer = 0.0f;
         bool rifleOnBack = false;
         int pack = 0;             // level of the backpack, 0: none

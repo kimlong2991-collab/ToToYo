@@ -11,6 +11,9 @@ using character::kShinLength;
 using character::kThighLength;
 using character::kUpperArmLength;
 
+// Whoever loaded it keeps it alive.
+std::weak_ptr<const character::GltfCharacter> manHead;
+
 }  // namespace
 
 void Hero::buildBody(const character::Style& style, float fineness) {
@@ -20,8 +23,22 @@ void Hero::buildBody(const character::Style& style, float fineness) {
     character::CharacterBuilder builder(rest_, fineness);
     character::addClothes(builder, style);
     character::addHead(builder, style);
-    character::addHair(builder, style);
+    if (!style.ownHead) {
+        character::addHair(builder, style);
+    }
     mesh_.upload(builder);
+    shade_.destroy();
+    if (style.detail > 1) {
+        character::CharacterBuilder simple(rest_, 0.36f);
+        character::Style plain = style;
+        plain.detail = 1;
+        character::addClothes(simple, plain);
+        character::addHead(simple, plain);
+        if (!style.ownHead) {
+            character::addHair(simple, plain);
+        }
+        shade_.upload(simple);
+    }
     look_.woman = style.woman;
     look_.hair = style.hair.toVec3();
     look_.tips = style.tips.toVec3();
@@ -34,8 +51,13 @@ void Hero::buildBody(const character::Style& style, float fineness) {
     magic_ = style.magic;
 }
 
+void Hero::useHead(std::shared_ptr<const character::GltfCharacter> head) { manHead = head; }
+
 void Hero::useModel(std::shared_ptr<const character::GltfCharacter> model) {
     file_ = std::move(model);
+    if (file_ != nullptr) {
+        head_.reset();
+    }
     if (file_ != nullptr) {
         shoulder_ = std::fmax(shoulder_, file_->shoulder());
     }
@@ -44,12 +66,17 @@ void Hero::useModel(std::shared_ptr<const character::GltfCharacter> model) {
 void Hero::buildFar(const Item& outfit) {
     character::Style style = character::styleOf(outfit, nullptr, outfit.woman);
     style.detail = 0;
+    head_.reset();
     buildBody(style, 0.20f);
 }
 
 void Hero::build(const Item& outfit, const Item& blade, int detail, const Item* hair) {
     character::Style style = character::styleOf(outfit, hair, outfit.woman);
     style.detail = detail;
+    head_ = outfit.woman ? nullptr : manHead.lock();
+    style.ownHead = head_ != nullptr;
+    // The natural color is the one of the picture.
+    look_.dyed = hair != nullptr && std::string_view(hair->id) != "own" && std::string_view(hair->id) != "black" ? 1.0f : 0.0f;
     buildBody(style, detail > 1 ? 0.86f : 0.55f);
     blade_.build(blade, style.energy);
     file_.reset();
@@ -156,7 +183,9 @@ void BladeModel::draw(SceneRenderer& renderer, const Mat4& place, const Finish* 
 
 void Hero::destroy() {
     file_.reset();
+    head_.reset();
     mesh_.destroy();
+    shade_.destroy();
     blade_.destroy();
 }
 
@@ -724,15 +753,21 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose
         look.aura = energy_ * 0.10f;
     }
     if (rigged) {
+        look.dyed = 0.0f;
         file_->drawRigged(renderer, bones, staffSeen ? &staff : ownSword && bladeSeen ? &blade : nullptr, look, renderer.drawingShadows() ? std::max(1, 2 - detail_) : 2 - detail_);
         if (staffSeen) {
             staffFire(renderer, staff, pose);
         }
     } else if (file_ == nullptr) {
+        if (head_ != nullptr) {
+            character::CharacterLook own = look;
+            own.finish = nullptr;
+            head_->drawRigged(renderer, bones, nullptr, own, renderer.drawingShadows() ? 2 : 2 - detail_);
+        }
         for (std::size_t i = 0; i < character::kBoneCount; ++i) {
             bones[i] = bones[i] * rest_.inverse[i];
         }
-        renderer.character(mesh_, bones, look, far);
+        renderer.character(renderer.drawingShadows() && !shade_.empty() ? shade_ : mesh_, bones, look, far);
     } else {
         file_->draw(renderer, place, pose.before, pose.action, pose.since, pose.seconds, 2 - detail_);
     }

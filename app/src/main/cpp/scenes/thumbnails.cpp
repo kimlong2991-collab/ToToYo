@@ -20,7 +20,7 @@ int firstGun() { return kGearCount + static_cast<int>(kPacks.size()) * 3; }
 int firstOutfit() { return firstGun() + static_cast<int>(kGunCount) - 1; }
 int firstBlade() { return firstOutfit() + static_cast<int>(kOutfits.size()); }
 int firstRide() { return firstBlade() + static_cast<int>(kBlades.size()); }
-int firstFeature() { return firstRide() + 2; }
+int firstFeature() { return firstRide() + 1; }
 int firstFinish() { return firstFeature() + 5; }
 int firstCharm() { return firstFinish() + static_cast<int>(kFinishes.size()); }
 int firstHair() { return firstCharm() + static_cast<int>(kCharms.size()); }
@@ -70,7 +70,7 @@ Thumbnails::Look Thumbnails::lookOf(SkinKind kind, std::size_t item) {
         case SkinKind::kGun: return lookOfGun(static_cast<int>(item));
         case SkinKind::kOutfit: return {{0.0f, 1.47f, 0.0f}, 0.36f, 0.42f, 0.02f};
         case SkinKind::kBlade: return {{0.0f, 0.44f, 0.0f}, 0.64f, 0.0f, 0.0f};
-        case SkinKind::kRide: return item == 0 ? Look{{0.0f, 0.86f, 0.0f}, 1.62f, 0.85f, 0.20f} : Look{{0.0f, 0.60f, 0.0f}, 0.92f, 1.05f, 0.14f};
+        case SkinKind::kRide: return {{0.0f, 0.86f, 0.0f}, 1.62f, 0.85f, 0.20f};
         case SkinKind::kPet:
         case SkinKind::kPack: break;
     }
@@ -178,7 +178,7 @@ void Thumbnails::render(SceneRenderer& renderer, const Sheet& sheet, int id, con
 void Thumbnails::model(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, SkinKind kind, std::size_t item,
                        const Finish* finish, const Mat4& place) {
     if (kind == SkinKind::kRide) {
-        const Vehicle vehicle(item == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, {}, 0.0f);
+        const Vehicle vehicle(Vehicle::Kind::kTurtle, 0, {}, 0.0f);
         vehicles.drawAt(renderer, vehicle, place, finish);
         return;
     }
@@ -291,9 +291,7 @@ void Thumbnails::dressUp(SceneRenderer& renderer, const GearModels& gear, const 
     for (std::size_t i = 0; i < kPacks.size(); ++i) {
         one(SkinKind::kPack, i, kGearCount + static_cast<int>(i) * 3 + 2);
     }
-    for (std::size_t i = 0; i < 2; ++i) {
-        one(SkinKind::kRide, i, firstRide() + static_cast<int>(i));
-    }
+    one(SkinKind::kRide, 0, firstRide());
 }
 
 void Thumbnails::showFinishes(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const Hero& hero, SkinKind kind, std::size_t item) {

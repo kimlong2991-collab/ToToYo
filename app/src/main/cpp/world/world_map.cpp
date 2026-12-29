@@ -1515,11 +1515,15 @@ void WorldMap::choosePlacesToPark() {
         const bool crowded = std::any_of(parking_.begin(), parking_.end(), [&](const Stand& s) {
             return std::hypot(s.place.x - x, s.place.z - z) < apart;
         });
-        if (crowded || groundAt(x, z) < 1.0f || normal.y < 0.97f || !isFree(x, z, 2.4f, 2.4f, 0.8f)) {
+        if (crowded || groundAt(x, z) < 1.0f || normal.y < 0.97f || !isFree(x, z, 2.8f, 2.8f, 0.8f)) {
             return false;
         }
+        // It looks to where the way is free.
+        for (int i = 0; i < 4 && !isFree(x + std::sin(turn) * 7.0f, z - std::cos(turn) * 7.0f, 2.4f, 2.4f, 0.2f); ++i) {
+            turn += kPi * 0.5f;
+        }
         parking_.push_back({{x, groundAt(x, z), z}, turn});
-        reserve(x, z, 2.6f, 2.6f);
+        reserve(x, z, 2.9f, 2.9f);
         return true;
     };
     // Some near every place, so nobody has to walk far.
@@ -2641,6 +2645,48 @@ void WorldMap::generate(Kind kind, const MapPlan& plan) {
     scatterHouses();
     choosePlacesToPark();
     scatterNature();
+    scatterLoot();
+}
+
+// Things also lie outside: in the gardens and streets of every place, along the roads and here and there in the wild.
+void WorldMap::scatterLoot() {
+    const auto tryPlace = [this](float x, float z, float apart) {
+        if (std::hypot(x, z) > swimRadius() * 0.92f || groundAt(x, z) < 0.9f || groundNormalAt(x, z).y < 0.93f || !isFree(x, z, 0.5f, 0.5f, 0.35f)) {
+            return false;
+        }
+        const Vec3 at{x, groundAt(x, z), z};
+        const Vec3 free = pushOut(at, 0.6f, 1.6f, 0.3f);
+        if (std::hypot(free.x - x, free.z - z) > 0.02f || std::fabs(floorAt(x, z, 0.3f, at.y + 1.0f) - at.y) > 0.08f) {
+            return false;
+        }
+        const bool crowded = std::any_of(lootSpots_.begin(), lootSpots_.end(), [&](const Vec3& s) { return std::fabs(s.x - x) < apart && std::fabs(s.z - z) < apart; });
+        if (!crowded) {
+            lootSpots_.push_back(at);
+        }
+        return !crowded;
+    };
+    for (const Place& place : places_) {
+        int left = std::clamp(static_cast<int>(place.radius * 0.30f), 6, 26);
+        for (int tries = 0; tries < 400 && left > 0; ++tries) {
+            const float a = random() * 2.0f * kPi;
+            const float r = place.radius * 1.05f * std::sqrt(random());
+            left -= tryPlace(place.x + std::cos(a) * r, place.z + std::sin(a) * r, 5.0f) ? 1 : 0;
+        }
+    }
+    int left = static_cast<int>(26.0f * scale());
+    for (int tries = 0; tries < 2000 && left > 0 && !plan_.roads.empty(); ++tries) {
+        const MapPlan::Road& road = plan_.roads[static_cast<std::size_t>(random() * static_cast<float>(plan_.roads.size()))];
+        const float t = random();
+        const float size = std::max(1.0f, std::hypot(road.x1 - road.x0, road.z1 - road.z0));
+        const float side = (random() < 0.5f ? -1.0f : 1.0f) * (4.0f + 5.0f * random());
+        left -= tryPlace(road.x0 + (road.x1 - road.x0) * t - (road.z1 - road.z0) / size * side, road.z0 + (road.z1 - road.z0) * t + (road.x1 - road.x0) / size * side, 16.0f) ? 1 : 0;
+    }
+    left = static_cast<int>(30.0f * scale());
+    for (int tries = 0; tries < 2000 && left > 0; ++tries) {
+        const float a = random() * 2.0f * kPi;
+        const float r = halfSize() * std::sqrt(random());
+        left -= tryPlace(std::cos(a) * r, std::sin(a) * r, 24.0f) ? 1 : 0;
+    }
 }
 
 }  // namespace totoyo

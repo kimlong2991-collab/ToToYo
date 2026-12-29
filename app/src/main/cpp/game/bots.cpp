@@ -173,7 +173,7 @@ void Bots::mirror(std::size_t i, const NetRecord& r, float stepSeconds) {
     bot.wounded = bot.wounded || r.health < bot.bag.health() - 1.0f;
     bot.bag.show(r.held, r.gun, r.back, r.melee, r.pack, r.health);
     bot.packDesign = static_cast<std::size_t>(r.packDesign) % kPacks.size();
-    bot.driving = r.travel != Travel::kDriving ? 0 : r.onBoat ? 3 : r.onMotorcycle ? 2 : 1;
+    bot.driving = r.travel != Travel::kDriving ? 0 : r.onBoat ? 3 : 1;
     bot.shownAiming = r.aiming;
     bot.shownHealing = r.healing;
     bot.shownReload = r.reloading ? std::min(0.98f, bot.shownReload + stepSeconds / std::max(0.5f, bot.bag.data().reloadSeconds)) : 0.0f;

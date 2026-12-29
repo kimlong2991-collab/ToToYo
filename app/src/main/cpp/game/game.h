@@ -81,11 +81,16 @@ private:
         Backdrop payment;         // the QR code for top-ups, if the download has one
         std::map<std::string, Backdrop> mapCards;  // by the id of the map
         bool sceneReady = false;  // false while only the picture can be drawn
+        std::shared_ptr<const character::GltfCharacter> head;    // of the men
+        std::shared_ptr<const character::GltfCharacter> turtle;
+        std::shared_ptr<const character::GltfCharacter> shipModel;
         // Models that came from files, by name. nullptr: this file cannot be used.
         std::map<std::string, std::shared_ptr<const character::GltfCharacter>> models;
     };
     // characters/<model>.glb of these clothes. nullptr: the built-in body is used.
     std::shared_ptr<const character::GltfCharacter> modelOf(const Item& clothes);
+    // A model of the game itself. lift: light of the sky in its shade.
+    std::shared_ptr<const character::GltfCharacter> loadModel(const char* name, float lift);
     void forgetModels();
     // A file from the download, or else the one inside the app.
     std::vector<uint8_t> asset(const std::string& name) const;

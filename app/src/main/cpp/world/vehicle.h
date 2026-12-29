@@ -14,18 +14,18 @@ struct DriveInput {
     bool brake = false;  // hand brake, also for sliding around a corner
 };
 
-// A car, motorcycle or boat that can be driven. It knows nothing about players.
+// A giant turtle or a boat that can be ridden. It knows nothing about players.
 class Vehicle {
 public:
-    enum class Kind { kCar, kMotorcycle, kBoat };
+    enum class Kind { kTurtle, kBoat };
     struct Data {
         const char* name;
         float topSpeed;       // meters per second
         float push;           // acceleration
         float halfWidth, halfLength;
-        float side;           // height of the metal that stops bullets
-        float wheelRadius;
-        float axle;           // from the middle to the front and back wheels
+        float side;           // height of the part that stops bullets
+        float step;           // meters for each radian of the walk
+        float axle;           // from the middle to the front and back feet
         float sharpest;       // turn per meter at walking speed
         Vec3 seat;            // hips of the driver: x to the left, y up, z to the front
     };
@@ -50,7 +50,12 @@ public:
     // Forwards is positive.
     float speed() const;
     float steer() const { return steer_; }
-    float wheelTurn() const { return wheelTurn_; }
+    // Where the legs are in their circle, or how far the screw of a boat has turned.
+    float gait() const { return gait_; }
+    // 0 standing, 1 as fast as it can.
+    float hurry() const;
+    // How the back of a turtle moves with its steps, seen from matrix(). The rider and the drawing use it.
+    Mat4 sway() const;
     bool moving() const { return !onGround_ || length(velocity_) > 0.05f; }
     bool onGround() const { return onGround_; }
     // Speed of the last bump. Reading it sets it back to 0.
@@ -75,13 +80,13 @@ private:
     Vec3 velocity_;
     float heading_;
     float steer_ = 0.0f;
-    float wheelTurn_ = 0.0f;
+    float gait_ = 0.0f;
     float pitch_ = 0.0f;
     float roll_ = 0.0f;
     float lean_ = 0.0f;
     float climb_ = 0.0f;  // upward speed of the ground below, for jumps over hills
     float bump_ = 0.0f;
-    float wave_ = 0.0f;   // time of the waves below a boat
+    float wave_ = 0.0f;   // time of the waves below it
     bool onGround_ = true;
     bool settled_ = false;
 };

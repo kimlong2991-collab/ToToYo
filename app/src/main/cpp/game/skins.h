@@ -14,7 +14,7 @@ struct Skins {
     const Finish* blade = nullptr;
     const Finish* pack = nullptr;
     const Finish* pet = nullptr;
-    std::array<const Finish*, 2> rides{};  // car, motorcycle
+    std::array<const Finish*, 1> rides{};  // the turtle
     std::size_t charm = 0;                 // a place in kCharms
 };
 

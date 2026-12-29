@@ -23,6 +23,7 @@ struct LootItem {
     bool taken = false;
     int gun = -1;  // which gun, a place in kGuns
     int id = -1;   // the same on all phones, -1: new
+    bool left = false;  // the player of this phone put it there, so it is not picked up by itself
 };
 
 // Same seed, same loot. Every weapon lies somewhere on every map.
@@ -113,6 +114,7 @@ struct BattleInput {
     float throwPower = 0.65f;  // 0 drops it before the feet, 1 throws as far as possible
     int select = -1;       // a Slot
     int pick = -1;         // a place in nearby()
+    bool smartPick = false;  // useful things nearby come into the bag by themselves
     // Where the player is.
     bool handsFree = true;  // not swimming or in the air under a parachute
     Vec3 feet;
@@ -191,6 +193,8 @@ public:
     void burstDoor(const Door& door, Vec3 way, std::vector<SoundCue>& cues);
     // White water behind a boat.
     void foam(Vec3 place, Vec3 way, float size);
+    // Sand from heavy feet.
+    void dust(Vec3 place, Vec3 way, float size);
     // Somebody jumps through a window.
     void touchGlass(const WorldMap& world, Vec3 place, float radius, Vec3 way, std::vector<SoundCue>& cues);
     // How strong the ground shakes where the player is, from explosions of this frame.
@@ -241,6 +245,10 @@ public:
     // Things within reach of the player, as places in loot(). They stay there until picked.
     static constexpr std::size_t kMostNearby = 6;
     const std::vector<std::size_t>& nearby() const { return nearby_; }
+    // Is this ammo for a gun that is carried? 2: for the one in the hands, 1: for another one, 0: no.
+    int fits(Loot loot) const;
+    // Something that a player would surely take: ammo for the own guns, a first gun, a better bag, things to heal.
+    bool wanted(const LootItem& item) const;
     // Puts something from the bag on the ground. Returns false if there was nothing.
     bool drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float heading,
               std::vector<SoundCue>& cues);
@@ -409,6 +417,7 @@ private:
     std::vector<Vec3> boxes_;
     bool boxed(std::size_t item) const;
     std::vector<std::size_t> nearby_;
+    float smartWait_ = 0.0f;
     std::vector<Target> targets_;
     std::vector<Body> bodies_;
     std::vector<Hit> hits_;

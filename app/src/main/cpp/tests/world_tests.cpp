@@ -502,7 +502,7 @@ void vehiclesDrive(const WorldMap& world) {
     std::vector<Vehicle> all;
     for (const WorldMap::Stand& stand : world.parkingPlaces()) {
         // Each one stands free and stays where it is.
-        for (const Vehicle::Kind kind : {Vehicle::Kind::kCar, Vehicle::Kind::kMotorcycle}) {
+        for (const Vehicle::Kind kind : {Vehicle::Kind::kTurtle}) {
             all.assign(1, Vehicle(kind, 0, stand.place, stand.turn));
             for (int i = 0; i < 120; ++i) {
                 all[0].update(world, {}, false, kFrame, all);
@@ -512,7 +512,7 @@ void vehiclesDrive(const WorldMap& world) {
         }
     }
     // Both reach a good speed on the road and stop again.
-    for (const Vehicle::Kind kind : {Vehicle::Kind::kCar, Vehicle::Kind::kMotorcycle}) {
+    for (const Vehicle::Kind kind : {Vehicle::Kind::kTurtle}) {
         float best = 0.0f;
         for (const WorldMap::Stand& stand : world.parkingPlaces()) {
             all.assign(1, Vehicle(kind, 0, stand.place, stand.turn));
@@ -537,7 +537,7 @@ void vehiclesDrive(const WorldMap& world) {
     all.clear();
     for (std::size_t i = 0; i < world.parkingPlaces().size(); ++i) {
         const WorldMap::Stand& stand = world.parkingPlaces()[i];
-        all.emplace_back(i % 2 == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, stand.place, stand.turn);
+        all.emplace_back(Vehicle::Kind::kTurtle, 0, stand.place, stand.turn);
     }
     for (std::size_t me = 0; me < all.size(); ++me) {
         DriveInput input;
@@ -596,6 +596,22 @@ void riverCutsTheIsland(const WorldMap& world) {
         CHECK(world.waterDepthAt(b.x, b.z) > 1.5f && world.ceilingAt(b.x + 4.0f, b.z, 0.5f, 0.0f) > 2.6f);
     }
     CHECK(world.boatPlaces().size() >= 6);
+    // A turtle swims through the river and walks out on the other side.
+    {
+        bool swam = false;
+        bool walked = false;
+        for (const WorldMap::Stand& stand : world.boatPlaces()) {
+            std::vector<Vehicle> one{Vehicle(Vehicle::Kind::kTurtle, 0, stand.place, stand.turn)};
+            for (int i = 0; i < 60 * 8; ++i) {
+                one[0].update(world, {1.0f, 0.0f, false}, true, kFrame, one);
+                const Vec3 at = one[0].position();
+                swam = swam || (world.waterDepthAt(at.x, at.z) > 1.4f && one[0].speed() > 3.0f);
+                walked = walked || (world.groundAt(at.x, at.z) > 0.5f && one[0].speed() > 3.0f);
+                CHECK(at.y > -0.9f);
+            }
+        }
+        CHECK(swam && walked);
+    }
     std::vector<Vehicle> boats;
     for (const WorldMap::Stand& stand : world.boatPlaces()) {
         boats.emplace_back(Vehicle::Kind::kBoat, 0, stand.place, stand.turn);

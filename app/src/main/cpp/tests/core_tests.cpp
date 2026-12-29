@@ -511,13 +511,13 @@ void skinsAreKept() {
     save.coins = 10000;
     CHECK(save.buyFinish(14) && save.coins == 10000 - kFinishes[14].price);
     save.setFinish(SkinKind::kGun, 1, 14);
-    save.setFinish(SkinKind::kRide, 1, 1);
+    save.setFinish(SkinKind::kRide, 0, 1);
     CHECK(save.buyCharm(4));
     save.charm = 4;
     CHECK(save.buy(Shelf::kHair, 3));
     save.wear(Shelf::kHair, 3);
     const SaveData copy = SaveData::fromText(save.toText());
-    CHECK(copy.finishOn(SkinKind::kGun, 1) == 14 && copy.finishOn(SkinKind::kRide, 1) == 1 && copy.finishOn(SkinKind::kGun, 2) == 0);
+    CHECK(copy.finishOn(SkinKind::kGun, 1) == 14 && copy.finishOn(SkinKind::kRide, 0) == 1 && copy.finishOn(SkinKind::kGun, 2) == 0);
     CHECK(copy.charm == 4 && copy.wornOn(Shelf::kHair) == 3 && copy.coins == save.coins);
     CHECK(copy.skinsNow().guns[1] != nullptr && std::string(copy.skinsNow().guns[1]->id) == kFinishes[14].id && copy.skinsNow().guns[2] == nullptr);
     // A finish that was never bought cannot come from a changed file.

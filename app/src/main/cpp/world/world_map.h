@@ -224,6 +224,7 @@ private:
     // No part of the ground there would come up through a floor, and none is far below it.
     bool isLevel(float x, float z, float halfX, float halfZ) const;
     bool isFree(float x, float z, float halfX, float halfZ, float margin) const;
+    void scatterLoot();
     void reserve(float x, float z, float halfX, float halfZ);
 
     void addBlock(Vec3 low, Vec3 high, Color color);

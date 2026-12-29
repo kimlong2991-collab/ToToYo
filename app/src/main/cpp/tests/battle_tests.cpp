@@ -60,7 +60,7 @@ void raysAgreeWithTheWorld(const WorldMap& world) {
 
 void lootIsFairAndReachable(const WorldMap& world) {
     const std::vector<LootItem> items = spreadLoot(world, 5);
-    CHECK(items.size() > 120);
+    CHECK(items.size() > 420);
     std::set<Loot> kinds;
     for (const LootItem& item : items) {
         kinds.insert(item.loot);
@@ -468,6 +468,43 @@ void lootWaitsForAChoice(const WorldMap& world) {
     CHECK(battle.loot()[battle.nearby().back()].amount == 10);
 }
 
+void smartPickTakesWhatHelps(const WorldMap& world) {
+    Battle battle;
+    battle.start(world, 8);
+    std::vector<SoundCue> cues;
+    BattleInput input;
+    input.feet = battle.loot()[0].place;
+    input.chest = input.feet + Vec3{0.0f, 1.4f, 0.0f};
+    input.smartPick = true;
+    CHECK(battle.fits(Loot::kRifleAmmo) == 0);
+    const auto wait = [&](float seconds) {
+        for (int i = 0; i < static_cast<int>(seconds * 60.0f); ++i) {
+            battle.update(world, input, 1.0f / 60.0f, cues);
+        }
+    };
+    wait(2.0f);
+    // The gun, then the rounds for it.
+    CHECK(battle.bag().owns(Slot::kMain) && battle.loot()[0].taken);
+    CHECK(battle.bag().spare(Slot::kMain) >= 30 && battle.fits(lootOf(gunOf(battle.bag().gun(Slot::kMain)).ammo)) >= 1);
+    battle.bag().select(Slot::kMain);
+    CHECK(battle.fits(lootOf(battle.bag().data().ammo)) == 2 && battle.fits(Loot::kMedkit) == 0);
+    // What the player puts down stays there.
+    const Loot rounds = lootOf(battle.bag().data().ammo);
+    CHECK(battle.drop(world, rounds, 10, input.feet, 0.3f, cues));
+    const int now = battle.bag().spare(Slot::kMain);
+    wait(2.0f);
+    CHECK(battle.bag().spare(Slot::kMain) == now);
+    // Other rounds and more than enough are not wanted.
+    LootItem other;
+    other.loot = rounds == Loot::kRocketAmmo ? Loot::kArrowAmmo : Loot::kRocketAmmo;
+    CHECK(!battle.wanted(other));
+    other.loot = Loot::kBackpack;
+    other.amount = 2;
+    CHECK(battle.wanted(other));
+    battle.bag().take(Loot::kBackpack, 3);
+    CHECK(!battle.wanted(other));
+}
+
 void legsStayCalm(const WorldMap& world) {
     // Long after the start, the stick goes round and round, like in a video from a player.
     for (const int fps : {60, 120, 144}) {
@@ -750,8 +787,8 @@ void mixerIsCleanAndCalm(const std::string& assets) {
     CHECK(loudest(0, 48000, 0) <= 1.0f);
     mixer.render(out.data(), 48000, 44100);
     // A loop goes on without jumps, and stops softly.
-    mixer.repeat(Sound::kEngine, 0.5f, 1.8f);
-    mixer.repeat(Sound::kEngine, 0.0f, 1.0f);
+    mixer.repeat(Sound::kTurtleWalk, 0.5f, 1.8f);
+    mixer.repeat(Sound::kTurtleWalk, 0.0f, 1.0f);
     mixer.repeat(Sound::kPlane, 1.0f);
     for (int k = 0; k < 8; ++k) {
         mixer.render(out.data(), 48000, 48000);
@@ -1060,6 +1097,7 @@ int main(int argc, char** argv) {
     glassBreaks(world);
     shotsMeetDoors(world);
     lootWaitsForAChoice(world);
+    smartPickTakesWhatHelps(world);
     legsStayCalm(world);
     runningIsSmooth(range);
     jumpingFlows(range);

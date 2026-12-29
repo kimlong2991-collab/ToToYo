@@ -14,8 +14,8 @@ struct Page {
     Icon icon;
 };
 constexpr Page kPages[] = {{"", Icon::kClose}, {"CLOTHES", Icon::kShirt}, {"HAIR", Icon::kPerson}, {"WEAPON", Icon::kPistol}, {"BLADE", Icon::kSword},
-                           {"RIDE", Icon::kCar}, {"BACKPACK", Icon::kBag}, {"DROP", Icon::kStar}, {"SKY", Icon::kSky}};
-constexpr const char* kRides[] = {"Car", "Motorcycle"};
+                           {"RIDE", Icon::kTurtle}, {"BACKPACK", Icon::kBag}, {"DROP", Icon::kStar}, {"SKY", Icon::kSky}};
+constexpr const char* kRides[] = {"Turtle"};
 constexpr const char* kFilters[] = {"All qualities", "Rare", "Epic", "Legendary", "Mythic"};
 constexpr float kFinger = 16.0f;  // a finger that moved more than this scrolls and does not tap
 

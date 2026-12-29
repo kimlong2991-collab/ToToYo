@@ -113,6 +113,8 @@ public:
     void buildFar(const Item& outfit);
     // Uses a model from a .glb file instead of the built-in one, until the next build.
     void useModel(std::shared_ptr<const character::GltfCharacter> model);
+    // The head of all men without an own model. Build them again after a change.
+    static void useHead(std::shared_ptr<const character::GltfCharacter> head);
     void destroy();
     // gear is needed only when something is held or worn.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
@@ -128,7 +130,9 @@ private:
     void buildBody(const character::Style& style, float fineness);
 
     character::SkinnedMesh mesh_;
+    character::SkinnedMesh shade_;  // a simple form for the shadow of the own hero
     std::shared_ptr<const character::GltfCharacter> file_;
+    std::shared_ptr<const character::GltfCharacter> head_;
     bool firstBlade_ = true;  // a hero with a staff carries it instead of the first sword
     character::Rest rest_;
     character::CharacterLook look_;

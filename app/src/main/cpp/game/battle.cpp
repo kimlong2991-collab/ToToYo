@@ -195,6 +195,20 @@ std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
         std::swap(spots[i - 1], spots[static_cast<std::size_t>(random() * static_cast<float>(i))]);
     }
     std::size_t number = 0;
+    // Many places have a second thing beside the first one.
+    const std::size_t first = spots.size();
+    for (std::size_t i = 0; i < first && world.weaponStands().empty(); ++i) {
+        const float a = random() * 2.0f * kPi;
+        if (random() > 0.62f) {
+            continue;
+        }
+        const Vec3 way{std::cos(a) * 1.15f, 0.0f, std::sin(a) * 1.15f};
+        const Vec3 up{0.0f, 0.5f, 0.0f};
+        const Vec3 to = spots[i] + way;
+        if (world.clearPath(spots[i] + up, to + up, 0.28f) >= 1.0f && std::fabs(world.floorAt(to.x, to.z, 0.1f, to.y + 0.6f) - to.y) < 0.12f) {
+            spots.push_back({to.x, world.floorAt(to.x, to.z, 0.1f, to.y + 0.6f), to.z});
+        }
+    }
     for (const Vec3 spot : spots) {
         const Vec3 place = spot + Vec3{(random() - 0.5f) * 0.5f, 0.0f, (random() - 0.5f) * 0.5f};
         const std::size_t turn = number++;
@@ -213,7 +227,7 @@ std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
         std::size_t kind = after - kAmmoCount + 2;
         const bool sure = kind < kShares.size();
         if (!sure) {
-            if (random() > 0.86f) {
+            if (random() > 0.94f) {
                 continue;
             }
             float roll = random();
@@ -538,6 +552,45 @@ void Battle::lookAround(const WorldMap& world, Vec3 feet) {
     }
 }
 
+int Battle::fits(Loot loot) const {
+    const Ammo ammo = ammoOf(loot);
+    if (ammo == Ammo::kNone) {
+        return 0;
+    }
+    if (bag_.owns(bag_.current()) && gunOf(bag_.gun()).ammo == ammo) {
+        return 2;
+    }
+    for (std::size_t i = 0; i < kSlotCount; ++i) {
+        const auto slot = static_cast<Slot>(i);
+        if (bag_.owns(slot) && gunOf(bag_.gun(slot)).ammo == ammo) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+bool Battle::wanted(const LootItem& item) const {
+    if (item.taken || item.left || item.amount <= 0 || bag_.room(item.loot, item.amount, item.gun) <= 0) {
+        return false;
+    }
+    switch (item.loot) {
+        // Never in the place of a gun that is already there.
+        case Loot::kMainGun: return !bag_.owns(Slot::kMain) || !bag_.owns(Slot::kSecond);
+        case Loot::kSideGun: return !bag_.owns(Slot::kSide);
+        case Loot::kMeleeGun: return bag_.gun(Slot::kMelee) == kFistsId;
+        case Loot::kBackpack:
+        case Loot::kScope: return true;
+        // Some of each, so that room for ammo stays.
+        case Loot::kMedkit: return bag_.medkits() < 4;
+        case Loot::kDrink: return bag_.drinks() < 5;
+        case Loot::kGrenade: return bag_.grenades() < 4;
+        default: {
+            const Ammo ammo = ammoOf(item.loot);
+            return fits(item.loot) > 0 && bag_.spareOf(ammo) < kAmmoPiles[static_cast<std::size_t>(ammo)] * 5;
+        }
+    }
+}
+
 void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
     LootItem& item = loot_[id];
     const auto tell = [&](std::string text) {
@@ -582,6 +635,7 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
             // The old one stays on the ground.
             item.gun = oldGun;
             item.amount = oldLoaded;
+            item.left = true;
         }
         return;
     }
@@ -612,12 +666,14 @@ bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float
             LootItem& item = loot_[id];
             if (!item.taken && item.loot == loot) {
                 item.amount += given;
+                item.left = true;
                 lootChanges_.push_back(id);
                 return true;
             }
         }
     }
     loot_.push_back({loot, given, place, false, gun});
+    loot_.back().left = true;
     lootChanges_.push_back(loot_.size() - 1);
     lookAround(world, feet);
     return true;
@@ -1430,6 +1486,15 @@ void Battle::foam(Vec3 place, Vec3 way, float size) {
     puffs_.push_back(puff);
 }
 
+void Battle::dust(Vec3 place, Vec3 way, float size) {
+    if (puffs_.size() > 500) {
+        return;
+    }
+    Puff puff{Puff::Kind::kBlast, place + Vec3{(random() - 0.5f) * 0.4f, 0.10f, (random() - 0.5f) * 0.4f}, way + Vec3{0.0f, 0.30f + 0.5f * random(), 0.0f}, size, 0.0f, 0.65f + 0.45f * random(), random() * 9.0f};
+    puff.shade = 0.95f;
+    puffs_.push_back(puff);
+}
+
 void Battle::smash(const WorldMap& world, Vec3 from, Vec3 way, float range, std::vector<SoundCue>& cues) {
     world.panesOnWay(from, way, range, &paneHits_);
     for (std::size_t i = 0; i < paneHits_.size(); ++i) {
@@ -1750,6 +1815,15 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
         // The row that was touched belongs to the list of the last frame.
         if (input.pick >= 0 && static_cast<std::size_t>(input.pick) < nearby_.size()) {
             pick(nearby_[static_cast<std::size_t>(input.pick)], cues);
+            smartWait_ = 0.35f;
+        }
+        smartWait_ -= stepSeconds;
+        if (input.smartPick && smartWait_ <= 0.0f) {
+            const auto next = std::find_if(nearby_.begin(), nearby_.end(), [this](std::size_t id) { return wanted(loot_[id]); });
+            if (next != nearby_.end()) {
+                pick(*next, cues);
+                smartWait_ = 0.22f;  // one after the other, so that everybody sees what comes
+            }
         }
         lookAround(world, input.feet);
     } else {

@@ -28,7 +28,7 @@ public:
         const Skins* skins = nullptr;
         std::size_t pack = 0;
         int gun = 0;   // in the hands, 0: the blade
-        int ride = 0;  // 0 car, 1 motorcycle
+        int ride = 0;  // 0: the turtle
         float stage = 0.0f;     // 1: a dark place with blue and purple light
         float flash = 0.0f;     // 1 when something new was put on, then it fades
         float slash = 0.0f;     // 0 to 1: a stroke with the sword
@@ -36,6 +36,7 @@ public:
         bool showRide = true;
     };
     void draw(SceneRenderer& renderer, const Hero& hero, float aspect, float seconds, const View& view) const;
+    SkyShip& ship() { return ship_; }
 
 private:
     Mesh plaza_;

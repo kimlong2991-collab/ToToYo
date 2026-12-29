@@ -446,13 +446,8 @@ void Game::drawBackpack(Ui& ui) {
     const Rect more{row.right() - 78.0f, row.y + 1.0f, 78.0f, 78.0f};
     const float part = static_cast<float>(bag.used()) / static_cast<float>(bag.space());
     ui.title(std::to_string(bag.used()) + "/" + std::to_string(bag.space()), more.x - 22.0f, row.y + 28.0f, 38.0f,
-             part > 0.9f ? rgb(0xFF8A80) : colors::kWhite, Align::kRight);
-    const Rect bar{more.x - 322.0f, row.y + 58.0f, 300.0f, 12.0f};
-    draw.panel(bar, {colors::kNavy, colors::kNavy, colors::kWhite.withAlpha(0.4f), 1.5f, 5.0f, 0.0f});
-    if (part > 0.01f) {
-        const Color fill = part > 0.9f ? rgb(0xFF6A5A) : colors::kGold;
-        draw.panel({bar.x + 2.0f, bar.y + 2.0f, (bar.w - 4.0f) * std::min(1.0f, part), 8.0f}, {fill, fill, {}, 0.0f, 4.0f, 0.0f});
-    }
+             part > 0.965f ? rgb(0xFF8A80) : colors::kWhite, Align::kRight);
+    match_.drawBagBar(ui, {more.x - 322.0f, row.y + 54.0f, 300.0f, 20.0f}, 20.0f, 1.0f);
     const Ui::Touch plus = ui.touch("bag more", more);
     cutPanel(draw, more, plus.held ? rgb(0x2A56B8) : rgb(0x14255E), rgb(0x0D1740), rgb(0x46B4FF), 12.0f, 3.0f);
     draw.icon(Icon::kPlus, more.centerX(), more.centerY(), 44.0f, colors::kWhite);

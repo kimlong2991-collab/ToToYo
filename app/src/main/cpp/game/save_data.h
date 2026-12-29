@@ -34,6 +34,8 @@ struct SaveData {
     int fps = 0;                                  // 30, 60, 90, 120 or 0: as fast as the screen
     int sound = 2;                                // 0 off, 1 quiet, 2 normal
     bool music = true;                            // on the title and home screens
+    int aimHelp = 0;                              // 0 normal, 1: 10 percent, 2: 20 percent
+    bool smartPick = false;                       // useful things are picked up by themselves
     int reloadStyle = 0;                          // a place in kReloadNames
     int bots = 1;                                 // 0 easy, 1 normal, 2 hard
     ControlLayout controls;

@@ -380,20 +380,6 @@ HeroPose sitting(int kind, float steer) {
     HeroPose p;
     p.hips = {};
     p.gripping = true;
-    if (kind == 1) {
-        p.spineLean = -0.10f;
-        p.headTurn = -steer * 0.25f;
-        const float turn = steer * 0.9f;
-        for (int i = 0; i < 2; ++i) {
-            const float a = (i == 0 ? 0.25f : kPi - 0.25f) - turn;
-            p.grip[i] = {std::cos(a) * 0.18f, 0.27f + std::sin(a) * 0.16f, 0.53f + std::sin(a) * 0.06f};
-            p.legSwing[i] = 1.60f - 0.05f * static_cast<float>(i);
-            p.legOut[i] = 0.10f;
-            p.knee[i] = 0.48f;
-            p.ankle[i] = 0.20f;
-        }
-        return p;
-    }
     if (kind == 3) {
         // On the bench of a boat: the right hand holds the handle of the engine, the left one lies on the knee.
         p.spineLean = 0.06f;
@@ -409,18 +395,20 @@ HeroPose sitting(int kind, float steer) {
         }
         return p;
     }
-    p.hipsLean = 0.22f;
-    p.spineLean = 0.34f;
-    p.headNod = -0.42f;
-    p.headTurn = -steer * 0.18f;
+    // On the back of a turtle: the knees over its shell, the reins in both hands.
+    p.hipsLean = 0.03f;
+    p.spineLean = 0.05f;
+    p.headTurn = -steer * 0.28f;
+    p.spineTurn = -steer * 0.10f;
     for (int i = 0; i < 2; ++i) {
         const float sign = i == 0 ? 1.0f : -1.0f;
-        const float turn = steer * 0.26f;
-        p.grip[i] = {sign * 0.29f * std::cos(turn), 0.17f, 0.63f + sign * 0.29f * std::sin(turn)};
-        p.legSwing[i] = 1.16f;
-        p.legOut[i] = 0.34f;
-        p.knee[i] = 1.62f;
-        p.ankle[i] = 0.18f;
+        // The hand at the inside of the curve pulls.
+        const float pull = std::max(0.0f, -sign * steer);
+        p.grip[i] = {sign * (0.150f + 0.05f * pull), 0.17f, 0.39f - 0.10f * pull};
+        p.legSwing[i] = 1.12f;
+        p.legOut[i] = 0.62f;
+        p.knee[i] = 1.02f;
+        p.ankle[i] = 0.12f;
     }
     return p;
 }

@@ -275,7 +275,6 @@ NetRecord Match::recordOf(int fighter) const {
     r.packDesign = static_cast<int>(bot != nullptr ? bot->packDesign : packDesign_);
     r.health = bag.health();
     r.onBoat = bot == nullptr && driving() != nullptr && driving()->kind() == Vehicle::Kind::kBoat;
-    r.onMotorcycle = bot == nullptr && driving() != nullptr && driving()->kind() == Vehicle::Kind::kMotorcycle;
     return r;
 }
 

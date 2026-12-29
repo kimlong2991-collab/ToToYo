@@ -16,7 +16,7 @@ Nothing that you published before gets lost. A file with the same name replaces 
 players, delete it under **Files & update** and publish. Players keep what they bought.
 
 **Never remove** `textures.bin`, `sounds.bin`, `characters/angkor.glb`, `characters/female.glb`, `characters/mage.glb`,
-`models/haunted.glb`, `pictures/ranks.png`, `pictures/home.png` and `lobby/clear.png`: the game does not start without them. You can replace them.
+`characters/male_head.glb`, `models/haunted.glb`, `models/turtle.glb`, `models/ship.glb`, `pictures/ranks.png`, `pictures/home.png` and `lobby/clear.png`: the game does not start without them. You can replace them.
 (`pictures/icons.png` is only for apps before 0.23.)
 
 Rules for names of files: only `a-z`, `0-9`, `_`, `-` and `.`. An `id` has only `a-z` and `0-9`, up to 24 letters. **Never
@@ -25,7 +25,7 @@ you made yourself or that are CC0. Everybody who plays can download these files.
 
 A thing with a mistake is left out, everything else works.
 
-## A finish (a skin that fits on guns, clothes, cars, ...)
+## A finish (a skin that fits on guns, clothes, turtles, ...)
 
     [finish]
     id=ruby

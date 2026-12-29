@@ -19,6 +19,7 @@ struct CharacterLook {
     Vec3 iris{0.45f, 0.25f, 0.70f};
     Vec3 lips{0.78f, 0.27f, 0.33f};
     Vec3 mark{0.60f, 0.20f, 0.70f};
+    float dyed = 0.0f;         // 1: a head from a file takes the color of the hair
     Vec3 aura{};               // light around the edge, black: none
     bool woman = false;
     Expression face;

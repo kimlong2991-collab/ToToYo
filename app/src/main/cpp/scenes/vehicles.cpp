@@ -1,206 +1,21 @@
 #include "scenes/vehicles.h"
 
+#include <algorithm>
 #include <cmath>
+#include <string>
 #include <vector>
 
 namespace totoyo {
 namespace {
 
+constexpr float kPi = 3.14159265f;
 const Color kPaintColors[VehicleModels::kPaints] = {rgb(0xE2502F), rgb(0x2F7FD6), rgb(0xE9B42C), rgb(0x3FA36B)};
 const Color kBlack = rgb(0x1C1E24);
 const Color kDark = rgb(0x30343E);
 const Color kSteel = rgb(0x9AA2B0);
 
-// Side outline (x is forward, y is up) with a thickness across, moved sideways.
-void side(MeshBuilder& b, const std::vector<Point2>& outline, float thickness, float x = 0.0f) {
-    b.place(Mat4::translation({x, 0.0f, 0.0f}) * Mat4::rotationY(-1.5707963f));
-    b.plate(outline, thickness);
-    b.place(Mat4::identity());
-}
-
 void bar(MeshBuilder& b, const std::vector<Vec3>& points, float radius, int sides = 8) {
     b.tube(points, [radius](float) { return radius; }, sides);
-}
-
-// Turns around x, with the middle at the origin.
-void wheel(MeshBuilder& b, float radius, float width, int spokes) {
-    b.place(Mat4::translation({-width * 0.5f, 0.0f, 0.0f}) * Mat4::rotationZ(-1.5707963f));
-    b.material(Material::kPlaster);
-    b.paint(kBlack);
-    b.cylinder({0.0f, 0.0f, 0.0f}, width, radius * 0.94f, radius * 0.94f, 20);
-    b.cylinder({0.0f, width * 0.14f, 0.0f}, width * 0.72f, radius, radius, 20);
-    b.material(Material::kMetal);
-    b.paint(kSteel);
-    b.cylinder({0.0f, -0.012f, 0.0f}, width + 0.024f, radius * 0.60f, radius * 0.60f, 16);
-    b.paint(kDark);
-    b.cylinder({0.0f, -0.022f, 0.0f}, width + 0.044f, radius * 0.20f, radius * 0.20f, 10);
-    b.place(Mat4::identity());
-    // Tread and dark gaps between the spokes make the turning visible.
-    b.paint(kDark);
-    for (int i = 0; i < spokes; ++i) {
-        b.place(Mat4::rotationX(static_cast<float>(i) * 6.2831853f / static_cast<float>(spokes)));
-        b.box({0.0f, radius * 0.42f, 0.0f}, {width + 0.034f, radius * 0.24f, radius * 0.17f});
-    }
-    b.paint(rgb(0x101116));
-    for (int i = 0; i < 14; ++i) {
-        b.place(Mat4::rotationX(static_cast<float>(i) * 6.2831853f / 14.0f));
-        b.box({0.0f, radius, 0.0f}, {width * 0.80f, 0.030f, radius * 0.20f});
-    }
-    b.place(Mat4::identity());
-}
-
-void carBody(MeshBuilder& b, Color paint) {
-    const Color deep = mix(paint, rgb(0x101218), 0.30f);
-    b.material(Material::kMetal);
-    // Frame and floor.
-    b.paint(kDark);
-    b.box({0.0f, 0.46f, 0.0f}, {1.30f, 0.16f, 3.70f});
-    b.box({0.0f, 0.60f, -0.40f}, {1.66f, 0.10f, 2.20f});
-    // Sides with cut out wheel arches.
-    for (const float s : {-1.0f, 1.0f}) {
-        b.paint(paint);
-        side(b, {{-0.78f, 0.52f}, {0.76f, 0.52f}, {0.76f, 0.80f}, {0.62f, 0.86f}, {-0.70f, 0.90f}, {-0.78f, 0.90f}}, 0.09f, 0.84f * s);
-        side(b, {{-1.98f, 0.92f}, {-0.70f, 0.92f}, {-0.70f, 1.02f}, {-1.98f, 1.02f}}, 0.30f, 0.80f * s);
-        side(b, {{-1.98f, 0.66f}, {-1.80f, 0.66f}, {-1.80f, 1.02f}, {-1.98f, 1.02f}}, 0.30f, 0.80f * s);
-        b.paint(deep);
-        // Fenders over the front wheels.
-        side(b, {{0.74f, 0.80f}, {0.84f, 0.80f}, {1.02f, 0.95f}, {1.62f, 0.95f}, {1.84f, 0.78f}, {1.94f, 0.80f},
-                 {1.70f, 1.03f}, {0.96f, 1.03f}}, 0.34f, 0.80f * s);
-        // Step below the door.
-        b.paint(kBlack);
-        b.box({0.90f * s, 0.44f, 0.0f}, {0.20f, 0.06f, 1.36f});
-        // Head lights and tail lights.
-        b.paintGlowing(rgb(0xFFF4CF));
-        b.place(Mat4::translation({0.50f * s, 0.86f, 1.90f}) * Mat4::rotationX(1.5707963f));
-        b.cylinder({}, 0.05f, 0.115f, 0.105f, 14);
-        b.place(Mat4::identity());
-        b.paintGlowing(rgb(0xFF4A3A));
-        b.box({0.80f * s, 0.86f, -1.995f}, {0.16f, 0.10f, 0.03f});
-        b.paintGlowing(rgb(0xFFB02E));
-        b.box({0.82f * s, 0.90f, 1.88f}, {0.10f, 0.06f, 0.05f});
-    }
-    // Hood, nose and grille.
-    b.paint(paint);
-    side(b, {{0.62f, 0.60f}, {1.88f, 0.60f}, {1.90f, 0.98f}, {1.78f, 1.04f}, {0.62f, 1.14f}}, 1.24f);
-    b.paint(deep);
-    side(b, {{0.72f, 1.12f}, {1.66f, 1.04f}, {1.66f, 1.07f}, {0.72f, 1.16f}}, 0.50f);
-    b.paint(kBlack);
-    for (int i = -3; i <= 3; ++i) {
-        b.box({static_cast<float>(i) * 0.085f, 0.82f, 1.905f}, {0.045f, 0.24f, 0.02f});
-    }
-    // Bumpers and winch.
-    b.paint(kDark);
-    b.box({0.0f, 0.55f, 2.00f}, {1.70f, 0.16f, 0.16f});
-    b.box({0.0f, 0.55f, -2.02f}, {1.70f, 0.16f, 0.12f});
-    b.paint(kSteel);
-    bar(b, {{-0.40f, 0.60f, 2.05f}, {-0.36f, 0.86f, 2.07f}, {0.36f, 0.86f, 2.07f}, {0.40f, 0.60f, 2.05f}}, 0.030f);
-    // Back wall, bed and a box with a net.
-    b.paint(paint);
-    b.box({0.0f, 0.82f, -1.96f}, {1.50f, 0.40f, 0.07f});
-    b.paint(deep);
-    b.box({0.0f, 0.90f, -0.98f}, {1.52f, 0.52f, 0.07f});
-    b.material(Material::kWood);
-    b.paint(rgb(0xB98A5E));
-    b.box({-0.34f, 0.84f, -1.48f}, {0.62f, 0.40f, 0.62f});
-    b.material(Material::kMetal);
-    b.paint(rgb(0x4F6B45));
-    b.box({0.40f, 0.80f, -1.40f}, {0.34f, 0.34f, 0.60f});
-    // Dash board and frame of the wind shield.
-    b.paint(kBlack);
-    b.box({0.0f, 1.04f, 0.56f}, {1.42f, 0.20f, 0.20f});
-    b.paint(kDark);
-    bar(b, {{-0.72f, 1.06f, 0.62f}, {-0.66f, 1.66f, 0.36f}, {0.66f, 1.66f, 0.36f}, {0.72f, 1.06f, 0.62f}}, 0.034f);
-    // Roll cage: open, so everybody can see out.
-    for (const float s : {-1.0f, 1.0f}) {
-        bar(b, {{0.74f * s, 0.90f, -0.90f}, {0.70f * s, 1.82f, -0.80f}, {0.66f * s, 1.86f, -0.60f}, {0.66f * s, 1.66f, 0.36f}}, 0.034f);
-        bar(b, {{0.72f * s, 1.62f, -0.82f}, {0.76f * s, 1.02f, -1.90f}}, 0.028f);
-    }
-    bar(b, {{-0.70f, 1.82f, -0.80f}, {0.70f, 1.82f, -0.80f}}, 0.034f);
-    b.paint(kBlack);
-    b.box({0.0f, 1.90f, -0.70f}, {0.94f, 0.07f, 0.12f});
-    b.paintGlowing(rgb(0xFFF4CF));
-    for (const float x : {-0.33f, -0.11f, 0.11f, 0.33f}) {
-        b.box({x, 1.90f, -0.63f}, {0.15f, 0.055f, 0.03f});
-    }
-    // Two seats.
-    b.material(Material::kPlaster);
-    for (const float s : {-1.0f, 1.0f}) {
-        b.paint(rgb(0x3A3F4C));
-        b.box({0.42f * s, 0.74f, -0.26f}, {0.52f, 0.18f, 0.56f}, 0.94f, 0.94f);
-        b.place(Mat4::translation({0.42f * s, 0.80f, -0.60f}) * Mat4::rotationX(-0.20f));
-        b.box({0.0f, 0.34f, 0.0f}, {0.50f, 0.68f, 0.14f}, 0.82f, 0.80f);
-        b.paint(paint);
-        b.box({0.0f, 0.34f, 0.066f}, {0.16f, 0.62f, 0.02f}, 0.9f);
-        b.place(Mat4::identity());
-    }
-    // Spare wheel on the back.
-    b.place(Mat4::identity());
-    b.paint(kBlack);
-    b.place(Mat4::translation({0.0f, 1.00f, -2.05f}) * Mat4::rotationX(-1.5707963f));
-    b.cylinder({}, 0.20f, 0.36f, 0.36f, 20);
-    b.material(Material::kMetal);
-    b.paint(kSteel);
-    b.cylinder({0.0f, 0.01f, 0.0f}, 0.21f, 0.19f, 0.16f, 14);
-    b.place(Mat4::identity());
-}
-
-void steeringWheel(MeshBuilder& b) {
-    b.material(Material::kPlaster);
-    b.paint(kBlack);
-    std::vector<Vec3> ring;
-    for (int i = 0; i <= 16; ++i) {
-        const float a = static_cast<float>(i) / 16.0f * 6.2831853f;
-        ring.push_back({std::cos(a) * 0.19f, std::sin(a) * 0.19f, 0.0f});
-    }
-    bar(b, ring, 0.018f, 6);
-    b.paint(kSteel);
-    b.box({}, {0.36f, 0.034f, 0.02f});
-    b.box({0.0f, -0.09f, 0.0f}, {0.034f, 0.18f, 0.02f});
-    bar(b, {{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.24f}}, 0.022f);
-}
-
-void bikeBody(MeshBuilder& b, Color paint) {
-    const Color deep = mix(paint, rgb(0x101218), 0.35f);
-    b.material(Material::kMetal);
-    // Frame, engine and exhaust.
-    b.paint(kDark);
-    bar(b, {{0.0f, 0.86f, 0.40f}, {0.0f, 0.50f, 0.32f}, {0.0f, 0.34f, 0.05f}, {0.0f, 0.36f, -0.22f}}, 0.032f);
-    bar(b, {{0.0f, 0.82f, 0.36f}, {0.0f, 0.74f, -0.10f}, {0.0f, 0.86f, -0.72f}}, 0.030f);
-    for (const float s : {-1.0f, 1.0f}) {
-        bar(b, {{0.08f * s, 0.40f, -0.18f}, {0.105f * s, 0.34f, -0.72f}}, 0.026f);
-        bar(b, {{0.07f * s, 0.74f, -0.42f}, {0.105f * s, 0.36f, -0.66f}}, 0.020f);
-        // Foot rests.
-        bar(b, {{0.10f * s, 0.36f, -0.10f}, {0.25f * s, 0.36f, -0.10f}}, 0.016f, 6);
-    }
-    b.paint(kSteel);
-    b.box({0.0f, 0.48f, 0.06f}, {0.26f, 0.26f, 0.30f}, 0.9f, 0.8f);
-    for (int i = 0; i < 4; ++i) {
-        b.box({0.0f, 0.56f + 0.035f * static_cast<float>(i), 0.12f}, {0.24f, 0.016f, 0.22f});
-    }
-    bar(b, {{-0.11f, 0.52f, 0.20f}, {-0.15f, 0.34f, 0.18f}, {-0.16f, 0.32f, -0.20f}, {-0.17f, 0.46f, -0.72f}}, 0.028f);
-    b.paint(kBlack);
-    bar(b, {{-0.17f, 0.43f, -0.56f}, {-0.18f, 0.54f, -0.98f}}, 0.045f, 10);
-    // Tank, seat and pointed tail.
-    b.paint(paint);
-    b.ball({0.0f, 0.90f, 0.14f}, {0.155f, 0.135f, 0.28f}, 18, 12, true, [](Vec3 p) {
-        const float slim = 1.0f - 0.38f * std::fmax(0.0f, -p.z);
-        return Vec3{p.x * slim, p.y, p.z};
-    });
-    side(b, {{-0.56f, 0.84f}, {-0.24f, 0.78f}, {-0.36f, 0.68f}, {-0.70f, 0.80f}, {-0.98f, 0.98f}, {-0.94f, 1.02f}}, 0.17f);
-    for (const float s : {-1.0f, 1.0f}) {
-        b.paint(deep);
-        side(b, {{0.36f, 0.92f}, {0.44f, 0.76f}, {0.20f, 0.54f}, {0.06f, 0.60f}, {0.10f, 0.80f}}, 0.035f, 0.135f * s);
-        b.paint(rgb(0xF4F6FA));
-        side(b, {{-0.80f, 0.92f}, {-0.50f, 0.82f}, {-0.50f, 0.79f}, {-0.76f, 0.86f}}, 0.012f, 0.088f * s);
-    }
-    b.material(Material::kPlaster);
-    b.paint(kBlack);
-    side(b, {{-0.06f, 0.86f}, {-0.14f, 0.90f}, {-0.50f, 0.90f}, {-0.86f, 1.04f}, {-0.88f, 1.00f}, {-0.52f, 0.82f}, {-0.10f, 0.80f}}, 0.23f);
-    b.paintGlowing(rgb(0xFF4A3A));
-    b.box({0.0f, 0.965f, -0.965f}, {0.12f, 0.045f, 0.03f});
-    b.material(Material::kMetal);
-    b.paint(kBlack);
-    b.box({0.0f, 0.76f, -0.92f}, {0.10f, 0.20f, 0.02f});
 }
 
 // Half width, keel and edge of the hull from the back (0) to the bow (1).
@@ -325,30 +140,44 @@ void boatScrew(MeshBuilder& b) {
     b.place(Mat4::identity());
 }
 
-// The part that turns with the handle bar. The origin is at the front wheel.
-void bikeFront(MeshBuilder& b, Color paint) {
-    b.material(Material::kMetal);
-    for (const float s : {-1.0f, 1.0f}) {
-        b.paint(kSteel);
-        bar(b, {{0.085f * s, 0.0f, 0.0f}, {0.085f * s, 0.62f, -0.26f}}, 0.024f);
-        b.paint(rgb(0xE2B04A));
-        bar(b, {{0.085f * s, 0.24f, -0.10f}, {0.085f * s, 0.44f, -0.185f}}, 0.031f);
-        b.paint(kDark);
-        bar(b, {{0.02f * s, 0.68f, -0.27f}, {0.20f * s, 0.74f, -0.28f}, {0.33f * s, 0.72f, -0.36f}}, 0.017f, 6);
-        b.paint(kBlack);
-        bar(b, {{0.22f * s, 0.738f, -0.292f}, {0.35f * s, 0.716f, -0.372f}}, 0.024f, 8);
-        // Mirrors.
-        bar(b, {{0.19f * s, 0.74f, -0.27f}, {0.25f * s, 0.88f, -0.22f}}, 0.009f, 5);
-        b.box({0.27f * s, 0.90f, -0.22f}, {0.11f, 0.065f, 0.025f});
+// Only seen when the file of the turtle is damaged: a round shell with a head and six legs.
+void simpleTurtle(MeshBuilder& b) {
+    b.material(Material::kPlain);
+    b.paint(rgb(0x6B7A3A));
+    b.ball({0.0f, 0.95f, 0.0f}, {1.15f, 0.62f, 1.55f}, 20, 14);
+    b.paint(rgb(0xB99A5C));
+    b.ball({0.0f, 1.05f, 1.75f}, {0.34f, 0.30f, 0.42f}, 14, 10);
+    for (const float x : {-0.95f, 0.95f}) {
+        for (const float z : {-1.05f, 0.0f, 1.05f}) {
+            b.ball({x, 0.38f, z}, {0.24f, 0.40f, 0.28f}, 10, 8);
+        }
     }
-    b.paint(kDark);
-    b.box({0.0f, 0.62f, -0.25f}, {0.24f, 0.05f, 0.09f});
-    // Mud guard, lamp and small shield.
-    b.paint(paint);
-    side(b, {{-0.26f, 0.37f}, {0.10f, 0.40f}, {0.30f, 0.28f}, {0.33f, 0.31f}, {0.12f, 0.445f}, {-0.27f, 0.41f}}, 0.13f);
-    side(b, {{-0.24f, 0.56f}, {-0.06f, 0.54f}, {-0.08f, 0.70f}, {-0.22f, 0.86f}, {-0.25f, 0.84f}}, 0.25f);
-    b.paintGlowing(rgb(0xFFF4CF));
-    b.ball({0.0f, 0.62f, -0.055f}, {0.085f, 0.060f, 0.022f}, 12, 8);
+}
+
+// A direction in the world, seen from a place without uneven scaling.
+Vec3 turnBack(const Mat4& m, Vec3 v) {
+    const Vec3 x{m.m[0], m.m[1], m.m[2]}, y{m.m[4], m.m[5], m.m[6]}, z{m.m[8], m.m[9], m.m[10]};
+    return {dot(x, v) / dot(x, x), dot(y, v) / dot(y, y), dot(z, v) / dot(z, z)};
+}
+
+// Turns one direction into another one.
+Mat4 turnBetween(Vec3 from, Vec3 to) {
+    from = normalize(from);
+    to = normalize(to);
+    const Vec3 axis = cross(from, to);
+    const float c = dot(from, to);
+    const float k = 1.0f / std::max(0.05f, 1.0f + c);
+    Mat4 m = Mat4::identity();
+    m.m[0] = axis.x * axis.x * k + c;
+    m.m[1] = axis.x * axis.y * k + axis.z;
+    m.m[2] = axis.x * axis.z * k - axis.y;
+    m.m[4] = axis.x * axis.y * k - axis.z;
+    m.m[5] = axis.y * axis.y * k + c;
+    m.m[6] = axis.y * axis.z * k + axis.x;
+    m.m[8] = axis.x * axis.z * k + axis.y;
+    m.m[9] = axis.y * axis.z * k - axis.x;
+    m.m[10] = axis.z * axis.z * k + c;
+    return m;
 }
 
 }  // namespace
@@ -361,70 +190,152 @@ void VehicleModels::build() {
     };
     for (std::size_t i = 0; i < kPaints; ++i) {
         const Color paint = kPaintColors[i];
-        make(carBody_[i], [paint](MeshBuilder& b) { carBody(b, paint); });
         make(boat_[i], [paint](MeshBuilder& b) { boat(b, paint); });
-        make(bikeBody_[i], [paint](MeshBuilder& b) { bikeBody(b, paint); });
-        make(bikeFront_[i], [paint](MeshBuilder& b) { bikeFront(b, paint); });
     }
-    make(carWheel_, [](MeshBuilder& b) { wheel(b, Vehicle::dataOf(Vehicle::Kind::kCar).wheelRadius, 0.30f, 5); });
-    make(bikeWheel_, [](MeshBuilder& b) { wheel(b, Vehicle::dataOf(Vehicle::Kind::kMotorcycle).wheelRadius, 0.13f, 6); });
     make(boatTail_, boatTail);
     make(boatScrew_, boatScrew);
-    make(carSteering_, steeringWheel);
-    make(carGlass_, [](MeshBuilder& b) {
-        b.paint(rgb(0xBFE6F5), 0.6f);
-        b.quad({-0.70f, 1.12f, 0.60f}, {0.70f, 1.12f, 0.60f}, {0.64f, 1.64f, 0.37f}, {-0.64f, 1.64f, 0.37f});
-        b.quad({0.70f, 1.12f, 0.59f}, {-0.70f, 1.12f, 0.59f}, {-0.64f, 1.64f, 0.36f}, {0.64f, 1.64f, 0.36f});
-    });
+    make(simple_, simpleTurtle);
 }
 
-void VehicleModels::draw(SceneRenderer& renderer, const Vehicle& vehicle, const Finish* finish) const {
-    drawAt(renderer, vehicle, vehicle.matrix(), finish);
+void VehicleModels::useTurtle(std::shared_ptr<const character::GltfCharacter> turtle) {
+    turtle_ = std::move(turtle);
+}
+
+void VehicleModels::draw(SceneRenderer& renderer, const Vehicle& vehicle, const Finish* finish, float far) const {
+    // Fine near the camera, simple in the distance.
+    constexpr float kFine[] = {5.0f, 11.0f, 17.0f};
+    constexpr float kMiddle[] = {20.0f, 36.0f, 55.0f};
+    const auto quality = static_cast<std::size_t>(renderer.quality());
+    const int lod = far < kFine[quality] ? 0 : far < kMiddle[quality] ? 1 : 2;
+    drawAt(renderer, vehicle, vehicle.matrix() * vehicle.sway(), finish, vehicle.matrix(), renderer.drawingShadows() ? std::min(2, lod + 1) : lod);
 }
 
 void VehicleModels::drawAt(SceneRenderer& renderer, const Vehicle& vehicle, const Mat4& place, const Finish* finish) const {
-    const Vehicle::Data& d = vehicle.data();
-    const auto paint = static_cast<std::size_t>(vehicle.paint() % kPaints);
-    // Positive steering goes right, and the model's left is +x.
-    const float steer = -vehicle.steer() * 0.48f;
-    if (vehicle.kind() == Vehicle::Kind::kCar) {
-        renderer.finish(finish);
-        renderer.mesh(carBody_[paint], place);
-        renderer.finish(nullptr);
-        for (const float s : {-1.0f, 1.0f}) {
-            for (const float z : {-1.0f, 1.0f}) {
-                renderer.mesh(carWheel_, place * Mat4::translation({0.80f * s, d.wheelRadius, d.axle * z}) *
-                                             Mat4::rotationY(z > 0.0f ? steer : 0.0f) * Mat4::rotationX(vehicle.wheelTurn()));
-            }
-        }
-        renderer.mesh(carSteering_, place * Mat4::translation({0.42f, 1.13f, 0.30f}) * Mat4::rotationX(0.45f) *
-                                        Mat4::rotationZ(vehicle.steer() * 1.6f));
-        return;
-    }
-    if (vehicle.kind() == Vehicle::Kind::kBoat) {
-        renderer.finish(finish);
-        renderer.mesh(boat_[paint], place);
-        renderer.finish(nullptr);
-        const Mat4 tail = place * Mat4::translation({-0.30f, 0.36f, -3.30f}) * Mat4::rotationY(-steer * 0.6f);
-        renderer.mesh(boatTail_, tail);
-        renderer.mesh(boatScrew_, tail * Mat4::translation({0.0f, -0.42f, -2.55f}) * Mat4::rotationX(-0.24f) * Mat4::rotationZ(vehicle.wheelTurn()));
-        return;
-    }
-    renderer.finish(finish);
-    renderer.mesh(bikeBody_[paint], place);
-    renderer.finish(nullptr);
-    renderer.mesh(bikeWheel_, place * Mat4::translation({0.0f, d.wheelRadius, -d.axle}) * Mat4::rotationX(vehicle.wheelTurn()));
-    const Mat4 front = place * Mat4::translation({0.0f, d.wheelRadius, d.axle}) * Mat4::rotationY(steer * 0.55f);
-    renderer.finish(finish);
-    renderer.mesh(bikeFront_[paint], front);
-    renderer.finish(nullptr);
-    renderer.mesh(bikeWheel_, front * Mat4::rotationX(vehicle.wheelTurn()));
+    drawAt(renderer, vehicle, place, finish, place, 0);
 }
 
-void VehicleModels::drawGlass(SceneRenderer& renderer, const Vehicle& vehicle) const {
-    if (vehicle.kind() == Vehicle::Kind::kCar) {
-        renderer.clearMesh(carGlass_, vehicle.matrix(), 0.28f, false);
+void VehicleModels::drawAt(SceneRenderer& renderer, const Vehicle& vehicle, const Mat4& place, const Finish* finish, const Mat4& ground, int lod) const {
+    if (vehicle.kind() == Vehicle::Kind::kTurtle) {
+        drawTurtle(renderer, vehicle, place, ground, finish, lod);
+        return;
     }
+    // Positive steering goes right, and the model's left is +x.
+    const float steer = -vehicle.steer() * 0.48f;
+    renderer.finish(finish);
+    renderer.mesh(boat_[static_cast<std::size_t>(vehicle.paint() % kPaints)], place);
+    renderer.finish(nullptr);
+    const Mat4 tail = place * Mat4::translation({-0.30f, 0.36f, -3.30f}) * Mat4::rotationY(-steer * 0.6f);
+    renderer.mesh(boatTail_, tail);
+    renderer.mesh(boatScrew_, tail * Mat4::translation({0.0f, -0.42f, -2.55f}) * Mat4::rotationX(-0.24f) * Mat4::rotationZ(vehicle.gait()));
+}
+
+// Everything follows from the walk of the vehicle and the time. body: where the back is, ground: the same without the
+// rocking of the steps, so that standing feet stay where they are.
+void VehicleModels::drawTurtle(SceneRenderer& renderer, const Vehicle& vehicle, const Mat4& body, const Mat4& ground, const Finish* finish, int lod) const {
+    if (turtle_ == nullptr || turtle_->empty()) {
+        renderer.finish(finish);
+        renderer.mesh(simple_, body);
+        renderer.finish(nullptr);
+        return;
+    }
+    const character::GltfCharacter& model = *turtle_;
+    static thread_local std::vector<Mat4> joints;
+    joints.assign(static_cast<std::size_t>(model.joints()), body);
+    const auto set = [&](int joint, const Mat4& at) {
+        if (joint >= 0) {
+            joints[static_cast<std::size_t>(joint)] = at;
+        }
+    };
+    const auto rest = [&](int joint) { return joint >= 0 ? model.restOf(joint).transformPoint({}) : Vec3{}; };
+    // No two of them breathe at the same time.
+    const float t = renderer.seconds() + static_cast<float>(vehicle.paint()) * 3.7f + vehicle.position().x * 0.31f;
+    const float run = vehicle.hurry();
+    const float go = std::min(1.0f, run * 7.0f);
+    const float gait = vehicle.gait();
+    const float steer = -vehicle.steer();
+    const int main = model.jointOf("turtle.body");
+    const Vec3 middle = rest(main);
+    // It breathes, more after a run.
+    const float breath = 1.0f + (0.010f + 0.006f * run) * std::sin(t * (1.5f + 0.6f * go));
+    const Mat4 chest = body * Mat4::translation(middle) * Mat4::scaling({breath, 1.0f + (breath - 1.0f) * 0.7f, 1.0f});
+    set(main, chest);
+    // The long neck looks into the curve, stretches in a run and searches around while it stands.
+    const float calm = 1.0f - go;
+    const float look = calm * (0.34f * std::sin(t * 0.37f) + 0.16f * std::sin(t * 0.83f + 1.0f));
+    const float nod = calm * (0.10f * std::sin(t * 0.51f + 2.0f)) + go * (0.045f + 0.05f * run) * std::sin(2.0f * gait + 0.9f);
+    const int neckId = model.jointOf("turtle.neck");
+    const int headId = model.jointOf("turtle.head");
+    const Vec3 neckAt = rest(neckId);
+    const Vec3 headAt = rest(headId);
+    const Mat4 neck = body * Mat4::translation(neckAt + Vec3{0.0f, 0.0f, 0.05f * run}) * Mat4::rotationY(0.55f * look + 0.34f * steer) * Mat4::rotationX(0.6f * nod + 0.10f * run);
+    set(neckId, neck);
+    set(headId, neck * Mat4::translation(headAt - neckAt) * Mat4::rotationY(0.65f * look + 0.30f * steer) * Mat4::rotationX(0.6f * nod - 0.10f * run) * Mat4::rotationZ(-0.10f * steer * go));
+    // Six legs, three of them on the ground: front and back of one side with the middle one of the other side.
+    const bool swims = vehicle.kind() == Vehicle::Kind::kTurtle && ground.transformPoint({}).y < -0.35f;
+    const float stroke = go * (0.21f + 0.20f * run);
+    const float high = go * (0.20f + 0.16f * run);
+    const float back = vehicle.speed() < -0.05f ? -1.0f : 1.0f;
+    for (int i = 0; i < 3; ++i) {
+        for (int side = 0; side < 2; ++side) {
+            const char s = side == 0 ? 'L' : 'R';
+            const std::string name = "turtle.leg" + std::to_string(i);
+            const int hipId = model.jointOf(name + "a" + s);
+            const int footId = model.jointOf(name + "b" + s);
+            const Vec3 hip = rest(hipId);
+            const Vec3 foot = rest(footId);
+            // Not exactly together: a real animal is never a clock. In a run the pairs go more as a wave.
+            const float phase = gait + ((i + side) % 2 == 0 ? 0.0f : kPi) + (static_cast<float>(i) - 1.0f) * (0.18f + 0.45f * run);
+            float along = 0.0f, up = 0.0f, toes = 0.0f, out = 0.0f;
+            const float turn = std::remainder(phase, 2.0f * kPi) / kPi;  // -1 to 1
+            if (swims) {
+                // Paddles: a strong push to the back, a soft way home.
+                along = 0.30f * std::cos(phase) * std::max(go, 0.35f) + (0.10f * std::sin(t * 1.7f + static_cast<float>(i))) * calm;
+                up = 0.16f + 0.10f * std::sin(phase);
+                toes = 0.55f * std::sin(phase);
+                out = 0.12f;
+            } else if (turn < 0.0f) {
+                // On the ground: it goes back as fast as the body goes ahead.
+                along = stroke * (-1.0f - 2.0f * turn);
+            } else {
+                const float swing = turn * turn * (3.0f - 2.0f * turn);
+                along = stroke * (-1.0f + 2.0f * swing);
+                up = high * std::sin(kPi * std::pow(turn, 0.82f));
+                toes = go * (0.55f * std::sin(kPi * turn) + 0.35f * std::sin(2.0f * kPi * turn));
+                out = 0.07f * go * std::sin(kPi * turn);
+            }
+            const float sign = side == 0 ? 1.0f : -1.0f;
+            // Legs outside of a curve make longer steps.
+            const float longer = 1.0f + 0.35f * steer * -sign * go;
+            const Vec3 to = foot + Vec3{sign * out, up, along * back * longer};
+            const Mat4 legs = swims || lod > 1 ? body : ground;
+            const Vec3 hipNow = body.transformPoint(hip);
+            const Vec3 footNow = legs.transformPoint(to);
+            // Back into the space of the body, where the rest pose is known.
+            const Vec3 way = turnBack(body, footNow - hipNow);
+            const float stretch = length(way) / std::max(0.01f, length(foot - hip));
+            const Mat4 thigh = body * Mat4::translation(hip) * turnBetween(foot - hip, way) * Mat4::scaling({stretch, stretch, stretch});
+            set(hipId, thigh);
+            Mat4 sole = legs;
+            sole.m[12] = footNow.x;
+            sole.m[13] = footNow.y;
+            sole.m[14] = footNow.z;
+            set(footId, sole * Mat4::rotationX(toes) * Mat4::rotationY(0.22f * steer * (i == 0 ? 1.0f : i == 2 ? -0.6f : 0.0f)));
+        }
+    }
+    // What hangs and grows on it follows late.
+    const float shake = go * (0.10f + 0.22f * run);
+    for (const char s : {'L', 'R'}) {
+        const int lamp = model.jointOf(std::string("turtle.lamp") + s);
+        const float own = s == 'L' ? 0.0f : 0.8f;
+        set(lamp, body * Mat4::translation(rest(lamp)) * Mat4::rotationX(0.06f * std::sin(t * 1.3f + own) + shake * std::sin(2.0f * gait - 0.9f + own) + 0.28f * run) *
+                      Mat4::rotationZ(0.05f * std::sin(t * 1.1f + own * 2.0f) + 0.6f * shake * std::sin(gait - 0.6f + own) - 0.22f * steer * run));
+    }
+    const int plants = model.jointOf("turtle.plants");
+    set(plants, body * Mat4::translation(rest(plants)) * Mat4::rotationX(-0.02f - 0.10f * run + 0.022f * std::sin(t * 1.9f) + 0.16f * shake * std::sin(2.0f * gait - 1.4f)) *
+                    Mat4::rotationZ(0.020f * std::sin(t * 1.4f + 1.0f) + 0.14f * shake * std::sin(gait - 0.8f)));
+    const int tail = model.jointOf("turtle.tail");
+    set(tail, body * Mat4::translation(rest(tail)) * Mat4::rotationY(calm * 0.22f * std::sin(t * 0.9f) + go * 0.20f * std::sin(gait) - 0.25f * steer));
+    model.drawPosed(renderer, joints, finish, lod);
 }
 
 }  // namespace totoyo

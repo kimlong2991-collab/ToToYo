@@ -16,7 +16,7 @@ namespace {
 constexpr float kFadeSeconds = 0.22f;
 constexpr float kLeastLoadSeconds = 1.6f;
 constexpr float kMatchLoadSeconds = 2.6f;
-constexpr int kLoadSteps = 7;
+constexpr int kLoadSteps = 9;
 
 }  // namespace
 
@@ -275,6 +275,17 @@ std::shared_ptr<const character::GltfCharacter> Game::modelOf(const Item& clothe
     return place;
 }
 
+std::shared_ptr<const character::GltfCharacter> Game::loadModel(const char* name, float lift) {
+    auto model = std::make_shared<character::GltfCharacter>();
+    std::string error;
+    model->setLift(lift);
+    if (!model->load(asset(name), gpu_->scene, save_.quality == 0, &error)) {
+        LOG_ERROR("%s: %s", name, error.c_str());
+        return nullptr;
+    }
+    return model;
+}
+
 void Game::forgetModels() {
     // Only the ones that somebody wears stay in memory.
     for (auto it = gpu_->models.begin(); it != gpu_->models.end();) {
@@ -354,14 +365,27 @@ bool Game::loadStep(int step) {
             gpu_->icons.show({"pictures/home.png"}, [this](const std::string& name) { return asset(name); });
             gpu_->ui.setArt(gpu_->icons.texture());
             return true;
-        case 1: applyLook(); return true;
-        case 2: gpu_->lobby.build(); return true;
-        case 3:
+        case 1:
+            gpu_->head = loadModel("characters/male_head.glb", 0.0f);
+            Hero::useHead(gpu_->head);
+            gpu_->turtle = loadModel("models/turtle.glb", 0.25f);
+            return true;
+        case 2: gpu_->shipModel = loadModel("models/ship.glb", 0.5f); return true;
+        case 3: applyLook(); return true;
+        case 4:
+            gpu_->lobby.build();
+            gpu_->lobby.ship().useModel(gpu_->shipModel);
+            return true;
+        case 5:
             applySky();
             gpu_->badges.show({"pictures/ranks.png"}, [this](const std::string& name) { return asset(name); });
             return true;
-        case 4: gpu_->match.build(models); return true;
-        case 5:
+        case 6:
+            gpu_->match.build(models);
+            gpu_->match.ship.useModel(gpu_->shipModel);
+            gpu_->match.vehicles.useTurtle(gpu_->turtle);
+            return true;
+        case 7:
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
             refreshPictures();
             return true;
@@ -729,7 +753,7 @@ void Game::stepSounds() {
     }
     mixer_.repeat(Sound::kWind, playing ? match_.windVolume() : 0.0f);
     mixer_.repeat(Sound::kPlane, playing ? match_.planeVolume() : 0.0f);
-    mixer_.repeat(Sound::kEngine, playing && !match_.onBoat() ? match_.engineVolume() : 0.0f, match_.enginePitch());
+    mixer_.repeat(Sound::kTurtleWalk, playing && !match_.onBoat() ? match_.engineVolume() : 0.0f, match_.enginePitch());
     mixer_.repeat(Sound::kBoat, playing && match_.onBoat() ? match_.engineVolume() : 0.0f, playing && match_.onBoat() ? 0.72f + 0.75f * std::min(1.0f, std::fabs(match_.driving()->speed()) / 16.0f) : 1.0f);
     mixer_.repeat(Sound::kRiver, playing ? match_.riverVolume() : 0.0f);
     // Music until the match begins.
@@ -824,6 +848,8 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         match_.setDropStyle(save_.wornOn(Shelf::kDrop));
         match_.setControls(save_.controls);
         match_.setReloadStyle(save_.reloadStyle);
+        match_.setAimHelp(save_.aimHelp);
+        match_.setSmartPick(save_.smartPick);
         const bool watched = match_.watching();
         match_.update(ui, events, ui.unitsPerPixel(), still && popup_ == Popup::kNone,
                       kLookSpeeds[save_.lookSpeed], stepSeconds);

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "scenes/props.h"
@@ -276,6 +278,7 @@ void SkyShip::build() {
 }
 
 void SkyShip::destroy() {
+    model_.reset();
     for (Mesh* mesh : {&hull_, &sail_, &flag_, &wing_}) {
         mesh->destroy();
     }
@@ -284,8 +287,7 @@ void SkyShip::destroy() {
 namespace {
 // It rises and falls on the clouds and rolls a little.
 Mat4 rocking(const Mat4& place, float seconds) {
-    return place * Mat4::translation({0.0f, 0.35f * std::sin(seconds * 0.9f), 0.0f}) * Mat4::rotationZ(0.030f * std::sin(seconds * 0.7f)) * Mat4::rotationX(0.018f * std::sin(seconds * 0.9f + 1.0f)) *
-           Mat4::rotationY(-kPi * 0.5f);
+    return place * Mat4::translation({0.0f, 0.35f * std::sin(seconds * 0.9f), 0.0f}) * Mat4::rotationZ(0.030f * std::sin(seconds * 0.7f)) * Mat4::rotationX(0.018f * std::sin(seconds * 0.9f + 1.0f));
 }
 struct Rig {
     float x, foot, high, wide;
@@ -293,10 +295,54 @@ struct Rig {
 constexpr Rig kRigs[] = {{-5.4f, 0.1f, 11.5f, 4.4f}, {1.6f, 0.0f, 14.5f, 5.4f}, {8.2f, 0.35f, 11.0f, 4.2f}};
 }  // namespace
 
-Mat4 SkyShip::deck(const Mat4& place, float seconds) { return rocking(place, seconds) * Mat4::translation({5.0f, 0.10f, 0.0f}) * Mat4::rotationY(kPi * 0.5f); }
+Mat4 SkyShip::deck(const Mat4& place, float seconds) { return rocking(place, seconds) * Mat4::translation({0.0f, 0.02f, 3.4f}); }
 
-void SkyShip::draw(SceneRenderer& renderer, const Mat4& place, float seconds, bool detail) const {
-    const Mat4 at = rocking(place, seconds);
+void SkyShip::useModel(std::shared_ptr<const character::GltfCharacter> model) {
+    model_ = std::move(model);
+}
+
+void SkyShip::draw(SceneRenderer& renderer, const Mat4& place, float seconds, int lod) const {
+    const Mat4 whole = rocking(place, seconds);
+    if (model_ != nullptr && !model_->empty()) {
+        static thread_local std::vector<Mat4> joints;
+        joints.assign(static_cast<std::size_t>(model_->joints()), whole);
+        const auto name = [](const char* what, int i, const char* end) { return std::string("ship.") + what + std::to_string(i) + end; };
+        const auto rest = [this](int joint) { return joint >= 0 ? model_->restOf(joint).transformPoint({}) : Vec3{}; };
+        for (int i = 0; i < 3; ++i) {
+            const int sail = model_->jointOf(name("sail", i, ""));
+            if (sail < 0) {
+                continue;
+            }
+            // The wind comes in gusts: the cloth fills, trembles and pulls at its ropes.
+            const float own = static_cast<float>(i) * 1.7f;
+            const float gust = 0.5f + 0.5f * std::sin(seconds * 1.1f + own);
+            const Vec3 at = rest(sail);
+            joints[static_cast<std::size_t>(sail)] = whole * Mat4::translation(at + Vec3{0.0f, 0.0f, 0.42f * gust + 0.05f * std::sin(seconds * 6.1f + own * 2.0f)}) *
+                                                    Mat4::rotationY(0.035f * std::sin(seconds * 0.6f + own)) * Mat4::rotationX(-0.018f * gust) *
+                                                    Mat4::scaling({1.0f + 0.012f * gust, 1.0f, 1.0f + 0.22f * gust});
+        }
+        for (int i = 0; i < 4; ++i) {
+            // Three pieces of each flag hang on one another, so a wave runs through them.
+            Mat4 at = whole;
+            Vec3 before;
+            for (int k = 0; k < 3; ++k) {
+                constexpr const char* kEnds[] = {"a", "b", "c"};
+                const int flag = model_->jointOf(name("flag", i, kEnds[k]));
+                if (flag < 0) {
+                    break;
+                }
+                const Vec3 here = rest(flag);
+                const float wave = seconds * 5.2f + static_cast<float>(i) * 1.3f - static_cast<float>(k) * 1.15f;
+                at = at * Mat4::translation(here - before) * Mat4::rotationY((0.10f + 0.16f * static_cast<float>(k)) * std::sin(wave)) * Mat4::rotationX(0.05f * std::sin(wave * 0.7f + 1.0f));
+                joints[static_cast<std::size_t>(flag)] = at;
+                before = here;
+            }
+        }
+        model_->drawPosed(renderer, joints, nullptr, lod);
+        return;
+    }
+    const bool detail = lod < 2;
+    const Mat4 at = whole * Mat4::rotationY(-kPi * 0.5f);  // the meshes lie along x
     renderer.mesh(hull_, at);
     for (std::size_t i = 0; i < 3; ++i) {
         const Rig& rig = kRigs[i];
@@ -314,7 +360,7 @@ void SkyShip::draw(SceneRenderer& renderer, const Mat4& place, float seconds, bo
 }
 
 void SkyShip::drawMagic(SceneRenderer& renderer, const Mat4& place, float seconds, bool clouds) const {
-    const Mat4 at = rocking(place, seconds);
+    const Mat4 at = rocking(place, seconds) * Mat4::rotationY(-kPi * 0.5f);
     // Feathers of light row through the air on both sides.
     for (int i = 0; i < 7; ++i) {
         const float x = -9.0f + 2.7f * static_cast<float>(i);
@@ -358,6 +404,48 @@ void SkyShip::drawMagic(SceneRenderer& renderer, const Mat4& place, float second
             c.seed = own(i, 9.0f) * 5.0f + seconds * 0.05f;
             c.shade = 2.5f;
             renderer.cloud(c);
+        }
+    }
+}
+
+void SkyShip::drawTrail(SceneRenderer& renderer, Vec3 at, Vec3 way, float seconds) const {
+    // The clouds stay in the air over the island and the ship passes above them. Each one has its place in a grid,
+    // so nothing must be kept.
+    const auto chance = [](int x, int z, float k) {
+        const float v = std::sin(static_cast<float>(x) * 12.9898f + static_cast<float>(z) * 37.719f + k * 78.233f) * 43758.547f;
+        return v - std::floor(v);
+    };
+    const int reach = renderer.quality() == 0 ? 2 : renderer.quality() == 1 ? 3 : 4;
+    constexpr float kCell = 34.0f;
+    const Vec3 middle = at + way * 22.0f;
+    const float drift = seconds * 1.6f;
+    const int cx = static_cast<int>(std::floor((middle.x - drift) / kCell));
+    const int cz = static_cast<int>(std::floor(middle.z / kCell));
+    for (int x = cx - reach; x <= cx + reach; ++x) {
+        for (int z = cz - reach; z <= cz + reach; ++z) {
+            if (chance(x, z, 1.0f) < 0.16f) {
+                continue;
+            }
+            const Vec3 place{(static_cast<float>(x) + chance(x, z, 2.0f)) * kCell + drift, at.y - 26.0f - 16.0f * chance(x, z, 3.0f), (static_cast<float>(z) + chance(x, z, 4.0f)) * kCell};
+            const float far = std::hypot(place.x - middle.x, place.z - middle.z) / (kCell * (static_cast<float>(reach) + 0.2f));
+            const float seen = smooth(1.0f, 0.55f, far);
+            if (seen <= 0.01f) {
+                continue;
+            }
+            const int puffs = renderer.quality() == 0 ? 2 : 5;
+            for (int i = 0; i < puffs; ++i) {
+                // One large puff and smaller ones that slowly turn around it.
+                const float a = chance(x + i * 7, z, 5.0f) * 2.0f * kPi + seconds * 0.05f;
+                const float r = i == 0 ? 0.0f : 5.0f + 4.5f * chance(x, z + i * 5, 6.0f);
+                Cloud c;
+                c.at = place + Vec3{std::sin(a) * r * 1.7f, 0.8f * std::sin(a * 2.0f + static_cast<float>(i)), std::cos(a) * r};
+                c.size = (i == 0 ? 9.0f : 5.5f) * (0.75f + 0.5f * chance(x, z, 7.0f + static_cast<float>(i)));
+                c.heat = 0.0f;
+                c.cover = (i == 0 ? 0.50f : 0.40f) * seen;
+                c.seed = chance(x, z + i, 9.0f) * 5.0f + seconds * 0.03f;
+                c.shade = 3.0f;
+                renderer.cloud(c);
+            }
         }
     }
 }

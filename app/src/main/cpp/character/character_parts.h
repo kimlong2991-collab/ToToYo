@@ -32,6 +32,7 @@ struct Style {
     Color gem = rgb(0x4AA8FF);
     Color energy = rgb(0xFF2E2E);     // the light of the first sword
     Spark::Shape magic = Spark::Shape::kStar;  // what flies around these clothes
+    bool ownHead = false;             // the head comes from a file: only the neck is made
     float shoulder() const { return woman ? 0.158f : 0.202f; }
     int detail = 2;                   // 2 player, 1 others, 0 far away
 };

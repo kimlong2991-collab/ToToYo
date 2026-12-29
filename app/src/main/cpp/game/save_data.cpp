@@ -141,7 +141,7 @@ bool SaveData::buyCharm(std::size_t which) {
 
 std::size_t SaveData::itemsOf(SkinKind kind) {
     Shelf shelf{};
-    return shelfOf(kind, &shelf) ? itemsOn(shelf).count : kind == SkinKind::kGun ? kGunCount : 2;
+    return shelfOf(kind, &shelf) ? itemsOn(shelf).count : kind == SkinKind::kGun ? kGunCount : 1;
 }
 
 std::size_t SaveData::finishOn(SkinKind kind, std::size_t item) const {
@@ -183,7 +183,7 @@ Skins SaveData::skinsNow() const {
     now.blade = on(SkinKind::kBlade, wornOn(Shelf::kBlade));
     now.pack = on(SkinKind::kPack, wornOn(Shelf::kPack));
     now.pet = on(SkinKind::kPet, wornOn(Shelf::kPet));
-    now.rides = {on(SkinKind::kRide, 0), on(SkinKind::kRide, 1)};
+    now.rides = {on(SkinKind::kRide, 0)};
     now.charm = charm;
     return now;
 }
@@ -211,6 +211,8 @@ std::string SaveData::toText() const {
         << "bots=" << bots << "\n"
         << "music=" << (music ? 1 : 0) << "\n"
         << "reload=" << reloadStyle << "\n"
+        << "aimHelp=" << aimHelp << "\n"
+        << "smartPick=" << (smartPick ? 1 : 0) << "\n"
         << "wins=" << wins << "\n"
         << "sound=" << sound << "\n"
         << "effects=" << (effects ? 1 : 0) << "\n"
@@ -340,6 +342,10 @@ SaveData SaveData::fromText(const std::string& text) {
             save.music = limited(0, 1) == 1;
         } else if (key == "reload") {
             save.reloadStyle = limited(0, 2);
+        } else if (key == "aimHelp") {
+            save.aimHelp = limited(0, 2);
+        } else if (key == "smartPick") {
+            save.smartPick = number != 0;
         } else if (key == "bots") {
             save.bots = limited(0, 2);
         } else if (key == "wins") {

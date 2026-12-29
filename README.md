@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.23.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.24.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -21,15 +21,15 @@ three mansions with three floors and a haunted house with rooms on four floors. 
 Without a server, or as a guest, everything is saved on the phone and works offline, after the first start has got the game data.
 
 **Small app.** The APK has only the program, the letters and one start picture. Characters, textures, sounds, maps and pictures are
-only on your own game server. The first start downloads them (about 58 MB). Nothing of the game data is on GitHub.
+only on your own game server. The first start downloads them (about 70 MB). Nothing of the game data is on GitHub.
 
 **After a knockout** a card shows who did it, with what, from how far, and the health that was left. WATCH follows that player, then
 others. In matches with real players only the own team can be watched as long as it is still fighting.
 
 **Team.** Duo and Squad show who is in it (`DUO 2/2`) and free places to invite a friend. In a match the health of the team is beside the map.
 
-Cars and motorcycles stand near every place and along the roads. Only the player drives, not the
-bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
+**Turtles.** Giant turtles with six legs stand near every place and along the roads: RIDE to climb on, the stick to ride. They run
+up to 80 km/h, climb over low things and swim through rivers. Only players ride, not the bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
 fit on the rifle. Crouching during a sprint slides.
 
 **Run lock.** Push the stick far up: a lock appears above it. Let go on the lock and the hero keeps running. A touch on the stick stops it.
@@ -44,7 +44,10 @@ lie at its banks: BOAT to get in, the stick to drive, also out of the water. Bot
 
 **Glass.** Bullets, explosions and jumps break windows. A broken window is a way in.
 
-Things on the ground are picked up from a list. Without a backpack there is space for 80, with
+Things on the ground are picked up from a list. Rounds for the gun in the hands are green there, rounds for the other guns blue. With
+**Smart auto pick** in the settings useful things come into the bag by themselves. The bar on the bag goes from 0 to 100%, red when it is full.
+**Aim** in the settings: Normal is without any help, 10% and 20% turn the view that small part of the way to an enemy near the middle.
+ Without a backpack there is space for 80, with
 level 1, 2 and 3 for 130, 180 and 250. A round needs 1, a drink 5, a grenade 10 and a medkit 15.
 Backpacks come in eight designs, chosen in the lobby or on the backpack screen.
 

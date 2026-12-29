@@ -4,6 +4,7 @@
 
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "character/gltf.h"
@@ -37,6 +38,14 @@ public:
     // bones: all bones of the game in the world. staff: where the own weapon is, or nullptr.
     // lod 0 is the finest form.
     void drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look, int lod = 0) const;
+    // For things with own joints, for example a turtle: joints has the place in the world for each of them.
+    void drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& joints, const Finish* finish, int lod) const;
+    // The number of a joint in that list, or -1.
+    int jointOf(std::string_view name) const;
+    // Where a joint is while nothing moves, seen from the model.
+    Mat4 restOf(int joint) const { return inverseOf(model_.inverse[static_cast<std::size_t>(joint)]); }
+    int joints() const { return static_cast<int>(model_.joints.size()); }
+    int lods() const { return model_.lods(); }
     bool hasStaff() const;
     // A sword for one hand (joint "totoyo.sword"). The place given as staff is then the one of the sword.
     bool hasSword() const { return sword_; }

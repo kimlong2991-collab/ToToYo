@@ -76,7 +76,7 @@ void circleLine(UiRenderer& draw, Point2 middle, float radius, float width, Colo
 namespace {
 constexpr std::array<const char*, MatchModels::kLooks> kClothes{"crimson", "angel", "captain", "firemage", "angkor", "angel", "snow", "firemage"};
 Icon vehicleIcon(Vehicle::Kind kind) {
-    return kind == Vehicle::Kind::kCar ? Icon::kCar : kind == Vehicle::Kind::kBoat ? Icon::kBoat : Icon::kMotorcycle;
+    return kind == Vehicle::Kind::kBoat ? Icon::kBoat : Icon::kTurtle;
 }
 
 }  // namespace
@@ -333,10 +333,7 @@ void Match::parkVehicles() {
     dip_ = 0.0f;
     const auto& places = here().parkingPlaces();
     for (std::size_t i = 0; i < places.size(); ++i) {
-        // On the big island the seed decides, on the small one both kinds are there.
-        const bool car = phase_ == Phase::kWaiting ? i % 2 == 0 : random() < 0.52f;
-        vehicles_.emplace_back(car ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle,
-                               phase_ == Phase::kWaiting ? static_cast<int>(i) : static_cast<int>(random() * static_cast<float>(VehicleModels::kPaints)),
+        vehicles_.emplace_back(Vehicle::Kind::kTurtle, phase_ == Phase::kWaiting ? static_cast<int>(i) : static_cast<int>(random() * static_cast<float>(VehicleModels::kPaints)),
                                places[i].place, places[i].turn);
     }
     const auto& boats = here().boatPlaces();
@@ -492,18 +489,16 @@ void Match::getOut() {
 }
 
 float Match::engineVolume() const {
-    return driving_ < 0 || finished() ? 0.0f : 0.55f + 0.45f * std::min(1.0f, std::fabs(driving()->speed()) / 16.0f);
+    return driving_ < 0 || finished() ? 0.0f : (onBoat() ? 0.55f : 0.0f) + (onBoat() ? 0.45f : 1.0f) * std::min(1.0f, std::fabs(driving()->speed()) / (onBoat() ? 16.0f : 7.0f));
 }
 
 float Match::enginePitch() const {
     if (driving_ < 0 || onBoat()) {
         return 1.0f;
     }
-    // Four gears: the pitch climbs, then falls back at each change.
-    const bool car = driving()->kind() == Vehicle::Kind::kCar;
-    const float part = std::fabs(driving()->speed()) / driving()->data().topSpeed;
-    const float gear = std::min(3.0f, std::floor(part * 4.0f));
-    return (car ? 0.80f : 1.45f) * (1.0f + 0.16f * gear + 0.75f * (part * 4.0f - gear) * (gear > 0.0f ? 0.55f : 1.0f));
+    // The steps come faster in a run.
+    const float speed = std::fabs(driving()->speed());
+    return std::max(0.35f, speed / (1.0f + speed / 7.5f) / 3.6f);
 }
 
 void Match::updateVehicles(float stepSeconds) {
@@ -544,6 +539,20 @@ void Match::updateVehicles(float stepSeconds) {
                 for (const float side : {-1.0f, 1.0f}) {
                     battle_.foam(place.transformPoint({side * 0.75f, 0.0f, 1.6f}), way + place.transformDirection({side * 1.6f, 0.0f, 0.0f}), 0.18f + 0.22f * fast);
                 }
+            }
+        }
+        if (vehicle.kind() == Vehicle::Kind::kTurtle && foams && std::fabs(vehicle.speed()) > 1.5f && length(vehicle.position() - camera_.eye) < 70.0f) {
+            // Every foot that comes down throws up dust, or water.
+            const float fast = std::min(1.0f, std::fabs(vehicle.speed()) / 18.0f);
+            const Mat4 place = vehicle.matrix();
+            const Vec3 at = vehicle.position();
+            const bool wet = here().waterDepthAt(at.x, at.z) > 0.12f && at.y < 0.3f;
+            const int down = static_cast<int>(vehicle.gait() / kPi * 3.0f + 3.0f) % 6;
+            const Vec3 foot = place.transformPoint({(down % 2 == 0 ? 0.95f : -0.95f), 0.05f, (static_cast<float>(down / 2) - 1.0f) * -1.15f});
+            if (wet) {
+                battle_.foam({foot.x, 0.02f, foot.z}, vehicle.velocity() * 0.30f, 0.30f + 0.45f * fast);
+            } else if (vehicle.onGround()) {
+                battle_.dust(foot, vehicle.velocity() * 0.10f, 0.22f + 0.55f * fast);
             }
         }
         const float bump = vehicle.takeBump();
@@ -799,7 +808,7 @@ void Match::finish(bool won) {
 }
 
 Icon Match::iconFor(int gun, bool grenade, bool vehicle) {
-    return vehicle                                      ? Icon::kCar
+    return vehicle                                      ? Icon::kTurtle
            : grenade                                    ? Icon::kGrenade
            : gun == kFistsId                            ? Icon::kFist
            : gunOf(gun).section == Section::kMelee      ? Icon::kSword
@@ -1203,6 +1212,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     sinceLook_ = controls_.lookX() != 0.0f || controls_.lookY() != 0.0f ? 0.0f : sinceLook_ + stepSeconds;
     yaw_ = std::remainder(yaw_ + controls_.lookX() * 0.0042f * turn, 2.0f * kPi);
     pitch_ = std::clamp(pitch_ - controls_.lookY() * 0.0034f * turn, -1.25f, 0.95f);
+    helpAim(stepSeconds);
 
     if (controls_.pressed(MatchButton::kZoom)) {
         battle_.bag().nextSight();
@@ -1350,7 +1360,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.reloadStyle = reloadStyle_;
     hands.sight = bag.sight();
     if (const Vehicle* vehicle = driving()) {
-        hands.driving = vehicle->kind() == Vehicle::Kind::kCar ? 1 : vehicle->kind() == Vehicle::Kind::kBoat ? 3 : 2;
+        hands.driving = vehicle->kind() == Vehicle::Kind::kBoat ? 3 : 1;
         hands.steer = vehicle->steer();
     }
     hands.rifleOnBack = bag.backGun() >= 0;
@@ -1503,6 +1513,7 @@ void Match::updateBattle(float stepSeconds) {
         }
     }
     input.handsFree = armsFree() && alive;
+    input.smartPick = smartPick_ && alive && phase_ == Phase::kPlaying;
     input.feet = player_.position();
     const float shoulder = player_.stance() == Stance::kStand    ? 1.42f
                            : player_.stance() == Stance::kCrouch ? 1.00f
@@ -1522,6 +1533,9 @@ void Match::updateBattle(float stepSeconds) {
     input.speed = player_.speed();
     input.steady = player_.stance() == Stance::kStand ? 1.0f : player_.stance() == Stance::kCrouch ? 0.72f : 0.50f;
     battle_.update(here(), input, stepSeconds, cues_);
+    const float full = std::min(1.0f, static_cast<float>(bag.used()) / static_cast<float>(std::max(1, bag.space())));
+    bagPulse_ = battle_.picked() ? 1.0f : std::max(0.0f, bagPulse_ - stepSeconds * 1.8f);
+    bagShown_ += (full - bagShown_) * (1.0f - std::exp(-stepSeconds * 7.0f));
     shake_ = std::max(shake_ * std::exp(-stepSeconds * 4.2f), battle_.shake());
     hearSteps();
 
@@ -1542,6 +1556,51 @@ void Match::updateBattle(float stepSeconds) {
     yaw_ = std::remainder(yaw_ + battle_.kickSide(), 2.0f * kPi);
 }
 
+// While shooting or aiming, the view goes a small part of the way to an enemy who is already near the middle.
+// It never goes all the way: the player still has to aim.
+void Match::helpAim(float stepSeconds) {
+    const bool works = aimHelp_ > 0 && !eliminated_ && armsFree() && !bombOn_ && battle_.bag().current() != Slot::kMelee &&
+                       (aimOn_ || controls_.held(MatchButton::kFire) || controls_.held(MatchButton::kFireLeft));
+    if (!works) {
+        helpYaw_ = helpPitch_ = 0.0f;  // the view stays where it is
+        return;
+    }
+    const float share = aimHelp_ > 1 ? 0.20f : 0.10f;
+    // Where the player alone would look.
+    const float yaw = yaw_ - helpYaw_;
+    const float pitch = pitch_ - helpPitch_;
+    const float reach = std::min(battle_.bag().data().range, 160.0f);
+    float best = 0.11f / std::max(1.0f, zoom() * 0.7f);  // about six degrees around the middle
+    float toYaw = 0.0f, toPitch = 0.0f;
+    for (const Bot& bot : bots_.list()) {
+        if (!bot.alive || !bot.there || bot.team == 0) {
+            continue;
+        }
+        const Vec3 chest = bot.chest() - Vec3{0.0f, 0.12f, 0.0f};
+        const Vec3 way = chest - camera_.eye;
+        const float far = length(way);
+        if (far > reach || far < 1.0f) {
+            continue;
+        }
+        const float sideways = std::remainder(std::atan2(way.x, -way.z) - yaw, 2.0f * kPi);
+        const float up = std::asin(std::clamp(way.y / far, -1.0f, 1.0f)) - pitch;
+        const float off = std::hypot(sideways * std::cos(pitch), up);
+        // Nobody is felt through a wall.
+        if (off < best && here().clearPath(player_.position() + Vec3{0.0f, 1.4f, 0.0f}, chest, 0.02f) >= 0.98f) {
+            best = off;
+            toYaw = sideways * share;
+            toPitch = up * share;
+        }
+    }
+    const float ease = 1.0f - std::exp(-stepSeconds * 10.0f);
+    const float turnBy = (toYaw - helpYaw_) * ease;
+    const float liftBy = (toPitch - helpPitch_) * ease;
+    helpYaw_ += turnBy;
+    helpPitch_ += liftBy;
+    yaw_ = std::remainder(yaw_ + turnBy, 2.0f * kPi);
+    pitch_ = std::clamp(pitch_ + liftBy, -1.25f, 0.95f);
+}
+
 void Match::updateCamera(float stepSeconds) {
     if (watching()) {
         updateWatchCamera(stepSeconds);
@@ -1558,8 +1617,8 @@ void Match::updateCamera(float stepSeconds) {
         case Travel::kGliding: reach = 5.2f; height = 1.9f; shoulder = 0.0f; break;
         case Travel::kSwimming: reach = 3.0f; height = 1.70f; break;
         case Travel::kDriving:
-            reach = onBoat() ? 5.4f : driving()->kind() == Vehicle::Kind::kCar ? 5.6f : 3.9f;
-            height = onBoat() ? 2.75f : driving()->kind() == Vehicle::Kind::kCar ? 2.25f : 2.05f;
+            reach = onBoat() ? 5.4f : 6.9f;
+            height = onBoat() ? 2.75f : 1.75f;
             shoulder = 0.0f;
             break;
         default:
@@ -1699,15 +1758,15 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         if (const Flight& flight = player_.flight(); phase_ == Phase::kPlaying && !flying && flight.length > 0.0f && flight.done < flight.length && !renderer.drawingShadows()) {
             const Vec3 ship = flight.position();
             if (const float far = length(ship - camera_.eye); far < 900.0f && renderer.sees(ship, 24.0f)) {
-                models.ship.draw(renderer, Mat4::translation(ship) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds, far < 250.0f);
+                models.ship.draw(renderer, Mat4::translation(ship) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds, far < 60.0f ? 0 : far < 250.0f ? 1 : 2);
             }
         }
         for (const Vehicle& vehicle : vehicles_) {
             const float far = length(vehicle.position() - camera_.eye) / zoom();
             if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, vehicle.kind() == Vehicle::Kind::kBoat ? 5.0f : 2.6f)) {
                 // Only the own vehicle carries the finish of the player.
-                const Finish* finish = &vehicle == driving() && vehicle.kind() != Vehicle::Kind::kBoat ? skins_.rides[vehicle.kind() == Vehicle::Kind::kCar ? 0 : 1] : nullptr;
-                models.vehicles.draw(renderer, vehicle, finish);
+                const Finish* finish = &vehicle == driving() && vehicle.kind() != Vehicle::Kind::kBoat ? skins_.rides[0] : nullptr;
+                models.vehicles.draw(renderer, vehicle, finish, far);
             }
         }
         const float doorsSeen = (renderer.drawingShadows() ? 24.0f : renderer.quality() == 0 ? 55.0f : 95.0f) * zoom();
@@ -1770,11 +1829,6 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         renderer.groundShadow({at.x, floor + 0.04f, at.z}, spot, normal);
     }
     view.drawGlass(renderer, camera_.eye, battle_.brokenGlass());
-    for (const Vehicle& vehicle : vehicles_) {
-        if (length(vehicle.position() - camera_.eye) < 60.0f && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
-            models.vehicles.drawGlass(renderer, vehicle);
-        }
-    }
     if (phase_ == Phase::kPlaying) {
         drawAirdrops(renderer, models, false);
         drawZone(renderer, models, seconds);
@@ -1782,6 +1836,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     }
     if (flying) {
         models.ship.drawMagic(renderer, Mat4::translation(at) * facing(player_.heading()), seconds);
+        models.ship.drawTrail(renderer, at, {std::sin(player_.heading()), 0.0f, -std::cos(player_.heading())}, seconds);
     } else if (phase_ == Phase::kWaiting) {
         models.ship.drawMagic(renderer, waitingShip(), seconds);
     } else if (const Flight& flight = player_.flight(); flight.length > 0.0f && flight.done < flight.length && length(flight.position() - camera_.eye) < 700.0f) {
@@ -1884,7 +1939,29 @@ void Match::drawShotLights(SceneRenderer& renderer) const {
 }
 
 void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const {
-    int fine = 0;
+    // The nearest ones in full detail. A crowd gets fewer shadows, so that the picture stays smooth.
+    constexpr float kFine[] = {13.0f, 24.0f, 34.0f};
+    constexpr std::size_t kMostFine[] = {2, 5, 7};
+    const auto quality = static_cast<std::size_t>(renderer.quality());
+    static thread_local std::vector<float> around;
+    around.clear();
+    int crowd = 0;
+    for (const Bot& bot : bots_.list()) {
+        if (!bot.there || !(bot.alive || bot.sinceDown < MagicModels::kBodySeconds)) {
+            continue;
+        }
+        const float far = length(bot.body.position() - camera_.eye) / zoom();
+        crowd += far < 45.0f ? 1 : 0;
+        if (far < kFine[quality] && renderer.seesThing(bot.body.position() + Vec3{0.0f, 1.0f, 0.0f}, 1.5f)) {
+            around.push_back(far);
+        }
+    }
+    float fineTo = kFine[quality];
+    if (around.size() > kMostFine[quality]) {
+        std::nth_element(around.begin(), around.begin() + static_cast<std::ptrdiff_t>(kMostFine[quality]), around.end());
+        fineTo = around[kMostFine[quality]];
+    }
+    const float shadowTo = crowd > 9 ? 24.0f : 42.0f;
     for (const Bot& bot : bots_.list()) {
         const Travel travel = bot.body.travel();
         if (!bot.there || travel == Travel::kPlane) {
@@ -1892,25 +1969,30 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
         }
         const Vec3 at = bot.body.position();
         const float far = length(at - camera_.eye) / zoom();
-        if (far > 330.0f || (renderer.drawingShadows() && far > 42.0f) ||
+        if (far > 330.0f || (renderer.drawingShadows() && far > shadowTo) ||
             !renderer.seesThing(at + Vec3{0.0f, 1.0f, 0.0f}, travel == Travel::kGliding ? 9.0f : 1.5f)) {
             continue;
         }
         Mat4 place = Mat4::translation(at + Vec3{0.0f, travel == Travel::kDriving ? 0.80f : 0.0f, 0.0f}) * facing(bot.body.heading());
+        if (travel == Travel::kDriving) {
+            // On the back of a turtle everybody goes up and down with its steps.
+            for (const Vehicle& vehicle : vehicles_) {
+                if (length(vehicle.position() + Vec3{0.0f, vehicle.data().seat.y - 0.8f, 0.0f} - at) < 1.2f && vehicle.kind() == Vehicle::Kind::kTurtle) {
+                    place = vehicle.matrix() * vehicle.sway() * Mat4::translation(vehicle.data().seat);
+                    break;
+                }
+            }
+        }
         if (!bot.alive) {
             if (bot.sinceDown > MagicModels::kBodySeconds) {
                 continue;  // only the box is still there
             }
             place = place * MagicModels::leaving(bot.sinceDown);
         }
-        // The nearest ones in full detail.
-        constexpr float kFine[] = {13.0f, 24.0f, 34.0f};
-        constexpr int kMostFine[] = {3, 6, 9};
-        const bool close = far < (renderer.drawingShadows() ? 9.0f : kFine[renderer.quality()]) && fine < kMostFine[renderer.quality()];
-        fine += close ? 1 : 0;
+        const bool close = far < (renderer.drawingShadows() ? std::min(5.0f, fineTo) : fineTo);
         const std::size_t look = bot.look % MatchModels::kLooks;
         (close ? models.fighters : models.farFighters)[look].draw(renderer, place, bot.pose,
-                                                                  far < 110.0f ? &models.battle.gear : nullptr);
+                                                                  far < (renderer.drawingShadows() ? 30.0f : 90.0f) ? &models.battle.gear : nullptr);
         drawSword(renderer, models, bot.body, bot.look + 1, seconds + bot.skill * 9.0f, false);
     }
 }
@@ -2149,7 +2231,7 @@ void Match::drop(Loot loot, int amount) {
 Mat4 Match::playerPlace() const {
     const Vec3 at = onFeet() ? Vec3{player_.position().x, shownY_, player_.position().z} : player_.position();
     if (const Vehicle* vehicle = driving(); vehicle != nullptr && !eliminated_) {
-        return vehicle->matrix() * Mat4::translation(vehicle->data().seat);
+        return vehicle->matrix() * vehicle->sway() * Mat4::translation(vehicle->data().seat);
     }
     if (eliminated_) {
         // Flies away as light. What follows is only seen by the others.
@@ -2829,6 +2911,18 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const bool held = controls_.held(static_cast<MatchButton>(static_cast<int>(MatchButton::kPick0) + static_cast<int>(i)));
         const bool fits = bag.room(item.loot, item.amount, item.gun) > 0;
         const Color fill = held ? Color{70, 110, 190, 230} : Color{12, 22, 58, 200};
+        // Rounds for the gun in the hands are green, for the other guns blue.
+        const int mine = battle_.fits(item.loot);
+        if (mine > 0) {
+            const Color tone = mine == 2 ? rgb(0x3CE07A) : rgb(0x3FA8FF);
+            const float beat = mine == 2 && fits ? 0.5f + 0.5f * std::sin(played_ * 5.0f) : 0.0f;
+            if (beat > 0.0f) {
+                ui.draw().glow(row, tone.withAlpha(0.16f + 0.16f * beat), 14.0f, 7.0f);
+            }
+            ui.draw().panel(row, {mix(fill, tone, 0.34f).withAlpha(0.88f), mix(fill, tone, 0.10f).withAlpha(0.84f), tone.withAlpha(fits ? 0.95f : 0.40f), 2.5f, 7.0f, 0.0f});
+            ui.draw().panel({row.x + 2.0f, row.y + 6.0f, 5.0f, row.h - 12.0f}, {tone, tone, {}, 0.0f, 2.5f, 0.0f});
+            continue;
+        }
         ui.draw().panel(row, {fill, fill, fits ? colors::kLine.withAlpha(0.65f) : colors::kWhite.withAlpha(0.18f),
                               2.0f, 7.0f, 0.0f});
     }
@@ -2855,7 +2949,8 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const bool scope = item.loot == Loot::kScope;
         const bool pack = item.loot == Loot::kBackpack;
         const bool fits = bag.room(item.loot, item.amount, item.gun) > 0;
-        const Color ink = fits ? colors::kWhite : colors::kSoft.withAlpha(0.65f);
+        const int mine = battle_.fits(item.loot);
+        const Color ink = !fits ? colors::kSoft.withAlpha(0.65f) : mine == 2 ? rgb(0xA8FFC8) : mine == 1 ? rgb(0xBFE2FF) : colors::kWhite;
         std::string right;
         if (!fits) {
             right = weapon ? "Owned" : pack || scope ? "Worse" : "Full";
@@ -3207,6 +3302,41 @@ void Match::drawTeamList(Ui& ui) const {
     }
 }
 
+void Match::drawBagBar(Ui& ui, Rect bar, float textSize, float opacity) const {
+    UiRenderer& draw = ui.draw();
+    const float part = std::clamp(bagShown_, 0.0f, 1.0f);
+    const bool full = part > 0.965f;
+    // Green, then gold, then red.
+    const Color calm = rgb(0x3CE07A), busy = rgb(0xFFC23C), hot = rgb(0xFF3B3B);
+    const Color tone = full ? hot : part < 0.60f ? mix(calm, busy, part / 0.60f * 0.55f) : mix(mix(calm, busy, 0.55f), rgb(0xFF7A2E), (part - 0.60f) / 0.365f);
+    const float beat = 0.5f + 0.5f * std::sin(played_ * 7.0f);
+    const float round = bar.h * 0.5f;
+    if (full || bagPulse_ > 0.0f) {
+        draw.glow(bar, tone.withAlpha(opacity * (full ? 0.25f + 0.45f * beat : 0.55f * bagPulse_)), 14.0f, round);
+    }
+    draw.panel(bar.grown(2.0f), {Color{6, 10, 28, 255}.withAlpha(0.80f * opacity), Color{6, 10, 28, 255}.withAlpha(0.80f * opacity),
+                                 mix(colors::kWhite, tone, full ? 1.0f : 0.35f).withAlpha((full ? 0.6f + 0.4f * beat : 0.55f) * opacity), 1.5f, round + 2.0f, 0.0f});
+    const float width = std::max(part > 0.004f ? bar.h : 0.0f, bar.w * part);
+    if (width > 0.0f) {
+        draw.panel({bar.x, bar.y, width, bar.h}, {mix(tone, colors::kWhite, 0.38f + 0.4f * bagPulse_).withAlpha(opacity), tone.withAlpha(opacity), {}, 0.0f, round, 0.0f});
+        // A light runs along it.
+        const float run = std::fmod(played_ * 0.55f, 1.6f);
+        const float wide = std::min(bar.h * 1.3f, width);
+        const float at = bar.x + (width - wide) * run;
+        if (run < 1.0f && width > bar.h * 1.5f) {
+            draw.panel({at, bar.y + bar.h * 0.14f, wide, bar.h * 0.34f}, {colors::kWhite.withAlpha(0.55f * opacity), colors::kWhite.withAlpha(0.15f * opacity), {}, 0.0f, bar.h * 0.17f, 0.0f});
+        }
+    }
+    TextStyle style;
+    style.face = Face::kTitle;
+    style.size = textSize;
+    style.align = Align::kCenter;
+    style.color = (full ? mix(colors::kWhite, rgb(0xFFD0C8), beat) : colors::kWhite).withAlpha(opacity);
+    style.outline = colors::kInk.withAlpha(opacity);
+    style.outlineWidth = 0.10f;
+    draw.text(full ? "FULL" : std::to_string(static_cast<int>(part * 100.0f + 0.5f)) + "%", bar.centerX(), bar.centerY(), style);
+}
+
 void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModels& models) const {
     if (flash_ > 0.0f) {
         const Color white = colors::kWhite.withAlpha(flash_);
@@ -3298,7 +3428,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                 break;
             case MatchButton::kAct: icon = player_.travel() == Travel::kPlane ? Icon::kStar : Icon::kSword; on = true; break;
             case MatchButton::kDrive:
-                icon = nearVehicle_ >= 0 ? vehicleIcon(vehicles_[static_cast<std::size_t>(nearVehicle_)].kind()) : Icon::kCar;
+                icon = nearVehicle_ >= 0 ? vehicleIcon(vehicles_[static_cast<std::size_t>(nearVehicle_)].kind()) : Icon::kTurtle;
                 on = true;
                 break;
             case MatchButton::kDoor:
@@ -3391,8 +3521,11 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             ui.label(std::to_string(count), badge.centerX(), badge.centerY(), 23.0f,
                      count > 0 ? colors::kGoldLight : colors::kSoft, Align::kCenter);
         }
+        if (button.id == MatchButton::kBag) {
+            drawBagBar(ui, {button.x - r * 1.05f, button.y + r * 0.72f, r * 2.1f, std::max(13.0f, r * 0.34f)}, std::max(13.0f, r * 0.36f), opacity);
+        }
         if (button.id == MatchButton::kDrive) {
-            ui.title(nearVehicle_ >= 0 && vehicles_[static_cast<std::size_t>(nearVehicle_)].kind() == Vehicle::Kind::kBoat ? "BOAT" : "DRIVE", button.x, button.y + r + 20.0f, 28.0f, colors::kGoldLight);
+            ui.title(nearVehicle_ >= 0 && vehicles_[static_cast<std::size_t>(nearVehicle_)].kind() == Vehicle::Kind::kBoat ? "BOAT" : "RIDE", button.x, button.y + r + 20.0f, 28.0f, colors::kGoldLight);
         }
         if (button.id == MatchButton::kDoor && nearDoor_ >= 0) {
             ui.title(here().doorState(static_cast<std::size_t>(nearDoor_)) == DoorState::kClosed ? "OPEN" : "CLOSE", button.x, button.y - r - 16.0f, 26.0f, colors::kGoldLight);

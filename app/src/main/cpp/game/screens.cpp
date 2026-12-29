@@ -23,7 +23,7 @@ constexpr const char* kTips[] = {
     "Lean left or right to look around a corner.",
     "Crouch while you sprint to slide.",
     "The green radar line finds enemies who shoot or run.",
-    "Cars and motorcycles are white marks on the map.",
+    "Turtles are white marks on the map. They can swim too.",
     "A scope on the rifle helps from far away.",
     "The falling star brings weapons that lie nowhere else.",
     "Orange marks below the compass: steps. Red marks: shots.",
@@ -459,9 +459,9 @@ void Game::drawSettings(Ui& ui, Rect box) {
     float y = box.y + 92.0f;
     const auto row = [&](std::string_view name, const std::vector<std::string_view>& texts,
                          int chosen) {
-        ui.label(name, box.x + 48.0f, y + 26.0f, 27.0f);
-        const int next = ui.choices(name, texts, chosen, {box.x + 340.0f, y, box.w - 388.0f, 52.0f});
-        y += 58.0f;
+        ui.label(name, box.x + 48.0f, y + 22.5f, 26.0f);
+        const int next = ui.choices(name, texts, chosen, {box.x + 340.0f, y, box.w - 388.0f, 45.0f});
+        y += 50.0f;
         return next;
     };
     save_.quality = (row("Graphics", {"Auto", "Low", "Medium", "High"}, (save_.quality + 1) % 4) + 3) % 4;
@@ -491,11 +491,13 @@ void Game::drawSettings(Ui& ui, Rect box) {
     save_.music = row("Home music", {"Off", "On"}, save_.music ? 1 : 0) == 1;
     save_.bots = row("Bot players", {"Easy", "Normal", "Hard"}, save_.bots);
     save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
+    save_.aimHelp = row("Aim", {"Normal", "Help 10%", "Help 20%"}, save_.aimHelp);
+    save_.smartPick = row("Smart auto pick", {"Off", "On"}, save_.smartPick ? 1 : 0) == 1;
     save_.reloadStyle = row("Reload style", {kReloadNames[0], kReloadNames[1], kReloadNames[2]}, save_.reloadStyle);
     save_.effects = row("Falling petals", {"Off", "On"}, save_.effects ? 1 : 0) == 1;
     save_.showFps = row("Ping and FPS", {"Off", "On"}, save_.showFps ? 1 : 0) == 1;
-    ui.label("Controls", box.x + 48.0f, y + 26.0f, 27.0f);
-    if (ui.button("edit controls", "EDIT PLACE, SIZE, OPACITY", {box.x + 340.0f, y, box.w - 388.0f, 52.0f}, colors::kGold, 27.0f)) {
+    ui.label("Controls", box.x + 48.0f, y + 22.5f, 26.0f);
+    if (ui.button("edit controls", "EDIT PLACE, SIZE, OPACITY", {box.x + 340.0f, y, box.w - 388.0f, 45.0f}, colors::kGold, 25.0f)) {
         openPopup(Popup::kControls);
     }
 }
@@ -516,7 +518,7 @@ void Game::drawEnder(Ui& ui, Rect card, const Match::Ender& ender) {
     ui.label(format("%d HP left", static_cast<int>(std::ceil(ender.health))), bar.right() + 14.0f, bar.centerY(), 18.0f, colors::kSoft);
     const float x = card.right() - 128.0f;
     if (ender.vehicle) {
-        draw.icon(Icon::kCar, x, card.y + 40.0f, 74.0f, colors::kWhite);
+        draw.icon(Icon::kTurtle, x, card.y + 40.0f, 74.0f, colors::kWhite);
     } else if (ender.grenade) {
         draw.icon(Icon::kGrenade, x, card.y + 40.0f, 74.0f, colors::kWhite);
     } else {

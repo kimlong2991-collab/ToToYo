@@ -100,6 +100,14 @@ public:
     void setDropStyle(std::size_t style) { dropStyle_ = style; }
     // How the hero changes magazines, a place in kReloadNames.
     void setReloadStyle(int style) { reloadStyle_ = style; }
+    // The view helps to aim: 0 nothing, 1 and 2 take over 10 or 20 percent of the way to an enemy near the middle.
+    void setAimHelp(int level) { aimHelp_ = level; }
+    // Useful things come into the bag by themselves.
+    void setSmartPick(bool on) { smartPick_ = on; }
+    // How full the bag looks now, 0 to 1. It follows the real value softly.
+    float bagShown() const { return bagShown_; }
+    // A bar from 0 to 100 percent, red when nothing more fits.
+    void drawBagBar(Ui& ui, Rect bar, float textSize, float opacity) const;
     void setControls(const ControlLayout& layout) { layout_ = layout; }
     void drawMap(Ui& ui, Rect rect, const MatchModels& models) const;
 
@@ -372,6 +380,13 @@ private:
     std::vector<Travel> botTravel_;
     std::size_t dropStyle_ = 0;
     int reloadStyle_ = 0;
+    void helpAim(float stepSeconds);
+    int aimHelp_ = 0;
+    float helpYaw_ = 0.0f;    // how far the help has turned the view
+    float helpPitch_ = 0.0f;
+    bool smartPick_ = false;
+    float bagShown_ = 0.0f;
+    float bagPulse_ = 0.0f;   // 1 when something new came in
     std::vector<Vehicle> vehicles_;
     int driving_ = -1;
     int nearVehicle_ = -1;

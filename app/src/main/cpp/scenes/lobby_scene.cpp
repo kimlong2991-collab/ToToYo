@@ -261,7 +261,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     const auto drawNear = [&] {
         hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
         if (view.vehicles != nullptr && view.showRide) {
-            const Vehicle vehicle(view.ride == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, {}, 0.0f);
+            const Vehicle vehicle(Vehicle::Kind::kTurtle, 0, {}, 0.0f);
             view.vehicles->drawAt(renderer, vehicle, ridePlace, view.skins != nullptr ? view.skins->rides[static_cast<std::size_t>(view.ride)] : nullptr);
         }
         if (view.plate == 0) {
@@ -274,7 +274,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     const Mat4 shipPlace = Mat4::translation({-130.0f + flight, 24.0f, -150.0f}) * Mat4::rotationY(1.42f);
     const auto drawFar = [&] {
         renderer.mesh(farShore_, Mat4::identity());
-        ship_.draw(renderer, shipPlace, seconds, false);
+        ship_.draw(renderer, shipPlace, seconds, 1);
     };
     const auto drawModels = [&] {
         renderer.shadows({0.0f, 0.5f, -1.5f}, 8.5f, drawNear);
@@ -303,7 +303,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         if (view.stage < 0.5f) {
             const float t = std::fmod(seconds * 0.010f + 0.31f, 1.0f);
             const Mat4 far = Mat4::translation({-200.0f + 400.0f * t, 44.0f, -250.0f}) * Mat4::rotationY(1.38f);
-            ship_.draw(renderer, far, seconds, false);
+            ship_.draw(renderer, far, seconds, 1);
             renderer.plate(view.plate, SceneRenderer::Plate::kFront, view.stage);
         }
         if (renderer.quality() > 0) {

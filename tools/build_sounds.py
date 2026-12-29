@@ -457,6 +457,28 @@ def door_break():
     return press(out, 2.0)
 
 
+def turtle_walk():
+    """Four rounds of the six legs, two times three heavy feet in each, with sand, small stones and the ropes of the saddle."""
+    round_ = 2 * np.pi / 12
+    n = int(4 * round_ * RATE)
+    out = np.zeros(n)
+    rng = np.random.default_rng(41)
+    def add(at, part, size):
+        k = (int(at * RATE) + np.arange(len(part))) % n
+        np.add.at(out, k, part * size)
+    for beat in range(8):
+        for foot in range(3):
+            at = beat * round_ / 2 + foot * 0.022 + rng.uniform(0, 0.008)
+            deep = rng.uniform(62, 84)
+            add(at, tone(0.20, deep, deep * 0.55) * fade(0.20, 0.050, 0.004), 1.0 * rng.uniform(0.8, 1.1))
+            add(at, band(noise(0.16), 180, 1300) * fade(0.16, 0.030, 0.003), 0.42)
+            add(at + 0.015, band(noise(0.22), 1400, 6500) * fade(0.22, 0.055, 0.02), 0.13)
+        if beat % 2 == 0:
+            add(beat * round_ / 2 + 0.10, band(noise(0.13), 500, 1500) * fade(0.13, 0.04, 0.03) * (0.6 + 0.4 * np.sin(np.arange(int(0.13 * RATE)) * 0.045)), 0.16)
+        add(beat * round_ / 2 + 0.16, tone(0.09, 1900 + 230 * (beat % 3), shape=0.2) * fade(0.09, 0.02), 0.035)
+    return out
+
+
 def boat_engine():
     """One slow cylinder with a long pipe: tuk tuk tuk. Whole strokes fit into the length."""
     length = 2.0
@@ -738,6 +760,7 @@ SOUNDS = [
     ("river", river(), 0.22, 1),
     ("teleport", teleport(), 0.80, 0),
     ("box land", box_land(), 0.70, 0),
+    ("turtle walk", turtle_walk(), 0.62, 1),
 ]
 
 

@@ -58,9 +58,13 @@ out vec3 vNormal;
 out vec4 vTangent;
 out vec2 vUv;
 out float vCloth;
+out float vTip;
+uniform float uTall;  // where the hair begins and how long it is
+uniform float uLong;
 uniform int uBareHead;  // the bone of a head without any clothes, or -1
 void main() {
     vCloth = 1.0;
+    vTip = (uTall - aPosition.y) / uLong;
     for (int i = 0; i < 4; ++i) {
         if (int(aBone[i]) == uBareHead) vCloth -= aWeight[i];
     }
@@ -84,6 +88,7 @@ in vec3 vNormal;
 in vec4 vTangent;
 in vec2 vUv;
 in float vCloth;
+in float vTip;
 uniform vec3 uEye;
 uniform vec3 uTop;
 uniform sampler2D uColorPicture;
@@ -97,6 +102,8 @@ uniform vec4 uColor;
 uniform vec3 uGlow;
 uniform float uLift;  // more light of the sky in the shade, for buildings
 uniform vec4 uForm;    // metal, rough, cutoff, 1 with a normal picture
+uniform vec4 uHair;    // another color for hair, w: how much
+uniform vec3 uHairTips;
 uniform float uDetail; // 1 where the hero stands close and the phone is fast
 out vec4 fragColor;
 )";
@@ -104,6 +111,12 @@ constexpr char kFragmentMain[] = R"(
 void main() {
     vec4 base = texture(uColorPicture, vUv, -0.8 * uDetail) * uColor;
     if (base.a < uForm.z) discard;
+    if (uHair.w > 0.0) {
+        // The alpha of the picture tells hair from skin, gold and cloth.
+        float strand = dot(base.rgb, vec3(0.3, 0.59, 0.11));
+        vec3 dyed = mix(uHair.rgb, uHairTips, smoothstep(0.30, 1.0, vTip)) * (0.42 + 5.2 * strand);
+        base.rgb = mix(base.rgb, min(dyed, vec3(1.0)), uHair.w * (1.0 - smoothstep(0.30, 0.70, base.a)));
+    }
     vec3 n = normalize(vNormal);
     if (!gl_FrontFacing) n = -n;
     float close = uDetail * (1.0 - smoothstep(4.5, 9.0, length(uEye - vWorld)));
@@ -447,6 +460,34 @@ void GltfCharacter::drawRigged(SceneRenderer& renderer, const std::array<Mat4, k
     drawParts(renderer, rows, lod, staff != nullptr, &look);
 }
 
+int GltfCharacter::jointOf(std::string_view name) const {
+    for (std::size_t i = 0; i < model_.joints.size(); ++i) {
+        if (model_.nodes[static_cast<std::size_t>(model_.joints[i])].name == name) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
+}
+
+void GltfCharacter::drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& joints, const Finish* finish, int lod) const {
+    if (parts_.empty() || joints.size() != model_.inverse.size()) {
+        return;
+    }
+    static thread_local std::vector<float> rows;
+    rows.resize(joints.size() * 12);
+    for (std::size_t i = 0; i < joints.size(); ++i) {
+        const Mat4 m = renderer.turned(joints[i]) * model_.inverse[i];
+        for (std::size_t r = 0; r < 3; ++r) {
+            for (std::size_t c = 0; c < 4; ++c) {
+                rows[i * 12 + r * 4 + c] = m.m[c * 4 + r];
+            }
+        }
+    }
+    CharacterLook look;
+    look.finish = finish;
+    drawParts(renderer, rows, lod, true, &look);
+}
+
 bool GltfCharacter::hasStaff() const {
     return !sword_ && std::any_of(parts_.begin(), parts_.end(), [](const Part& part) { return part.staff; });
 }
@@ -476,6 +517,10 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
         program_.set("uTime", renderer.seconds());
         program_.set("uLift", lift_);
         program_.set("uDetail", renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
+        program_.set("uTall", 1.72f);
+        program_.set("uLong", 0.62f);
+        program_.set("uHair", look != nullptr ? look->hair.x : 0.0f, look != nullptr ? look->hair.y : 0.0f, look != nullptr ? look->hair.z : 0.0f, look != nullptr ? look->dyed : 0.0f);
+        program_.set("uHairTips", look != nullptr ? look->tips : Vec3{});
         program_.set("uAura", look != nullptr ? look->aura : Vec3{});
         const Finish* finish = look != nullptr ? look->finish : nullptr;
         program_.set("uFinish", finish != nullptr ? static_cast<int>(finish->pattern) : 0);

@@ -126,14 +126,14 @@ Vec3 skullAt(float around, float down, float lift) {
                          (c >= 0.0f ? pick(&Slice::front) * std::pow(c, 0.70f) : pick(&Slice::back) * std::pow(-c, 0.84f)) * 1.01f} + out * (lift + 0.0010f);
 }
 
-Color skinOf(const Style& style) { return style.woman ? rgb(0xFFE6DC) : rgb(0xDDAF8C); }
+Color skinOf(const Style& style) { return style.woman ? rgb(0xFFE6DC) : rgb(0xDFB8A8); }
 
 void addHead(CharacterBuilder& b, const Style& s) {
     const Face face{s.woman};
     const Color skin = skinOf(s);
     const Weights head = Weights::one(kHead);
     b.in(kHead);
-    b.sheet(Kind::kFace, [&](float u, float v) { return kSkull + face.at(u, v); }, [&](float u, float v) {
+    if (!s.ownHead) b.sheet(Kind::kFace, [&](float u, float v) { return kSkull + face.at(u, v); }, [&](float u, float v) {
         const Vec3 p = face.at(u, v);
         const bool painted = p.z > 0.006f;
         return Point{skin.withAlpha(0.0f), painted ? p.x * 10.0f : u < 0.5f ? -1.0f : 1.0f, p.y * 10.0f, head};
@@ -154,7 +154,7 @@ void addHead(CharacterBuilder& b, const Style& s) {
         return Point{mix(skin, rgb(0xD69C8C), ramp(0.35f, 0.85f, v) * 0.50f).withAlpha(0.0f), 0.0f, 0.0f, Weights::two(kChest, kHead, ramp(0.05f, 0.55f, v))};
     }, 28, 12);
 
-    if (s.detail == 0) {
+    if (s.detail == 0 || s.ownHead) {
         return;
     }
     // Ears: a shell with a rim.

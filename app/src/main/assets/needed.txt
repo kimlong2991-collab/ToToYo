@@ -4,6 +4,9 @@ characters/angkor.glb
 characters/female.glb
 characters/mage.glb
 models/haunted.glb
+characters/male_head.glb
+models/turtle.glb
+models/ship.glb
 pictures/ranks.png
 pictures/home.png
 lobby/clear.png
