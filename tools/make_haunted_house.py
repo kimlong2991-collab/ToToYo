@@ -2,7 +2,7 @@
 """Makes the haunted house of the Forest map ready for phones.
 
     c++ -O2 -std=c++17 tools/simplify.cpp -o simplify
-    python3 tools/make_haunted_house.py house.glb ./simplify app/src/main/assets/models/haunted.glb
+    python3 tools/make_haunted_house.py house.glb ./simplify content/models/haunted.glb
 
 It cuts the closed door open (the game builds real rooms behind it, see WorldMap::buildHaunted),
 opens the fence in two places, makes a near and a far form, shrinks the pictures and adds one for the

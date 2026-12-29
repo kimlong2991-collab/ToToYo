@@ -274,7 +274,13 @@ fn main() -> io::Result<()> {
         std::process::exit(2);
     }
     let db = store::Db::open(&data.join("game.db"))?;
-    let shared: Shared = Arc::new(Mutex::new(State::open(db, content::Content::open(&data)?)));
+    let content = content::Content::open(&data)?;
+    match content.take_shipped(&data) {
+        Ok(Some(r)) => println!("Published update {} with the new files of this version", r),
+        Ok(None) => {}
+        Err(why) => eprintln!("The new files of this version could not be published: {}", why),
+    }
+    let shared: Shared = Arc::new(Mutex::new(State::open(db, content)));
     {
         let s = locked(&shared);
         println!("{} players, {} things, update {}", s.users.len(), s.items.len(), s.content.revision());

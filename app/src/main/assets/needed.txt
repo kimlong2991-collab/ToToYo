@@ -1,0 +1,8 @@
+textures.bin
+sounds.bin
+characters/angkor.glb
+characters/female.glb
+characters/mage.glb
+models/haunted.glb
+pictures/ranks.png
+pictures/icons.png

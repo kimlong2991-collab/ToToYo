@@ -117,6 +117,26 @@ public:
     int fightersAlive() const { return bots_.alive() + (eliminated_ ? 0 : 1); }
     // Name of who ended the match for the player. Empty for the zone or a fall.
     const std::string& endedBy() const { return endedBy_; }
+    // Who did it, and how it was at that moment.
+    struct Ender {
+        int fighter = 0;  // 0: nobody
+        std::string name;
+        int gun = 0;
+        bool grenade = false;
+        bool vehicle = false;
+        bool head = false;
+        float far = 0.0f;
+        float health = 0.0f;
+        int kills = 0;
+    };
+    const Ender& ender() const { return ender_; }
+    // After a knockout the player can watch the others, first the one who did it.
+    bool canWatch() const;
+    void watch();
+    void watchNext(int step);
+    void stopWatching();
+    bool watching() const { return watched_ > 0; }
+    const Bot* watched() const;
     // True from the moment the player has no health left.
     bool eliminated() const { return eliminated_; }
 
@@ -225,6 +245,17 @@ private:
     void burst(Vec3 place, std::size_t style, int count, float speed);
     void finish(bool won);
     void updateCamera(float stepSeconds);
+    // Whose eyes the camera follows.
+    const Player& seen() const { return watching() ? watched()->body : player_; }
+    bool decided() const;
+    bool mayWatch(int fighter) const;
+    void goWatching(int fighter);
+    void rememberEnder(int by, const Hit& hit);
+    void updateWatching(float stepSeconds);
+    void updateWatchCamera(float stepSeconds);
+    static std::vector<MatchControls::Button> watchButtons(const Ui& ui);
+    void drawWatching(Ui& ui, const MatchModels& models) const;
+    void drawEnder(Ui& ui) const;
     void drawShotLights(SceneRenderer& renderer) const;
     void drawPetals(SceneRenderer& renderer) const;
     void drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
@@ -236,6 +267,7 @@ private:
     void drawStatus(Ui& ui) const;
     void drawFeed(Ui& ui) const;
     void drawTeam(Ui& ui, const SceneRenderer& renderer) const;
+    void drawTeamList(Ui& ui) const;
     std::string nameOf(int fighter) const;
     void updateBattle(float stepSeconds);
     bool onFeet() const;
@@ -348,6 +380,13 @@ private:
     bool throwing_ = false;
     bool tired_ = false;
     bool eliminated_ = false;
+    Ender ender_;
+    int watched_ = 0;           // a fighter, 0: nobody
+    float watchedDown_ = 0.0f;  // seconds since the watched one was knocked out
+    float watchYaw_ = 0.0f;
+    float orbit_ = 0.0f;        // how far a finger has turned the camera away
+    float ending_ = 0.0f;
+    bool overForAll_ = false;   // the server has named a winner
     bool sprintOn_ = false;
     bool cameraNew_ = true;
     std::string placeName_;

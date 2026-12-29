@@ -2,6 +2,7 @@
 
 #include <GLES3/gl3.h>
 
+#include <utility>
 #include <vector>
 
 #include "render/mesh.h"
@@ -19,6 +20,9 @@ public:
     float progress() const { return static_cast<float>(next_) / static_cast<float>(side_ * side_); }
     void destroy();
 
+    // Gives the walls around the eye to the renderer, so that things behind them are left out.
+    // Call after SceneRenderer::begin().
+    void hideBehindWalls(SceneRenderer& renderer, Vec3 eye) const;
     // zoom: how much a scope enlarges. Things far away then need more detail.
     void draw(SceneRenderer& renderer, Vec3 eye, float zoom = 1.0f) const;
     // Window panes nearby. Call after everything solid and the sky.
@@ -32,6 +36,10 @@ private:
     static constexpr int kCellsPerPiece = 16;
     static constexpr float kPieceSize = WorldMap::kCell * kCellsPerPiece;
 
+    struct Wall {
+        Vec3 low;
+        Vec3 high;
+    };
     struct Piece {
         Mesh ground;
         Mesh groundFar;
@@ -42,6 +50,9 @@ private:
         Mesh flowersFar;
         Vec3 center;
         float radius = 0.0f;
+        Vec3 low;
+        Vec3 high;
+        std::vector<Wall> walls;
     };
 
     void buildPiece(const WorldMap& world, int column, int row);
@@ -51,8 +62,12 @@ private:
 
     std::vector<Piece> pieces_;
     int next_ = 0;
+    // Work lists. They keep their memory from picture to picture.
+    mutable std::vector<std::pair<float, const Wall*>> walls_;
+    mutable std::vector<std::pair<float, const Piece*>> order_;
     GLuint mapPicture_ = 0;
     GroundPictures ground_;
+    std::vector<float> heights_;
     Mesh mountains_;
 };
 

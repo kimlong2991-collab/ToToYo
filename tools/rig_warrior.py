@@ -2,7 +2,7 @@
 """Turns a dense 3D figure without bones into clothes for the man: the Angkor Sun Warrior.
 
     c++ -O2 -std=c++17 tools/simplify.cpp -o simplify
-    python3 tools/rig_warrior.py figure.glb ./simplify app/src/main/assets/characters/angkor.glb
+    python3 tools/rig_warrior.py figure.glb ./simplify content/characters/angkor.glb
 
 The figure is one solid piece. The tool takes the sword out of the hand and makes it a weapon of its own,
 opens the figure where arms, cloth and hair only touch the body, closes the holes, and lets every point

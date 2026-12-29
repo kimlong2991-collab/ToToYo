@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paints all pictures that cover 3D models and writes assets/textures.bin.
+"""Paints all pictures that cover 3D models and writes content/textures.bin.
 
 Everything here is drawn by this script with curves and noise. No photo or foreign picture is used.
 Needs numpy and opencv-python. The game never needs this script, only its result.
@@ -16,7 +16,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT = ROOT / "app/src/main/assets/textures.bin"
+OUT = ROOT / "content/textures.bin"
 rng = np.random.default_rng(7)
 
 

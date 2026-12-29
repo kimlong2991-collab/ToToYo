@@ -37,8 +37,14 @@ public:
     PcHost(std::string assets, std::string folder) : assets_(std::move(assets)), folder_(std::move(folder)) {}
 
     std::vector<uint8_t> loadAsset(const char* name) override {
-        std::ifstream file(assets_ + "/" + name, std::ios::binary);
-        return {std::istreambuf_iterator<char>(file), {}};
+        // The game data lies in the folder "content" of the project.
+        for (const std::string& folder : {assets_ + "/", assets_ + "/../../../../content/"}) {
+            std::ifstream file(folder + name, std::ios::binary);
+            if (file) {
+                return {std::istreambuf_iterator<char>(file), {}};
+            }
+        }
+        return {};
     }
     std::string saveFile() const override { return folder_ + "/totoyo.save"; }
     // A download may lie beside the save file: scripts/make_content.sh writes it.

@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "world/map_plan.h"
@@ -38,6 +39,8 @@ public:
     // Reads the list of a folder. Without one, only what is inside the app is there.
     bool open(const std::string& folder);
     void close() { list_ = {}; }
+    // After an update that stopped the app: only these files are used, everything else is as if it was not there.
+    void useOnly(std::vector<std::string> names) { only_ = std::move(names); }
     bool isOpen() const { return !list_.files.empty(); }
     int revision() const { return list_.revision; }
     const List& list() const { return list_; }
@@ -57,7 +60,10 @@ public:
 private:
     int applyCatalog(const std::string& text);
 
+    const File* find(const std::string& name) const;
+
     std::string folder_;
+    std::vector<std::string> only_;
     List list_;
     std::vector<MapPlan> ownMaps_{MapPlan::lighthouse()};
     std::vector<MapPlan> maps_{MapPlan::lighthouse()};

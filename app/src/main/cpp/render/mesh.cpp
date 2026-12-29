@@ -412,17 +412,63 @@ Mesh& Mesh::operator=(Mesh&& other) noexcept {
     std::swap(vertexBuffer_, other.vertexBuffer_);
     std::swap(indexBuffer_, other.indexBuffer_);
     std::swap(hasLeaves_, other.hasLeaves_);
-        std::swap(indexCount_, other.indexCount_);
+    std::swap(indexCount_, other.indexCount_);
+    std::swap(parts_, other.parts_);
     return *this;
 }
 
-void Mesh::upload(const MeshBuilder& builder) {
+void Mesh::upload(const MeshBuilder& builder) { send(builder, builder.indices()); }
+
+void Mesh::upload(const MeshBuilder& builder, Vec3 corner, float size, int squares) {
+    const auto& vertices = builder.vertices();
+    const auto& indices = builder.indices();
+    // Solid fields first, then the ones with leaves: these need a slower shader.
+    const int fields = squares * squares;
+    std::vector<std::vector<uint32_t>> sorted(static_cast<std::size_t>(fields * 2));
+    for (std::size_t i = 0; i + 2 < indices.size(); i += 3) {
+        const MeshVertex& a = vertices[indices[i]];
+        const Vec3 middle = (a.position + vertices[indices[i + 1]].position + vertices[indices[i + 2]].position) * (1.0f / 3.0f);
+        const auto square = [&](float at) { return std::clamp(static_cast<int>(at / size * static_cast<float>(squares)), 0, squares - 1); };
+        const bool leaves = a.normal[3] == static_cast<int8_t>(Material::kLeaves);
+        const int field = square(middle.z - corner.z) * squares + square(middle.x - corner.x) + (leaves ? fields : 0);
+        sorted[static_cast<std::size_t>(field)].insert(sorted[static_cast<std::size_t>(field)].end(),
+                                                       {indices[i], indices[i + 1], indices[i + 2]});
+    }
+    std::vector<uint32_t> all;
+    all.reserve(indices.size());
+    std::vector<Part> parts;
+    for (std::size_t i = 0; i < sorted.size(); ++i) {
+        if (sorted[i].empty()) {
+            continue;
+        }
+        Part part;
+        part.first = static_cast<GLsizei>(all.size());
+        part.count = static_cast<GLsizei>(sorted[i].size());
+        part.leaves = static_cast<int>(i) >= fields;
+        part.low = {1e9f, 1e9f, 1e9f};
+        part.high = {-1e9f, -1e9f, -1e9f};
+        for (const uint32_t index : sorted[i]) {
+            const Vec3 at = vertices[index].position;
+            part.low = {std::min(part.low.x, at.x), std::min(part.low.y, at.y), std::min(part.low.z, at.z)};
+            part.high = {std::max(part.high.x, at.x), std::max(part.high.y, at.y), std::max(part.high.z, at.z)};
+        }
+        // Leaves move a little in the wind.
+        const float loose = part.leaves ? 0.4f : 0.01f;
+        part.low = part.low - Vec3{loose, loose, loose};
+        part.high = part.high + Vec3{loose, loose, loose};
+        parts.push_back(part);
+        all.insert(all.end(), sorted[i].begin(), sorted[i].end());
+    }
+    send(builder, all);
+    parts_ = std::move(parts);
+}
+
+void Mesh::send(const MeshBuilder& builder, const std::vector<uint32_t>& indices) {
     destroy();
     hasLeaves_ = std::any_of(builder.vertices().begin(), builder.vertices().end(), [](const MeshVertex& v) {
         return v.normal[3] == static_cast<int8_t>(Material::kLeaves);
     });
     const auto& vertices = builder.vertices();
-    const auto& indices = builder.indices();
     indexCount_ = static_cast<GLsizei>(indices.size());
 
     glGenVertexArrays(1, &vertexArray_);
@@ -460,6 +506,7 @@ void Mesh::destroy() {
     vertexBuffer_ = 0;
     indexBuffer_ = 0;
     indexCount_ = 0;
+    parts_.clear();
 }
 
 void Mesh::draw() const {
@@ -468,6 +515,11 @@ void Mesh::draw() const {
     }
     glBindVertexArray(vertexArray_);
     glDrawElements(GL_TRIANGLES, indexCount_, GL_UNSIGNED_INT, nullptr);
+}
+
+void Mesh::draw(GLsizei first, GLsizei count) const {
+    glBindVertexArray(vertexArray_);
+    glDrawElements(GL_TRIANGLES, count, GL_UNSIGNED_INT, reinterpret_cast<const void*>(static_cast<std::size_t>(first) * sizeof(uint32_t)));
 }
 
 }  // namespace totoyo

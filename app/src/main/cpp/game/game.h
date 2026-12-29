@@ -131,6 +131,9 @@ private:
     void guard(const char* stage);
     void readGuard();
     void stepDownload();
+    void checkNeeded();
+    void stepFirstDownload(float stepSeconds);
+    void drawFirstDownload(Ui& ui);
     void handleBack();
 
     // The sky in use: the chosen one, or the built-in one while its data is missing.
@@ -174,6 +177,7 @@ private:
     void drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity);
     void startDraw(int count);
     void drawResult(Ui& ui, Rect box);
+    void drawEnder(Ui& ui, Rect card, const Match::Ender& ender);
     // In rank_screen.cpp.
     void drawBadgePicture(Ui& ui, int cell, float x, float y, float wide, float high, float opacity);
     void drawBadge(Ui& ui, int rank, float x, float y, float size, float opacity = 1.0f);
@@ -365,6 +369,12 @@ private:
 
     Content content_;
     bool contentOff_ = false;   // it stopped the app before
+    // Files that the app does not start without. They are not inside the app: the first start gets them.
+    std::vector<std::string> needed_;
+    bool dataMissing_ = false;
+    bool dataAllowed_ = false;  // also on mobile data
+    float dataTime_ = 0.0f;     // seconds since the last try
+    float dataWaited_ = 0.0f;   // seconds without a connection
     bool contentWaits_ = false; // new things wait until the lobby
     std::future<void> islands_;  // makes the ground and houses on another thread
     int matchStep_ = 0;

@@ -20,7 +20,7 @@ add_test(NAME world_tests COMMAND world_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../
 add_executable(battle_tests battle_tests.cpp)
 target_link_libraries(battle_tests PRIVATE totoyo_game)
 target_compile_options(battle_tests PRIVATE -Wall -Wextra -Werror)
-add_test(NAME battle_tests COMMAND battle_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../assets)
+add_test(NAME battle_tests COMMAND battle_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../content)
 
 # Plays through the menus with taps and saves a picture of every screen.
 add_executable(play_tests play_tests.cpp)
@@ -30,6 +30,10 @@ file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/screens)
 add_test(NAME play_tests COMMAND play_tests
     ${CMAKE_CURRENT_SOURCE_DIR}/../../assets ${CMAKE_BINARY_DIR}/screens)
 set_tests_properties(play_tests PROPERTIES
+    ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
+
+add_test(NAME first_start_test COMMAND play_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../assets ${CMAKE_BINARY_DIR}/screens first)
+set_tests_properties(first_start_test PROPERTIES
     ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
 
 # The server must know the same things and prices as the app.

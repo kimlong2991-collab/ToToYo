@@ -2,7 +2,7 @@
 """Turns a dense 3D figure without bones into the female character of the game.
 
     c++ -O2 -std=c++17 tools/simplify.cpp -o simplify
-    python3 tools/rig_angel.py figure.glb ./simplify app/src/main/assets/characters/female.glb
+    python3 tools/rig_angel.py figure.glb ./simplify content/characters/female.glb
 
 It makes three lighter forms (near, others, far away), puts the bones of the game into the body,
 decides how much every point follows each bone, bends the fingers around a grip and paints a longer

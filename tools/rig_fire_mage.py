@@ -5,7 +5,7 @@ The model came as one frozen surface without bones: a sorceress who holds a staf
 cuts the staff free, puts the bones of the game into the body, decides how much every point
 follows each bone, and adds a picture of what glows.
 
-    python3 tools/rig_fire_mage.py model.glb app/src/main/assets/characters/mage.glb
+    python3 tools/rig_fire_mage.py model.glb content/characters/mage.glb
 
 Needs numpy, scipy and Pillow. Joint names start with "totoyo." so that the game moves them with its own
 animation instead of clips from the file.

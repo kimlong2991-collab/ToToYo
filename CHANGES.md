@@ -1,5 +1,24 @@
 # Changes
 
+## 0.20.0
+
+- Faster in houses: walls hide what is behind them, and hidden things are not drawn. Trees, houses, grass, flowers, loot and players behind walls cost nothing now. Map pieces are cut into small fields, near things are drawn first, and shadows draw only what is near. In rooms about half of the triangles are left.
+- Automatic graphics answer at once when a place is heavy.
+- Fixed: pressing fire during a reload shoots with the bullets that are still in the gun.
+- New: a card shows who knocked the player out: name, weapon, distance, health that was left.
+- New: WATCH. The camera follows the one who did it, then others. Arrows change the player, a finger looks around. With real players: only the own team as long as it is still fighting.
+- New: team places in the lobby, `DUO 1/2`, `SQUAD 2/4`, with INVITE. In a match the team and its health are beside the small map.
+- The APK is small: textures, sounds, characters, maps and pictures are downloaded at the first start, from the game server or from GitHub. It goes on by itself on Wi-Fi, asks on mobile data, and continues after a break.
+- The server publishes the data of a new version by itself. Files that the game needs cannot be deleted in the admin page. Backups of players are small again.
+
+**New files:** `render/occlusion.*`, `game/match_watch.cpp`, `assets/needed.txt`.
+
+**Moved from `app/src/main/assets` to `content`:** `textures.bin`, `sounds.bin`, `characters/*.glb`, `models/haunted.glb`, `pictures/ranks.png`, `pictures/icons.png`, `maps/*.png`. `assets/pictures/loading.png` is smaller, the large one is in `content`.
+
+**Changed files:** `render/mesh.*`, `render/scene_renderer.*`, `world/world_view.*`, `core/quality_governor.h`, `game/battle.cpp`, `game/inventory.h`, `game/match.*`, `game/match_net.cpp`,
+`game/bots.*`, `game/game.*`, `game/screens.cpp`, `game/lobby_screen.cpp`, `game/content.*`, `ui/match_controls.h`, `platform/pc`, `ContentDownloader.kt`, `MainActivity.kt`, the tests, `CMakeLists.txt`,
+`scripts/check_apk.sh`, `.github/workflows/android.yml`, the tools (new paths), `server/src/{content,main,admin}.rs`, `server/install.sh`.
+
 ## 0.19.0
 
 - Every kind of gun has its own crosshair. The shotgun has large brackets as wide as its shot: `( . )`. It opens with every shot. Red: an enemy where the gun is strong. Orange: an enemy, but too far for this gun.

@@ -21,17 +21,28 @@ constexpr int kLoadSteps = 7;
 }  // namespace
 
 Game::Game(Host& host) : host_(host), online_(host), savePath_(host.saveFile()) {
+    const std::vector<uint8_t> needed = host_.loadAsset("needed.txt");
+    std::istringstream names(std::string(needed.begin(), needed.end()));
+    for (std::string name; names >> name;) {
+        needed_.push_back(name);
+    }
     // The download first: the save may hold things from it.
     readGuard();
     for (const char* map : {"maps/forest.txt"}) {
         content_.addOwnMap(host_.loadAsset(map));
     }
-    if (!contentOff_ && content_.open(host_.contentFolder())) {
+    if (contentOff_) {
+        content_.useOnly(needed_);
+    }
+    if (content_.open(host_.contentFolder()) && !contentOff_) {
         guard("content");
     }
+    checkNeeded();
     content_.apply();
     rememberPrices();
-    readSeen();
+    if (!dataMissing_) {
+        readSeen();
+    }
     save_ = readSave(savePath_);
     if (mapOff_) {
         save_.map = MapPlan::lighthouse().id;
@@ -43,8 +54,15 @@ Game::Game(Host& host) : host_(host), online_(host), savePath_(host.saveFile()) 
     if (!font_.parse(asset("ui.font"))) {
         LOG_ERROR("assets/ui.font is missing or damaged");
     }
-    if (!mixer_.load(asset("sounds.bin"))) {
-        LOG_ERROR("assets/sounds.bin is missing or damaged");
+    if (!dataMissing_ && !mixer_.load(asset("sounds.bin"))) {
+        LOG_ERROR("sounds.bin is missing or damaged");
+    }
+}
+
+void Game::checkNeeded() {
+    dataMissing_ = std::any_of(needed_.begin(), needed_.end(), [this](const std::string& name) { return !content_.has(name) && host_.loadAsset(name.c_str()).empty(); });
+    if (dataMissing_) {
+        guard(nullptr);  // closing the app while it waits for the download is no mistake of an update
     }
 }
 
@@ -335,7 +353,51 @@ bool Game::loadStep(int step) {
     }
 }
 
+// The first start, or the first one of a version that needs more: gets the data of the game.
+void Game::stepFirstDownload(float stepSeconds) {
+    using State = DownloadStatus::State;
+    const DownloadStatus status = host_.downloadStatus();
+    dataTime_ += stepSeconds;
+    const bool known = status.total > 0;
+    dataWaited_ = known || status.state != State::kIdle ? 0.0f : dataWaited_ + stepSeconds;
+    if (contentWaits_) {
+        useNewContent();
+        return;
+    }
+    switch (status.state) {
+        case State::kIdle:
+        case State::kPaused:
+            if (known && (dataAllowed_ || !host_.connectionCostsMoney())) {
+                if (dataTime_ > 1.5f) {
+                    dataTime_ = 0.0f;
+                    host_.startDownload();
+                }
+            } else if (!known && dataTime_ > 6.0f) {
+                dataTime_ = 0.0f;
+                host_.lookForUpdate();
+            }
+            break;
+        case State::kFailed:
+        case State::kReady:  // it is ready, but something is missing: ask again
+            if (dataTime_ > 6.0f) {
+                dataTime_ = 0.0f;
+                if (status.state == State::kFailed && (dataAllowed_ || !host_.connectionCostsMoney())) {
+                    host_.startDownload();
+                } else {
+                    host_.lookForUpdate();
+                }
+            }
+            break;
+        case State::kRunning:
+        case State::kChecking: dataTime_ = 0.0f; break;
+    }
+}
+
 void Game::stepLoading(float stepSeconds) {
+    if (dataMissing_) {
+        stepFirstDownload(stepSeconds);
+        return;
+    }
     // One piece of work per frame, so the bar keeps moving. The first frame only shows the picture.
     if (loadShown_ > 0.0f && loadStep_ < kLoadSteps && cannotLoad_.empty()) {
         loadStep_ += loadStep(loadStep_) ? 1 : 0;
@@ -432,14 +494,25 @@ void Game::useNewContent() {
     store();
     contentWaits_ = false;
     contentOff_ = false;
+    content_.useOnly({});
     if (content_.open(host_.contentFolder())) {
         guard("content");
+    }
+    const bool first = dataMissing_;
+    checkNeeded();
+    if (!mixer_.loaded() && !dataMissing_ && !mixer_.load(asset("sounds.bin"))) {
+        LOG_ERROR("sounds.bin is missing or damaged");
     }
     content_.apply();
     rememberPrices();
     save_ = SaveData::fromText(text);
     applyPrices();
-    lookForNews();
+    if (first && !dataMissing_) {
+        save_.offered = std::max(save_.offered, content_.revision());
+        readSeen();
+    } else {
+        lookForNews();
+    }
     wardrobe_ = Wardrobe::kClosed;
     item_ = finish_ = 0;
     view_ = {};
@@ -461,7 +534,7 @@ void Game::stepDownload() {
     using State = DownloadStatus::State;
     const DownloadStatus status = host_.downloadStatus();
     if (status.state != lastDownload_) {
-        if (status.state == State::kReady && status.revision != content_.revision() && !(contentOff_ && lastDownload_ != State::kChecking)) {
+        if (status.state == State::kReady && status.revision != content_.revision()) {
             contentWaits_ = true;
         }
         bytesPerSecond_ = 0.0f;
@@ -474,6 +547,9 @@ void Game::stepDownload() {
         bytesPerSecond_ = bytesPerSecond_ > 0.0f ? bytesPerSecond_ * 0.6f + now * 0.4f : now;
         speedTime_ = 0.0f;
         speedBytes_ = status.done;
+    }
+    if (dataMissing_) {
+        return;
     }
     const bool home = (screen_ == Screen::kTitle || screen_ == Screen::kLobby) && nextScreen_ == screen_ && !searching();
     if (home && contentWaits_ && (popup_ == Popup::kNone || popup_ == Popup::kGameData)) {
@@ -511,9 +587,11 @@ void Game::handleBack() {
                  : popup_ == Popup::kArmory   ? armoryBack_
                  : popup_ == Popup::kControls ? Popup::kSettings
                                               : Popup::kNone;
+    } else if (screen_ == Screen::kMatch && match_.watching()) {
+        match_.stopWatching();
     } else if (screen_ == Screen::kMatch) {
         openPopup(Popup::kPause);
-    } else if (screen_ == Screen::kTitle) {
+    } else if (screen_ == Screen::kTitle || (screen_ == Screen::kLoading && dataMissing_)) {
         openPopup(Popup::kQuit);
     } else if (screen_ == Screen::kLobby) {
         if (wardrobe_ != Wardrobe::kClosed) {
@@ -560,10 +638,11 @@ void Game::step(float stepSeconds) {
     stepOnline();
     stepPlay(stepSeconds);
     handleBack();
+    if (screen_ != Screen::kLoading || dataMissing_) {
+        stepDownload();
+    }
     if (screen_ == Screen::kLoading) {
         stepLoading(stepSeconds);
-    } else {
-        stepDownload();
     }
     if (gpu_ && screen_ != Screen::kLoading && matchmaking_.update(stepSeconds)) {
         mixer_.play(Sound::kMatchFound);
@@ -716,6 +795,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         match_.setDropStyle(save_.wornOn(Shelf::kDrop));
         match_.setControls(save_.controls);
         match_.setReloadStyle(save_.reloadStyle);
+        const bool watched = match_.watching();
         match_.update(ui, events, ui.unitsPerPixel(), still && popup_ == Popup::kNone,
                       kLookSpeeds[save_.lookSpeed], stepSeconds);
         if (match_.wantsPause()) {
@@ -725,13 +805,13 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         }
         if (match_.wantsBag()) {
             openPopup(Popup::kBag);
-        } else if (match_.finished() && match_.sinceFinished() > (match_.won() ? 2.6f : 1.8f) &&
+        } else if (match_.finished() && match_.sinceFinished() > (match_.won() ? 2.6f : 1.8f) && !match_.watching() &&
                    popup_ == Popup::kNone && nextScreen_ == screen_) {
             reward();
             openPopup(Popup::kOut);
         }
         // The touch that opened a menu must not press something in it.
-        still = still && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag();
+        still = still && watched == match_.watching() && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag();
     }
 
     if (newCards_ && wardrobe_ != Wardrobe::kClosed && gpu_->match.pictures.ready()) {
@@ -785,7 +865,13 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         drawPetals(ui);
     }
     switch (screen_) {
-        case Screen::kLoading: drawLoading(ui, cannotLoad_.empty() ? "Loading..." : cannotLoad_, loadShown_); break;
+        case Screen::kLoading:
+            if (dataMissing_) {
+                drawFirstDownload(ui);
+                break;
+            }
+            drawLoading(ui, cannotLoad_.empty() ? "Loading..." : cannotLoad_, loadShown_);
+            break;
         case Screen::kTitle: drawTitle(ui); break;
         case Screen::kLobby: drawLobby(ui); break;
         case Screen::kMatchLoading: drawLoading(ui, chosenMap().name, matchLoad_); break;

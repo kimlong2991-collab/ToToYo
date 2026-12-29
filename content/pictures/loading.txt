@@ -1,0 +1,6 @@
+# How the game shows loading.png.
+# logo=1: the picture has its own logo, so the game draws none.
+logo=1
+# Which part stays when the screen has another shape: 0 left or top, 0.5 middle, 1 right or bottom.
+focus_x=0.1
+focus_y=0

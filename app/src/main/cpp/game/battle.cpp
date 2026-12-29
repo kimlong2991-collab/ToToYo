@@ -622,6 +622,7 @@ void Battle::useGun(const WorldMap& world, const BattleInput& input, float step,
     }
     if (input.fireNew) {
         bag_.stopHealing();
+        bag_.stopReload();
     }
     pending_ = input.fireNew ? 0.22f : std::max(0.0f, pending_ - step);
     const auto fired = [this] { return shot_ || punched_; };
@@ -1596,7 +1597,7 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         const LootItem& item = loot_[i];
         const float distance = length(item.place - eye);
-        if (item.taken || distance > 60.0f || !renderer.sees(item.place, 0.8f)) {
+        if (item.taken || distance > (renderer.drawingShadows() ? 22.0f : 60.0f) || !renderer.seesThing(item.place + Vec3{0.0f, 0.3f, 0.0f}, 0.6f)) {
             continue;
         }
         const auto kind = static_cast<std::size_t>(item.loot);
@@ -1611,7 +1612,7 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
                           Mat4::rotationZ(weapon ? 0.15f : 0.0f) * evenly(kSizes[kind]));
     }
     for (const Target& target : targets_) {
-        if (length(target.place - eye) > 180.0f || !renderer.sees(target.place, 2.5f)) {
+        if (length(target.place - eye) > 180.0f || !renderer.seesThing(target.place, 2.5f)) {
             continue;
         }
         const Mat4 place = Mat4::translation(target.place) * Mat4::rotationY(kPi - target.turn);
@@ -1672,7 +1673,7 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
     };
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         const LootItem& item = loot_[i];
-        if (item.taken || length(item.place - eye) > 60.0f || !renderer.sees(item.place, 0.5f)) {
+        if (item.taken || length(item.place - eye) > 60.0f || !renderer.seesThing(item.place + Vec3{0.0f, 0.1f, 0.0f}, 0.5f)) {
             continue;
         }
             const bool ammo = ammoOf(item.loot) != Ammo::kNone;

@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.19.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.20.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -18,7 +18,15 @@ bots, and the server passes everything on, checks speed, shots and damage for wh
 **Maps.** Lighthouse Island and the large Haunted Forest are in the app. The Forest is more than one kilometer wide, with thick woods,
 three mansions with three floors and a haunted house with rooms on four floors. More maps come as downloads.
 
-Without a server, or as a guest, everything is saved on the phone and works offline.
+Without a server, or as a guest, everything is saved on the phone and works offline, after the first start has got the game data.
+
+**Small app.** The APK has only the program, the letters and one start picture. Characters, textures, sounds, maps and pictures are
+in the folder `content`. The first start downloads them (about 55 MB) from the game server, or from `ToToYo-data` on GitHub.
+
+**After a knockout** a card shows who did it, with what, from how far, and the health that was left. WATCH follows that player, then
+others. In matches with real players only the own team can be watched as long as it is still fighting.
+
+**Team.** Duo and Squad show who is in it (`DUO 2/2`) and free places to invite a friend. In a match the health of the team is beside the map.
 
 Cars and motorcycles stand near every place and along the roads. Only the player drives, not the
 bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
@@ -124,7 +132,7 @@ every vehicle and checks the path finding and the safe zone.
 The app asks the phone for its fastest screen mode and uses it: 60, 90, 120, 144 or more.
 **Settings > Frames per second** limits it to save battery. **Settings > Show FPS** shows the real
 number. **Graphics > Auto** lowers sharpness and detail until the number is reached, and raises them
-again when there is power left. On a weak phone, choose **Graphics > Low** to fix it there. Some phones keep games at 60
+again when there is power left. What is behind walls is not drawn at all (`render/occlusion.*`), so rooms are as fast as fields. On a weak phone, choose **Graphics > Low** to fix it there. Some phones keep games at 60
 until high refresh rate is turned on in the phone's display or game settings.
 
 ## The server
@@ -137,11 +145,11 @@ list in `ToToYo-data`, so no new app is needed:
 
 ## Use your own 3D characters
 
-The man is built in code, the woman is `app/src/main/assets/characters/female.glb`. A model from Blender or another program can take the place of one:
+The man is built in code, the woman is `content/characters/female.glb`. A model from Blender or another program can take the place of one:
 
 1. Export it as **glTF 2.0 Binary (.glb)** with skin, animations and PNG pictures. No Draco or other compression.
    The character stands on the ground, looks along +Z in glTF (Blender's own export does this) and any size is fine.
-2. Name the file `male.glb` or `female.glb` and put it into `app/src/main/assets/characters/`. It then shows its own
+2. Name the file `male.glb` or `female.glb` and put it into `content/characters/`. It then shows its own
    clothes and hair, whatever is chosen in the skins.
 3. Clips are found by words in their names: idle, walk, run, sprint, jump, fall, land, crouch, slide, prone, swim,
    ride, aim, attack, switch, reload, hit, death, victory. A missing clip uses the nearest one.
@@ -167,14 +175,14 @@ the hand (joint `totoyo.sword`, mesh name with `Weapon`) and turns gold into met
 
 The mouse is the finger. In a match: WASD move, the right mouse button looks around, F fire, E aim, Space jump,
 C crouch, Z lie down, R reload, G grenade, Shift sprint, Tab backpack, V drive, Esc back. Sound needs `aplay`.
-`bash scripts/make_content.sh out`, then copy `out/phone` to a folder `content` beside the save file for the downloaded
-skins and maps. There is no Windows program yet; WSL with a
+The game data comes from the folder `content` of the project. For the downloaded skins and maps too, run
+`bash scripts/make_content.sh out` and copy `out/phone` to a folder `content` beside the save file. There is no Windows program yet; WSL with a
 screen (WSLg) runs this one.
 
 ## New skins and maps without a new app
 
-The app holds what is needed to play without internet: Snow Angel, the Fire Mage, the Angkor Sun Warrior, the clothes of the
-man, one island and all weapons. Everything else comes as a download: skins, clothes, characters, maps, skies and pictures.
+Everything that is not program code comes as a download: textures, sounds, characters, skins, clothes, maps, skies and pictures.
+`app/src/main/assets/needed.txt` names the files without which the game cannot start. The first start gets them.
 The folder `content` has what is published now. `content/HOWTO.md` explains how to make more.
 
 How it works:
@@ -220,7 +228,7 @@ own coins and skins.
 | `app/src/main/cpp/platform` | Android window, input, sound output and main loop. `pc` holds the Linux version |
 | `app/src/main/cpp/tests` | Tests that run on a computer |
 | `app/src/main/kotlin` | Kotlin host and the downloader |
-| `content` | Skins, clothes, maps, skies and pictures that phones download |
+| `content` | All data that phones download: textures, sounds, characters, skins, maps, skies and pictures |
 | `tools` | Scripts that make the font file, the sounds, the painted textures, the skies and the characters |
 | `scripts/make_content.sh` | Checks `content` and writes what phones download |
 | `scripts/build_apk.sh` | Runs Gradle on GitHub, repeats failed downloads and shows why a build failed |

@@ -274,7 +274,7 @@ void Game::drawPopup(Ui& ui) {
                        popup_ == Popup::kCredits || popup_ == Popup::kSeasonEnd;
     const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 844.0f}
                         : large                    ? Point2{860.0f, 670.0f}
-                        : popup_ == Popup::kOut                            ? Point2{860.0f, 740.0f}
+                        : popup_ == Popup::kOut                            ? Point2{860.0f, match_.ender().fighter > 0 ? 820.0f : 740.0f}
                         : popup_ == Popup::kPause                          ? Point2{720.0f, 500.0f}
                                                                           : Point2{720.0f, 400.0f};
     const Rect box{(ui.width() - size.x) * 0.5f, (ui.height() - size.y) * 0.5f, size.x, size.y};
@@ -311,8 +311,8 @@ void Game::drawPopup(Ui& ui) {
     ui.title(heading, box.centerX(), box.y + 54.0f, winner ? 66.0f : 48.0f, winner ? colors::kGoldLight : colors::kWhite);
 
     const Rect single{box.centerX() - 150.0f, box.bottom() - 104.0f, 300.0f, 76.0f};
-    const Rect first{box.centerX() - 316.0f, box.bottom() - 104.0f, 296.0f, 76.0f};
-    const Rect second{box.centerX() + 20.0f, box.bottom() - 104.0f, 296.0f, 76.0f};
+    Rect first{box.centerX() - 316.0f, box.bottom() - 104.0f, 296.0f, 76.0f};
+    Rect second{box.centerX() + 20.0f, box.bottom() - 104.0f, 296.0f, 76.0f};
     const Color blue = colors::kLine.withAlpha(1.0f);
     switch (popup_) {
         case Popup::kNone: break;
@@ -405,8 +405,20 @@ void Game::drawPopup(Ui& ui) {
             }
             break;
         case Popup::kSeasonEnd: drawSeasonEnd(ui, box); break;
-        case Popup::kOut:
+        case Popup::kOut: {
             drawResult(ui, box);
+            const bool watch = match_.canWatch();
+            if (watch) {
+                // Three buttons in a row.
+                const float w = (box.w - 80.0f - 28.0f) / 3.0f;
+                first = {box.x + 40.0f, box.bottom() - 104.0f, w, 76.0f};
+                second = {box.right() - 40.0f - w, box.bottom() - 104.0f, w, 76.0f};
+                if (ui.button("out watch", "WATCH", {first.right() + 14.0f, first.y, w, 76.0f}, rgb(0x2E9E6B))) {
+                    match_.watch();
+                    popup_ = Popup::kNone;
+                    break;
+                }
+            }
             if (ui.button("out lobby", "LOBBY", first, blue)) {
                 leaveResult(Screen::kLobby);
             }
@@ -420,6 +432,7 @@ void Game::drawPopup(Ui& ui) {
                 }
             }
             break;
+        }
         case Popup::kQuit:
             drawMessage(ui, box, {"Your progress is saved."});
             if (ui.button("quit yes", "LEAVE", first, colors::kRed)) {
@@ -489,6 +502,33 @@ void Game::drawSettings(Ui& ui, Rect box) {
     }
 }
 
+// The one who knocked the player out: name, weapon, distance and what was left of the health.
+void Game::drawEnder(Ui& ui, Rect card, const Match::Ender& ender) {
+    UiRenderer& draw = ui.draw();
+    draw.panel(card, {Color{96, 22, 34, 235}, Color{44, 12, 30, 235}, rgb(0xFF7A66).withAlpha(0.8f), 2.0f, 9.0f, 0.0f});
+    draw.art(ender.head ? Art::kHeadshot : Art::kKnockout, card.x + 54.0f, card.centerY(), 78.0f);
+    ui.label("KNOCKED OUT BY", card.x + 106.0f, card.y + 22.0f, 17.0f, rgb(0xFFB4A4));
+    ui.label(ender.name, card.x + 106.0f, card.y + 51.0f, 33.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+    const float part = std::clamp(ender.health / Inventory::kFullHealth, 0.0f, 1.0f);
+    const Rect bar{card.x + 106.0f, card.y + 76.0f, 270.0f, 14.0f};
+    draw.panel(bar.grown(2.0f), {Color{0, 0, 0, 150}, Color{0, 0, 0, 150}, colors::kWhite.withAlpha(0.4f), 1.5f, 4.0f, 0.0f});
+    if (part > 0.01f) {
+        draw.panel({bar.x, bar.y, bar.w * part, bar.h}, {rgb(0xF4FFF6), rgb(0x7FE6A2), {}, 0.0f, 3.0f, 0.0f});
+    }
+    ui.label(format("%d HP left", static_cast<int>(std::ceil(ender.health))), bar.right() + 14.0f, bar.centerY(), 18.0f, colors::kSoft);
+    const float x = card.right() - 128.0f;
+    if (ender.vehicle) {
+        draw.icon(Icon::kCar, x, card.y + 40.0f, 74.0f, colors::kWhite);
+    } else if (ender.grenade) {
+        draw.icon(Icon::kGrenade, x, card.y + 40.0f, 74.0f, colors::kWhite);
+    } else {
+        draw.glow({x - 46.0f, card.y + 24.0f, 92.0f, 28.0f}, rgb(0xFFC0A8).withAlpha(0.35f), 24.0f, 12.0f);
+        gpu_->match.pictures.drawGun(draw, {x - 60.0f, card.y - 22.0f, 120.0f, 120.0f}, ender.gun);
+    }
+    const std::string weapon = ender.vehicle ? "Vehicle" : ender.grenade ? "Grenade" : gunOf(ender.gun).name;
+    ui.label(weapon + format("  %d m", static_cast<int>(ender.far + 0.5f)), x, card.y + 86.0f, 19.0f, colors::kSoft, Align::kCenter);
+}
+
 void Game::drawResult(Ui& ui, Rect box) {
     const float middle = box.centerX();
     std::string line;
@@ -499,7 +539,12 @@ void Game::drawResult(Ui& ui, Rect box) {
     } else {
         line = "Knocked out by " + match_.endedBy();
     }
-    ui.label(line, middle, box.y + 112.0f, 28.0f, colors::kSoft, Align::kCenter);
+    if (const Match::Ender& ender = match_.ender(); !match_.won() && ender.fighter > 0) {
+        drawEnder(ui, {box.x + 40.0f, box.y + 92.0f, box.w - 80.0f, 104.0f}, ender);
+        box.y += 80.0f;
+    } else {
+        ui.label(line, middle, box.y + 112.0f, 28.0f, colors::kSoft, Align::kCenter);
+    }
     ui.title(format("#%d", match_.rank()), middle - 40.0f, box.y + 196.0f, 104.0f,
              match_.won() ? colors::kGold : colors::kWhite);
     ui.label(format("/ %d", match_.teamsAtStart()), middle + 62.0f, box.y + 216.0f, 40.0f, colors::kSoft, Align::kLeft, Face::kTitle);
@@ -526,6 +571,70 @@ void Game::drawResult(Ui& ui, Rect box) {
     if (gems) {
         shine::gem(ui.draw(), middle + 70.0f, box.y + 574.0f, 46.0f);
         ui.title(format("+%d", rankResult_.diamonds), middle + 104.0f, box.y + 574.0f, 46.0f, rgb(0xA8ECFF), Align::kLeft);
+    }
+}
+
+// Like the loading screen, with what the download is doing.
+void Game::drawFirstDownload(Ui& ui) {
+    using State = DownloadStatus::State;
+    const DownloadStatus status = host_.downloadStatus();
+    const bool known = status.total > 0;
+    const bool costs = host_.connectionCostsMoney() && !dataAllowed_;
+    const float middle = ui.width() * 0.5f;
+    const float part = status.state == State::kChecking ? 1.0f : known ? static_cast<float>(static_cast<double>(status.done) / static_cast<double>(status.total)) : 0.0f;
+    std::string title = "Connecting to the game server...";
+    std::string note = "The first start gets the game data: maps, characters, pictures and sounds.";
+    std::string action;
+    Color color = colors::kWhite;
+    const std::string amount = known ? megabytes(static_cast<double>(status.done)) + " of " + megabytes(static_cast<double>(status.total)) : std::string();
+    switch (status.state) {
+        case State::kRunning:
+            title = "Downloading game data  " + amount;
+            note = bytesPerSecond_ > 0.0f ? megabytes(bytesPerSecond_) + " per second. You can play right after it." : "Connecting...";
+            break;
+        case State::kChecking: title = "Checking the files..."; break;
+        case State::kIdle:
+        case State::kPaused:
+            if (known) {
+                title = "Game data: " + megabytes(static_cast<double>(status.total - status.done)) + " to download";
+                note = costs ? "You are on mobile data. Wi-Fi is recommended." : "It starts in a moment.";
+                color = costs ? colors::kGoldLight : colors::kWhite;
+                action = "DOWNLOAD";
+            } else if (dataWaited_ > 9.0f) {
+                title = "No connection to the game server";
+                note = "Turn on Wi-Fi or mobile data. Only the first start needs it.";
+                color = colors::kGoldLight;
+                action = "TRY AGAIN";
+            }
+            break;
+        case State::kFailed:
+            title = "The download stopped  " + amount;
+            note = "Check your internet and the free space of your phone. It goes on from the same place.";
+            color = rgb(0xFF9A8A);
+            action = "TRY AGAIN";
+            break;
+        case State::kReady:
+            title = "The game server has no data for this version yet";
+            note = "Please try again a little later.";
+            color = colors::kGoldLight;
+            action = "TRY AGAIN";
+            break;
+    }
+    const float barWidth = std::min(ui.width() * 0.62f, 1150.0f);
+    const Rect bar{middle - barWidth * 0.5f, 786.0f, barWidth, 34.0f};
+    ui.title(title, middle, 742.0f, 40.0f, color);
+    ui.progressBar(bar, part);
+    ui.title(format("%d%%", static_cast<int>(part * 100.0f)), bar.right() + 26.0f, bar.centerY(), 40.0f, colors::kWhite, Align::kLeft);
+    ui.title(note, middle, 858.0f, 27.0f, colors::kWhite);
+    if (!action.empty() && ui.goldButton("first download", action, {middle - 240.0f, 596.0f, 480.0f, 100.0f}, Icon::kDownload, 46.0f)) {
+        dataAllowed_ = true;
+        dataTime_ = 0.0f;
+        dataWaited_ = 0.0f;
+        if (known) {
+            host_.startDownload();
+        } else {
+            host_.lookForUpdate();
+        }
     }
 }
 

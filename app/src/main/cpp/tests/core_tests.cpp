@@ -15,6 +15,7 @@
 #include "core/frame_clock.h"
 #include "core/mat4.h"
 #include "core/quality_governor.h"
+#include "render/occlusion.h"
 #include "game/content.h"
 #include "game/matchmaking.h"
 #include "game/lucky.h"
@@ -582,6 +583,68 @@ void dragonLightsAreOnlyInTheDraw() {
     CHECK(save.skinsNow().outfit == nullptr);
 }
 
+void wallsHideThings() {
+    Occlusion::View view;
+    view.eye = {0.0f, 1.6f, 0.0f};
+    view.forward = {0.0f, 0.0f, -1.0f};
+    view.right = {1.0f, 0.0f, 0.0f};
+    view.up = {0.0f, 1.0f, 0.0f};
+    view.tanY = 0.6f;
+    view.tanX = 1.3f;
+    const auto pawn = [](const Occlusion& o, float x, float z) { return o.visible({x - 0.5f, 0.0f, z - 0.5f}, {x + 0.5f, 1.8f, z + 0.5f}); };
+    Occlusion o;
+    o.begin(view);
+    CHECK(pawn(o, 0.0f, -20.0f));
+    CHECK(!pawn(o, 0.0f, 20.0f));    // behind the camera
+    CHECK(!pawn(o, 60.0f, -20.0f));  // beside the picture
+    CHECK(o.visible({-9.0f, -1.0f, -9.0f}, {9.0f, 9.0f, 9.0f}));  // all around
+    // A wall with a window of one meter.
+    const auto wall = [&](float side) {
+        o.add({side - 6.0f, 0.0f, -5.2f}, {side - 0.5f, 3.0f, -5.0f});
+        o.add({side + 0.5f, 0.0f, -5.2f}, {side + 6.0f, 3.0f, -5.0f});
+        o.add({side - 0.5f, 0.0f, -5.2f}, {side + 0.5f, 0.9f, -5.0f});
+        o.add({side - 0.5f, 2.1f, -5.2f}, {side + 0.5f, 3.0f, -5.0f});
+    };
+    wall(0.0f);
+    CHECK(pawn(o, 0.0f, -20.0f));    // through the window
+    CHECK(!pawn(o, 8.0f, -20.0f));   // behind the wall
+    CHECK(pawn(o, 2.0f, -3.0f));     // in front of it
+    CHECK(o.visible({-6.0f, 0.0f, -5.2f}, {-0.5f, 3.0f, -5.0f}));  // the wall itself
+    CHECK(o.visible({7.0f, 0.0f, -21.0f}, {9.0f, 14.0f, -19.0f}));  // higher than the wall
+    o.begin(view);
+    CHECK(pawn(o, 8.0f, -20.0f));  // the wall is forgotten
+    // Turned and leaned views agree with real rays through every place of a wall.
+    for (int i = 0; i < 400; ++i) {
+        const auto r = [i](int k) { return std::fabs(std::fmod(std::sin(static_cast<float>(i * 7 + k) * 12.9898f) * 43758.5f, 1.0f)); };
+        const float yaw = r(0) * 6.28f, pitch = (r(1) - 0.5f) * 1.6f;
+        view.forward = {std::sin(yaw) * std::cos(pitch), std::sin(pitch), -std::cos(yaw) * std::cos(pitch)};
+        view.right = normalize(cross(view.forward, {0.0f, 1.0f, 0.0f}));
+        view.up = cross(view.right, view.forward);
+        o.begin(view);
+        const Vec3 low = view.eye + Vec3{(r(2) - 0.5f) * 14.0f, (r(3) - 0.5f) * 8.0f, (r(4) - 0.5f) * 14.0f};
+        const Vec3 high = low + Vec3{0.2f + r(5) * 6.0f, 0.2f + r(6) * 4.0f, 0.2f + r(7) * 6.0f};
+        o.add(low, high);
+        const Vec3 thing = view.eye + Vec3{(r(8) - 0.5f) * 60.0f, (r(9) - 0.5f) * 20.0f, (r(10) - 0.5f) * 60.0f};
+        const Vec3 half{0.4f, 0.4f, 0.4f};
+        if (o.visible(thing - half, thing + half) || dot(thing - view.eye, view.forward) < 1.0f) {
+            continue;
+        }
+        const Vec3 way = thing - view.eye;
+        const float depth = dot(way, view.forward);
+        if (std::fabs(dot(way, view.right)) > depth * view.tanX || std::fabs(dot(way, view.up)) > depth * view.tanY) {
+            continue;  // outside of the picture
+        }
+        float enter = 0.0f;
+        float leave = 1.0f;
+        for (const auto part : {&Vec3::x, &Vec3::y, &Vec3::z}) {
+            const float a = (low.*part - view.eye.*part) / (way.*part), b = (high.*part - view.eye.*part) / (way.*part);
+            enter = std::max(enter, std::min(a, b));
+            leave = std::min(leave, std::max(a, b));
+        }
+        CHECK(enter <= leave);  // hidden means that the wall is really in between
+    }
+}
+
 void graphicsFindTheirLevel() {
     const auto play = [](float costHigh, float target, float minutes) {
         QualityGovernor governor;
@@ -802,6 +865,7 @@ int main(int argc, char** argv) {
     skinsAreKept();
     bothCharactersWearEverything();
     dragonLightsAreOnlyInTheDraw();
+    wallsHideThings();
     graphicsFindTheirLevel();
     bonesAndSpringsStayCalm();
     charactersLoadFromFiles();

@@ -854,6 +854,14 @@ void SceneRenderer::begin(const Camera& camera, const Environment& environment, 
     viewProjection_ = Mat4::translation({camera.shiftX, camera.shiftY, 0.0f}) *
                       Mat4::perspective(radians, aspect, 0.25f, 3000.0f) *
                       Mat4::lookAt(camera.eye, camera.target, {0.0f, 1.0f, 0.0f});
+    occlusion_.begin({camera.eye, forward_, right_, up_, tanY_ * aspect, tanY_, camera.shiftX, camera.shiftY});
+}
+
+bool SceneRenderer::seesBox(Vec3 low, Vec3 high) const {
+    if (drawingShadows_) {
+        return sees((low + high) * 0.5f, length(high - low) * 0.5f);
+    }
+    return mirror_ || occlusion_.visible(low, high);
 }
 
 void SceneRenderer::shadows(Vec3 center, float radius, const std::function<void()>& drawThings) {
@@ -1150,6 +1158,54 @@ void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place) {
     mesh.draw();
 }
 
+void SceneRenderer::fields(const Mesh& mesh) {
+    // Neighbours in the list are drawn together.
+    GLsizei first = 0;
+    GLsizei count = 0;
+    bool leaves = false;
+    const ShaderProgram* depth = nullptr;
+    int surface = -1;
+    const auto flush = [&] {
+        if (count == 0) {
+            return;
+        }
+        if (drawingShadows_) {
+            const ShaderProgram& program = leaves ? depthProgram_ : solidDepthProgram_;
+            if (depth != &program) {
+                depth = &program;
+                program.use();
+                program.set("uModel", Mat4::identity());
+            }
+        } else if (surface != (leaves ? 1 : 0)) {
+            surface = leaves ? 1 : 0;
+            cull(true);
+            useSurface(mirrored(Mat4::identity()), 1.0f, leaves);
+        }
+        mesh.draw(first, count);
+        count = 0;
+    };
+    const auto around = [&](const Mesh::Part& part) {
+        const Vec3 eye = camera_.eye;
+        return !part.leaves && eye.x > part.low.x && eye.x < part.high.x && eye.z > part.low.z && eye.z < part.high.z;
+    };
+    for (const bool closest : {true, false}) {
+        for (const Mesh::Part& part : mesh.parts()) {
+            if (around(part) != closest || !seesBox(part.low, part.high)) {
+                continue;
+            }
+            if (count > 0 && part.leaves == leaves && part.first == first + count) {
+                count += part.count;
+                continue;
+            }
+            flush();
+            first = part.first;
+            count = part.count;
+            leaves = part.leaves;
+        }
+        flush();
+    }
+}
+
 void SceneRenderer::clearMesh(const Mesh& mesh, const Mat4& model, float opacity, bool solid) {
     useSurface(model, opacity, mesh.hasLeaves());
     glEnable(GL_BLEND);
@@ -1263,6 +1319,20 @@ void SceneRenderer::grass(const GroundPictures& ground, float range) {
             }
             if (far > 7.0f && std::fabs(forward_.y) < 0.6f && ahead < -4.0f) {
                 continue;
+            }
+            if (ground.heights != nullptr) {
+                const int cells = static_cast<int>(ground.heightCells);
+                const int c = static_cast<int>(std::floor((x + kGrassPatch * 0.5f + ground.halfSize) / kGrassPatch));
+                const int r = static_cast<int>(std::floor((z + kGrassPatch * 0.5f + ground.halfSize) / kGrassPatch));
+                if (c < 0 || r < 0 || c >= cells || r >= cells) {
+                    continue;
+                }
+                const auto corner = [&](int column, int line) { return (*ground.heights)[static_cast<std::size_t>(line * (cells + 1) + column)]; };
+                const float heights[] = {corner(c, r), corner(c + 1, r), corner(c, r + 1), corner(c + 1, r + 1)};
+                const auto [lowest, highest] = std::minmax_element(std::begin(heights), std::end(heights));
+                if (!seesBox({x - 0.3f, *lowest - 0.1f, z - 0.3f}, {x + kGrassPatch + 0.3f, *highest + 1.1f, z + kGrassPatch + 0.3f})) {
+                    continue;
+                }
             }
             lists[far < range * 0.42f ? 0 : 1].push_back({x, z});
         }

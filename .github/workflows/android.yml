@@ -37,7 +37,7 @@ jobs:
           TOTOYO_DATA: ${{ runner.temp }}/data
           TOTOYO_LISTEN: 127.0.0.1:7788
         run: |
-          mkdir -p "$TOTOYO_DATA" && cp -r ../content "$TOTOYO_DATA/content"
+          mkdir -p "$TOTOYO_DATA" && cp -r ../content "$TOTOYO_DATA/shipped"
           echo test-password-1 | target/release/totoyo-server admin boss
           target/release/totoyo-server run &
           for _ in $(seq 20); do curl -fs http://127.0.0.1:7788/health && break; sleep 0.5; done

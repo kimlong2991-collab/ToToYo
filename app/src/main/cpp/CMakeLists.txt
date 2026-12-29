@@ -35,6 +35,7 @@ add_library(totoyo_game STATIC
     game/lucky_screen.cpp
     game/match.cpp
     game/match_net.cpp
+    game/match_watch.cpp
     game/matchmaking.cpp
     game/net_play.cpp
     game/online.cpp
@@ -49,6 +50,7 @@ add_library(totoyo_game STATIC
     render/effects.cpp
     render/font.cpp
     render/mesh.cpp
+    render/occlusion.cpp
     render/pictures.cpp
     render/scene_renderer.cpp
     render/scene_target.cpp

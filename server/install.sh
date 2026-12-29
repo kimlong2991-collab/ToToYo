@@ -39,8 +39,15 @@ backup() {
   mkdir -p "$HOME_DIR/backups"; chmod 700 "$HOME_DIR/backups"
   local to; to="$HOME_DIR/backups/totoyo-$(date +%Y%m%d-%H%M%S).tar.gz"
   # game.db only grows at its end, so a copy of a running server is good.
-  tar -C "$HOME_DIR" --exclude=data/published --warning=no-file-changed -czf "$to" data || [ $? = 1 ]
+  tar -C "$HOME_DIR" --exclude=data/published --exclude=data/shipped --exclude=data/content --warning=no-file-changed -czf "$to" data || [ $? = 1 ]
   ls -1t "$HOME_DIR"/backups/totoyo-*.tar.gz | tail -n +15 | xargs -r rm -f
+  # Skins, maps and pictures are large and change seldom: one copy, and the one before.
+  local all="$HOME_DIR/backups/content.tar"
+  if [ -d "$DATA/content" ] && { [ ! -f "$all" ] || [ -n "$(find "$DATA/content" -newer "$all" -print -quit)" ]; }; then
+    tar -C "$HOME_DIR" -cf "$all.new" data/content
+    [ ! -f "$all" ] || mv -f "$all" "$HOME_DIR/backups/content-before.tar"
+    mv -f "$all.new" "$all"
+  fi
   echo "Backup: $to"
 }
 
@@ -88,11 +95,11 @@ say "3/6  Installing to $HOME_DIR"
 install -m 755 target/release/totoyo-server "$HOME_DIR/totoyo-server.new"
 mv -f "$HOME_DIR/totoyo-server.new" "$HOME_DIR/totoyo-server"
 install -m 755 install.sh "$HOME_DIR/install.sh"
-if [ ! -d "$DATA/content" ]; then
-  if [ -d content ]; then cp -r content "$DATA/content"; else mkdir -p "$DATA/content"; fi
-elif [ -d content ]; then
-  # Only files that are missing. What the admin changed is never touched.
-  cp -rn content/. "$DATA/content/" 2>/dev/null || true
+# The skins, maps and game data of this version. The server takes what is new and publishes it when it starts.
+# What the admin changed is never touched.
+if [ -d content ]; then
+  rm -rf "$DATA/shipped.copy"; cp -r content "$DATA/shipped.copy"
+  rm -rf "$DATA/shipped"; mv "$DATA/shipped.copy" "$DATA/shipped"
 fi
 chown -R totoyo:totoyo "$DATA"; chmod 700 "$DATA"
 

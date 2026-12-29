@@ -1061,7 +1061,7 @@ void Bots::update(const Scene& scene, float stepSeconds, std::vector<SoundCue>& 
     firingAtHero_ = static_cast<int>(std::count_if(bots_.begin(), bots_.end(), [](const Bot& bot) {
         return bot.alive && bot.target == 0 && bot.sinceShot < 1.2f;
     }));
-    const Vec3 hero = scene.hero->position();
+    const Vec3 hero = scene.watchedFrom;
     for (std::size_t i = 0; i < bots_.size(); ++i) {
         Bot& bot = bots_[i];
         if (!bot.alive) {

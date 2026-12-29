@@ -17,11 +17,13 @@ downloaded for the build. Needs a VPS with Debian 12+ or Ubuntu 22.04+, 1 GB of 
     unzip ToToYo-server.zip && cd ToToYo-server
     sudo bash install.sh play.example.com        # or: auto
 
-Run it again with a newer zip to update. Players and settings stay. If nginx runs already, ToToYo gets its own site beside the
+Run it again with a newer zip to update. Players and settings stay. New game data in the zip is published by itself; what you
+changed or deleted in the admin page stays like you left it. If nginx runs already, ToToYo gets its own site beside the
 others. Otherwise Caddy is installed. Both get a free certificate.
 
     bash /opt/totoyo/install.sh password         # new admin password
-    bash /opt/totoyo/install.sh backup           # backup now (one is made every night)
+    bash /opt/totoyo/install.sh backup           # backup now (one is made every night in /opt/totoyo/backups:
+                                                 # players: the last 14, content.tar: skins and maps)
     bash /opt/totoyo/install.sh remove           # removes the program, keeps the players
 
 ## Admin page
@@ -45,6 +47,11 @@ Texts for the game may only have English letters: the font of the game has no Kh
 
 A room holds 32 fighters. Players with the same map and team size meet, first those of about the same rank. The room waits 25 seconds, then bots fill the free places. One phone moves the bots; if it leaves, another one goes on. The
 data of a match is about 5 kB per second for each player. The app needs version 0.17.0 for it; older ones still play with bots.
+
+## Game data
+
+The app is small: its first start downloads about 55 MB from here (`/content`). For 1000 new players that is 55 GB, so check the
+traffic of your VPS. If the server cannot give a file, the app takes the same file from GitHub (`ToToYo-data`).
 
 ## Protection
 

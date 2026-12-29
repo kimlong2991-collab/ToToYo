@@ -133,6 +133,12 @@ void Match::happened(const NetEvent& e) {
                 // The server took this player out.
                 if (!finished()) {
                     endedBy_ = by > 0 ? nameOf(by) : "";
+                    Hit hit;
+                    hit.gun = e.gun;
+                    hit.head = (e.flags & NetEvent::kHead) != 0;
+                    hit.grenade = (e.flags & NetEvent::kGrenade) != 0;
+                    hit.vehicle = (e.flags & NetEvent::kVehicle) != 0;
+                    rememberEnder(by, hit);
                     feed_.push_back({name, "You", Icon::kRifle, 2, 0.0f});
                     finish(false);
                 }
@@ -175,6 +181,7 @@ void Match::happened(const NetEvent& e) {
             break;
         case NetEvent::kWin:
             winner_ = net_->teamOf(e.a * net_->teamSize()) == 0;
+            overForAll_ = true;
             break;
         default: break;
     }

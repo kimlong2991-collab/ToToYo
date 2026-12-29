@@ -15,7 +15,7 @@ namespace totoyo {
 // because the game is busy.
 class Mixer {
 public:
-    // Reads assets/sounds.bin. Call once, before the first render.
+    // Reads content/sounds.bin. Call once, before the first render.
     bool load(const std::vector<uint8_t>& file);
     bool loaded() const { return !samples_.empty(); }
 

@@ -11,6 +11,7 @@
 #include "game/finishes.h"
 #include "render/effects.h"
 #include "render/mesh.h"
+#include "render/occlusion.h"
 #include "render/shader_program.h"
 #include "render/textures.h"
 
@@ -45,6 +46,7 @@ struct GroundPictures {
     GLuint cover = 0;         // color of the ground, alpha: how much grass grows
     float halfSize = 1.0f;
     float heightCells = 1.0f;  // cells per side of the height picture
+    const std::vector<float>* heights = nullptr;  // the same heights, row by row, one corner every 4 meters
 };
 
 // Draws the 3D world like a photo: real light, sun shadows, relief, shine and haze.
@@ -52,7 +54,7 @@ struct GroundPictures {
 // A frame goes: begin, shadows, startPicture, then everything visible.
 class SceneRenderer {
 public:
-    // pictures is assets/textures.bin. Without it everything still works, with plain surfaces.
+    // pictures is content/textures.bin. Without it everything still works, with plain surfaces.
     bool create(const std::vector<uint8_t>& pictures = {}, bool small = false);
     void destroy();
 
@@ -68,12 +70,19 @@ public:
     // False if a ball is completely outside the picture (or outside the shadow area).
     bool sees(Vec3 center, float radius) const;
     bool drawingShadows() const { return drawingShadows_; }
+    // Like sees(), but also knows what is behind walls that were given to occlusion().
+    bool seesBox(Vec3 low, Vec3 high) const;
+    bool seesThing(Vec3 center, float radius) const { return seesBox(center - Vec3{radius, radius, radius}, center + Vec3{radius, radius, radius}); }
+    // begin() empties it.
+    Occlusion& occlusion() { return occlusion_; }
 
     // skyTexture 0 draws the built-in sky. Otherwise it is a painted sky.
     void sky(GLuint skyTexture);
     // With ground pictures the water knows its depth and gets foam at the beach.
     void water(float height, const GroundPictures* ground = nullptr);
     void mesh(const Mesh& mesh, const Mat4& model);
+    // A piece of the map: only its fields in view. The field around the eye comes first.
+    void fields(const Mesh& mesh);
     // A person, moved by its bones. simple is for the distance.
     void character(const character::SkinnedMesh& mesh, const std::array<Mat4, character::kBoneCount>& bones, const character::CharacterLook& look, bool simple = false);
     // Everything drawn after this gets the finish, until it is called with nullptr. With a number
@@ -176,6 +185,7 @@ private:
     Mesh waterMesh_;
     ShadowMap shadowMap_;
 
+    Occlusion occlusion_;
     Camera camera_;
     Environment environment_;
     Mat4 viewProjection_;

@@ -46,6 +46,7 @@ class MainActivity : GameActivity() {
             filesUrl = BuildConfig.CONTENT_FILES_URL,
             onStatus = ::onDownloadStatus,
             onServer = online::setHost,
+            needed = assets.open("needed.txt").bufferedReader().useLines { lines -> lines.map(String::trim).filter(String::isNotEmpty).toSet() },
         )
         downloader.refresh()
         // From versions before 0.14.0.

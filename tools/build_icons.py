@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Paints the coin, the diamond, the knockout skull and the headshot skull of the game.
 
-    python3 tools/build_icons.py app/src/main/assets/pictures/icons.png
+    python3 tools/build_icons.py content/pictures/icons.png
 
 One sheet with 2 x 2 squares: coin, diamond / knockout, headshot. All shapes are original: they are made
 as reliefs, and light falls on them. Needs numpy, OpenCV and Pillow.

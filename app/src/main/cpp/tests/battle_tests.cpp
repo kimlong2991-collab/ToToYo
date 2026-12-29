@@ -170,6 +170,39 @@ void weaponsFireEquallyFast() {
     CHECK(bag.loaded(Slot::kSide) == 0 && bag.spare(Slot::kSide) == 0);
 }
 
+// Pressing fire during a reload shoots with what is left. An empty weapon has to finish first.
+void fireStopsReload(const WorldMap& world) {
+    for (const int left : {12, 0}) {
+        Battle battle;
+        battle.start(world, 3);
+        battle.bag().take(Loot::kMainGun, left);
+        battle.bag().take(Loot::kRifleAmmo, 60);
+        std::vector<SoundCue> cues;
+        BattleInput input;
+        input.feet = {0.0f, 60.0f, 0.0f};
+        input.eye = input.chest = input.muzzle = {0.0f, 61.4f, 0.0f};
+        input.look = {0.0f, 0.0f, -1.0f};
+        const auto run = [&](int frames) {
+            for (int i = 0; i < frames; ++i) {
+                battle.update(world, input, 1.0f / 60.0f, cues);
+                input.reload = input.fireNew = false;
+            }
+        };
+        run(60);
+        input.reload = true;
+        run(20);
+        CHECK(battle.bag().reloading());
+        input.fire = input.fireNew = true;
+        run(3);
+        input.fire = false;
+        CHECK(battle.bag().reloading() == (left == 0));
+        CHECK(battle.bag().loaded(Slot::kMain) == (left > 0 ? left - 1 : 0));
+        CHECK(battle.bag().spare(Slot::kMain) == 60);
+        run(240);
+        CHECK(battle.bag().loaded(Slot::kMain) == (left > 0 ? left - 1 : 30));
+    }
+}
+
 BattleInput standAt(const WorldMap& world, const Target& target, float distance, float height) {
     BattleInput input;
     const float x = target.place.x + std::sin(target.turn) * distance;
@@ -897,6 +930,7 @@ int main(int argc, char** argv) {
     lootIsFairAndReachable(world);
     bagHasLimits();
     weaponsFireEquallyFast();
+    fireStopsReload(world);
     shotsHitTargets(range);
     distanceMatters();
     wallsStopBullets(range);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Builds app/src/main/assets/sounds.bin. Every sound is calculated here, nothing is recorded.
+"""Builds content/sounds.bin. Every sound is calculated here, nothing is recorded.
 
 Run it only after changing a sound:  python3 tools/build_sounds.py
 Needs: pip install numpy
@@ -12,7 +12,7 @@ from pathlib import Path
 
 import numpy as np
 
-OUT = Path(__file__).parent.parent / "app/src/main/assets/sounds.bin"
+OUT = Path(__file__).parent.parent / "content/sounds.bin"
 RATE = 24000
 chance = np.random.default_rng(7)
 

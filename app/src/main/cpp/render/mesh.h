@@ -106,13 +106,29 @@ public:
     Mesh& operator=(Mesh&& other) noexcept;
 
     void upload(const MeshBuilder& builder);
+    // Sorts the triangles into squares x squares fields of a map piece, so that only the ones in
+    // view have to be drawn.
+    void upload(const MeshBuilder& builder, Vec3 corner, float size, int squares);
     void destroy();
     void draw() const;
+    void draw(GLsizei first, GLsizei count) const;
     int triangleCount() const { return indexCount_ / 3; }
+    // A field of a map piece: a part of the triangles and the box around it.
+    struct Part {
+        GLsizei first = 0;
+        GLsizei count = 0;
+        bool leaves = false;
+        Vec3 low;
+        Vec3 high;
+    };
+    const std::vector<Part>& parts() const { return parts_; }
     // Leaves have holes. Everything else is drawn with faster shaders.
     bool hasLeaves() const { return hasLeaves_; }
 
 private:
+    void send(const MeshBuilder& builder, const std::vector<uint32_t>& indices);
+
+    std::vector<Part> parts_;
     GLuint vertexArray_ = 0;
     GLuint vertexBuffer_ = 0;
     GLuint indexBuffer_ = 0;

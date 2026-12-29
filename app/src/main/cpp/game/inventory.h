@@ -152,6 +152,12 @@ public:
     bool canReload() const;
     bool startReload();
     bool reloading() const { return reload_ > 0.0f; }
+    // With bullets left in the weapon a reload can be stopped to shoot at once. Nothing is lost.
+    void stopReload() {
+        if (loaded(current()) > 0) {
+            reload_ = 0.0f;
+        }
+    }
     float reloadProgress() const;
     bool useGrenade();
 

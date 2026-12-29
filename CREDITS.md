@@ -1,5 +1,7 @@
 # Credits
 
+The files are in the folder `content`, if nothing else is written.
+
 ## Artwork and fonts
 
 | Item | Source | License |
@@ -10,7 +12,7 @@
 | Coin, diamond, knockout signs (`pictures/icons.png`) | Original, painted by `tools/build_icons.py` | Same as the project |
 | Haunted house (`models/haunted.glb`) | Model supplied by the project owner ("pixellabs haunted house"); door, lighter forms and window light by `tools/make_haunted_house.py`, rooms inside are original | The project owner must confirm its origin and license before a public release |
 | Loading picture (`pictures/loading.png`) and rank badges (`pictures/ranks.png`) | Pictures supplied by the project owner; bar removed by `tools/build_loading.py`, badges cut out by `tools/build_ranks.py` | The project owner must confirm their origin and license before a public release |
-| Map pictures (`maps/`, `content/maps`) | Pictures of the game itself | Belongs to the ToToYo project |
+| Map pictures (`content/maps`) | Pictures of the game itself | Belongs to the ToToYo project |
 | All other 3D models: characters, hair, clothes, finishes, ornaments, island, buildings, vehicles, weapons, dragons of light, trees and flowers, props | Original, built in code (`character/`, `scenes/`, `world/`) | Belongs to the ToToYo project |
 | Painted lobby skies (`content/sky`) | Original, painted by `tools/build_skies.py` | Belongs to the ToToYo project |
 | Faces, eyes, hair strands and embroidery (`textures.bin`) | Original, painted by `tools/build_textures.py`, no photos | Belongs to the ToToYo project |

@@ -26,10 +26,12 @@ public:
         }
         time_ += frameSeconds;
         ++frames_;
-        if (time_ < 0.75f) {
+        const float average = time_ / static_cast<float>(frames_);
+        // A heavy place, such as the door of a house, is answered at once.
+        const bool heavy = frames_ >= 5 && time_ >= 0.25f && average > targetSeconds * 1.6f;
+        if (time_ < 0.75f && !heavy) {
             return false;
         }
-        const float average = time_ / static_cast<float>(frames_);
         time_ = 0.0f;
         frames_ = 0;
         if (average > targetSeconds * 1.12f) {

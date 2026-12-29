@@ -79,7 +79,7 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 curtain(corner(0, i), corner(0, i + step));
                 curtain(corner(kCellsPerPiece, i + step), corner(kCellsPerPiece, i));
             }
-            (step == 1 ? piece.ground : piece.groundFar).upload(b);
+            (step == 1 ? piece.ground : piece.groundFar).upload(b, {x0, 0.0f, z0}, kPieceSize, 2);
         }
     }
 
@@ -96,6 +96,11 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         things.material(block.material);
         things.paint(block.color);
         things.box(middle, size);
+        // Walls and floors hide what is behind them. Small things are not worth the time.
+        const float smallest = std::min({size.x, size.y, size.z});
+        if (size.x * size.y * size.z / std::max(0.01f, smallest) > 1.2f && block.material != Material::kLeaves) {
+            piece.walls.push_back({block.low, block.high});
+        }
         // Big single blocks such as containers stay visible from far away.
         if (size.x * size.y * size.z > 22.0f && size.y > 1.0f) {
             simple.material(block.material);
@@ -271,11 +276,11 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         things.place(Mat4::identity());
         simple.place(Mat4::identity());
     }
-    piece.things.upload(things);
-    piece.thingsFar.upload(simple);
+    piece.things.upload(things, {x0, 0.0f, z0}, kPieceSize, 4);
+    piece.thingsFar.upload(simple, {x0, 0.0f, z0}, kPieceSize, 2);
     if (!flowers.indices().empty()) {
-        piece.flowers.upload(flowers);
-        piece.flowersFar.upload(flowersFar);
+        piece.flowers.upload(flowers, {x0, 0.0f, z0}, kPieceSize, 4);
+        piece.flowersFar.upload(flowersFar, {x0, 0.0f, z0}, kPieceSize, 2);
     }
     if (!glass.indices().empty()) {
         piece.glass.upload(glass);
@@ -283,6 +288,14 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     piece.center = {(x0 + x1) * 0.5f, (lowest + highest) * 0.5f, (z0 + z1) * 0.5f};
     // A little more than the corner, because trees and roofs reach over the edge.
     piece.radius = length({kPieceSize * 0.5f, (highest - lowest) * 0.5f, kPieceSize * 0.5f}) + 5.0f;
+    piece.low = {x0, lowest - 5.0f, z0};
+    piece.high = {x1, highest, z1};
+    for (const Mesh* mesh : {&piece.ground, &piece.groundFar, &piece.things, &piece.thingsFar}) {
+        for (const Mesh::Part& part : mesh->parts()) {
+            piece.low = {std::min(piece.low.x, part.low.x), std::min(piece.low.y, part.low.y), std::min(piece.low.z, part.low.z)};
+            piece.high = {std::max(piece.high.x, part.high.x), std::max(piece.high.y, part.high.y), std::max(piece.high.z, part.high.z)};
+        }
+    }
 }
 
 void WorldView::buildMapPicture(const WorldMap& world) {
@@ -347,7 +360,8 @@ void WorldView::buildMapPicture(const WorldMap& world) {
 
 void WorldView::buildGroundPictures(const WorldMap& world) {
     const int kCorners = world.cells() + 1;
-    std::vector<float> heights;
+    std::vector<float>& heights = heights_;
+    heights.clear();
     heights.reserve(static_cast<std::size_t>(kCorners * kCorners));
     for (int row = 0; row < kCorners; ++row) {
         for (int column = 0; column < kCorners; ++column) {
@@ -410,6 +424,7 @@ void WorldView::buildGroundPictures(const WorldMap& world) {
     finish();
     ground_.halfSize = world.halfSize();
     ground_.heightCells = static_cast<float>(world.cells());
+    ground_.heights = &heights_;
 }
 
 void WorldView::buildMountains(const MapPlan& plan) {
@@ -438,7 +453,7 @@ void WorldView::buildMountains(const MapPlan& plan) {
 void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye) const {
     constexpr float kReach[] = {34.0f, 60.0f, 90.0f};
     for (const Piece& piece : pieces_) {
-        if (piece.glass.triangleCount() == 0 || !renderer.sees(piece.center, piece.radius)) {
+        if (piece.glass.triangleCount() == 0 || !renderer.sees(piece.center, piece.radius) || !renderer.seesBox(piece.low, piece.high)) {
             continue;
         }
         const float dx = std::max(0.0f, std::fabs(eye.x - piece.center.x) - kPieceSize * 0.5f);
@@ -474,33 +489,68 @@ void WorldView::destroy() {
     ground_ = {};
 }
 
+void WorldView::hideBehindWalls(SceneRenderer& renderer, Vec3 eye) const {
+    constexpr float kReach = 46.0f;
+    constexpr std::size_t kMost = 140;
+    Occlusion& hidden = renderer.occlusion();
+    walls_.clear();
+    for (const Piece& piece : pieces_) {
+        const float dx = std::max(0.0f, std::fabs(eye.x - piece.center.x) - kPieceSize * 0.5f);
+        const float dz = std::max(0.0f, std::fabs(eye.z - piece.center.z) - kPieceSize * 0.5f);
+        if (piece.walls.empty() || std::hypot(dx, dz) > kReach) {
+            continue;
+        }
+        for (const Wall& wall : piece.walls) {
+            const float worth = hidden.worth(wall.low, wall.high);
+            if (worth > 0.006f) {
+                walls_.push_back({worth, &wall});
+            }
+        }
+    }
+    if (walls_.size() > kMost) {
+        std::nth_element(walls_.begin(), walls_.begin() + kMost, walls_.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        walls_.resize(kMost);
+    }
+    for (const auto& [worth, wall] : walls_) {
+        hidden.add(wall->low, wall->high);
+    }
+}
+
 void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
     // Low quality changes to simple models earlier.
     constexpr float kNear[] = {46.0f, 72.0f, 115.0f};
     // Shadows of simple models look the same from a few steps away.
     const float limit = renderer.drawingShadows() ? std::min(kNear[renderer.quality()], 24.0f) : kNear[renderer.quality()] * zoom;
+    order_.clear();
     for (const Piece& piece : pieces_) {
-        if (piece.radius <= 0.0f || !renderer.sees(piece.center, piece.radius)) {
+        if (piece.radius <= 0.0f || !renderer.sees(piece.center, piece.radius) || !renderer.seesBox(piece.low, piece.high)) {
             continue;
         }
         const float dx = std::max(0.0f, std::fabs(eye.x - piece.center.x) - kPieceSize * 0.5f);
         const float dz = std::max(0.0f, std::fabs(eye.z - piece.center.z) - kPieceSize * 0.5f);
-        const float distance = std::hypot(dx, dz, std::max(0.0f, eye.y - piece.center.y - 20.0f));
-        const bool near = distance < limit;
-        if (!renderer.drawingShadows()) {
-            renderer.mesh(near ? piece.ground : piece.groundFar, Mat4::identity());
+        order_.push_back({std::hypot(dx, dz, std::max(0.0f, eye.y - piece.center.y - 20.0f)), &piece});
+    }
+    if (renderer.drawingShadows()) {
+        for (const auto& [distance, piece] : order_) {
+            renderer.fields(distance < limit ? piece->things : piece->thingsFar);
         }
-        renderer.mesh(near ? piece.things : piece.thingsFar, Mat4::identity());
+        return;
+    }
+    // From near to far, houses before the ground: what is hidden costs almost nothing then.
+    std::sort(order_.begin(), order_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& [distance, piece] : order_) {
+        renderer.fields(distance < limit ? piece->things : piece->thingsFar);
+    }
+    for (const auto& [distance, piece] : order_) {
+        renderer.fields(distance < limit ? piece->ground : piece->groundFar);
         // Flowers throw no shadow, are fine only nearby, and are too small to be seen from far away.
         constexpr float kFine[] = {10.0f, 22.0f, 34.0f};
         constexpr float kSeen[] = {90.0f, 160.0f, 240.0f};
-        if (piece.flowers.triangleCount() > 0 && !renderer.drawingShadows() && distance < kSeen[renderer.quality()] * zoom) {
-            renderer.mesh(distance < kFine[renderer.quality()] * zoom ? piece.flowers : piece.flowersFar, Mat4::identity());
+        if (piece->flowers.triangleCount() > 0 && distance < kSeen[renderer.quality()] * zoom) {
+            renderer.fields(distance < kFine[renderer.quality()] * zoom ? piece->flowers : piece->flowersFar);
         }
     }
-    if (!renderer.drawingShadows()) {
-        renderer.mesh(mountains_, Mat4::identity());
-    }
+    renderer.mesh(mountains_, Mat4::identity());
 }
 
 }  // namespace totoyo

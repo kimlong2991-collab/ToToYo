@@ -205,6 +205,7 @@ Bots::Scene Match::scene() {
     scene.zone = waiting ? nullptr : &zone_;
     scene.hero = &player_;
     scene.heroAlive = !eliminated_;
+    scene.watchedFrom = seen().position();
     return scene;
 }
 
@@ -230,6 +231,10 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     kills_ = rank_ = 0;
     won_ = eliminated_ = false;
     endedBy_.clear();
+    ender_ = {};
+    watched_ = 0;
+    ending_ = 0.0f;
+    overForAll_ = false;
     motes_.clear();
     feed_.clear();
     motion_.reset();
@@ -960,7 +965,12 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
             buttons.push_back({i == 0 ? MatchButton::kRifle : MatchButton::kRifle2, box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
         }
     }
-    controls_.layout(std::move(buttons), layout_.place(ui, MatchButton::kStick));
+    MatchControls::Button stick = layout_.place(ui, MatchButton::kStick);
+    if (watching()) {
+        buttons = watchButtons(ui);
+        stick.x = -9000.0f;  // the whole screen looks around
+    }
+    controls_.layout(std::move(buttons), stick);
     cues_.clear();
     if (!active) {
         controls_.release();
@@ -1010,12 +1020,18 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     updateRadar(stepSeconds);
     if (eliminated_) {
         // Lies still while the others play on.
-        controls_.release();
+        if (!watching()) {
+            controls_.release();
+        }
+        updateWatching(stepSeconds);
         updateVehicles(stepSeconds);
         updateBattle(stepSeconds);
         applyHits();
         if (net_ != nullptr) {
             sendNet(stepSeconds);
+        } else {
+            battle_.takeDeeds();
+            battle_.takeLootChanges();
         }
         updateCamera(stepSeconds);
         return;
@@ -1199,6 +1215,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
             if (endedBy_.empty() && by > 0 && battle_.sinceHurt() < 0.35f) {
                 endedBy_ = nameOf(by);
                 ++bots_.list()[static_cast<std::size_t>(by - 1)].kills;
+                rememberEnder(by, battle_.lastHurt());
             }
             feed_.push_back({endedBy_.empty() ? "Fall" : endedBy_ == "the zone" ? "Zone" : endedBy_, "You",
                              iconFor(battle_.lastHurt().gun, battle_.lastHurt().grenade, battle_.lastHurt().vehicle), 2, 0.0f, battle_.lastHurt().head});
@@ -1309,6 +1326,10 @@ void Match::updateBattle(float stepSeconds) {
 }
 
 void Match::updateCamera(float stepSeconds) {
+    if (watching()) {
+        updateWatchCamera(stepSeconds);
+        return;
+    }
     // Close behind and above the shoulders: the hero stands low in the picture, and the way
     // ahead is free.
     float reach = 2.15f;
@@ -1423,6 +1444,9 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     environment.fogEnd = 1100.0f * std::max(1.0f, here().scale() * 0.85f);
     renderer.begin(camera_, environment, aspect, seconds);
 
+    const WorldView& view = phase_ == Phase::kWaiting ? models.waiting : models.world;
+    view.hideBehindWalls(renderer, camera_.eye);
+
     const Vec3 at = player_.position();
     const bool flying = player_.travel() == Travel::kPlane;
     const auto drawPlayer = [&] {
@@ -1434,8 +1458,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         }
         drawParachute(renderer, models, player_, 0, seconds);
     };
-    const WorldView& view = phase_ == Phase::kWaiting ? models.waiting : models.world;
-    const auto drawOthers = [&] {
+    const auto drawHouse = [&] {
         for (const Landmark& mark : here().models()) {
             const float far = length(mark.place - camera_.eye) / zoom();
             if (!models.haunted.empty() && renderer.sees(mark.place + Vec3{0.0f, 28.0f, 0.0f}, mark.radius) && !(renderer.drawingShadows() && far > 190.0f)) {
@@ -1445,11 +1468,13 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
                                     character::Action::kIdle, 1.0f, seconds, renderer.drawingShadows() || far > kFine[renderer.quality()] ? 1 : 0);
             }
         }
+    };
+    const auto drawOthers = [&] {
         drawFighters(renderer, models, seconds);
         drawAirdrops(renderer, models, true);
         for (const Vehicle& vehicle : vehicles_) {
             const float far = length(vehicle.position() - camera_.eye) / zoom();
-            if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.sees(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
+            if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
                 // Only the own vehicle carries the finish of the player.
                 const Finish* finish = &vehicle == driving() ? skins_.rides[vehicle.kind() == Vehicle::Kind::kCar ? 0 : 1] : nullptr;
                 models.vehicles.draw(renderer, vehicle, finish);
@@ -1461,12 +1486,13 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         }
     };
     // Shadows cover what is near in front of the camera. High up they cover much more.
-    const float high = std::max(0.0f, player_.heightOverGround(here()));
+    const float high = std::max(0.0f, seen().heightOverGround(here()));
     const float radius = std::clamp(26.0f + high * 1.1f, 26.0f, 170.0f);
     const Vec3 ahead{std::sin(yaw_), 0.0f, -std::cos(yaw_)};
-    const Vec3 center = at + ahead * (radius * 0.62f) + Vec3{0.0f, -high * 0.8f, 0.0f};
+    const Vec3 center = seen().position() + ahead * (radius * 0.62f) + Vec3{0.0f, -high * 0.8f, 0.0f};
     renderer.shadows(center, radius, [&] {
         drawPlayer();
+        drawHouse();
         drawOthers();
         battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
         view.draw(renderer, camera_.eye, zoom());
@@ -1477,6 +1503,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
     battle_.drawFlying(renderer, models.battle, at + Vec3{0.0f, 1.1f, 0.0f}, packDesign_);
     view.draw(renderer, camera_.eye, zoom());
+    drawHouse();  // after its rooms, which hide most of it from the inside
     if (high < 30.0f) {
         constexpr float kGrassRange[] = {0.0f, 26.0f, 42.0f};
         if (renderer.quality() > 0) {
@@ -1507,7 +1534,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     }
     view.drawGlass(renderer, camera_.eye);
     for (const Vehicle& vehicle : vehicles_) {
-        if (length(vehicle.position() - camera_.eye) < 60.0f) {
+        if (length(vehicle.position() - camera_.eye) < 60.0f && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
             models.vehicles.drawGlass(renderer, vehicle);
         }
     }
@@ -1611,7 +1638,7 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
         const Vec3 at = bot.body.position();
         const float far = length(at - camera_.eye) / zoom();
         if (far > 330.0f || (renderer.drawingShadows() && far > 42.0f) ||
-            !renderer.sees(at + Vec3{0.0f, 1.0f, 0.0f}, travel == Travel::kGliding ? 9.0f : 1.5f)) {
+            !renderer.seesThing(at + Vec3{0.0f, 1.0f, 0.0f}, travel == Travel::kGliding ? 9.0f : 1.5f)) {
             continue;
         }
         Mat4 place = Mat4::translation(at + Vec3{0.0f, travel == Travel::kDriving ? 0.80f : 0.0f, 0.0f}) * facing(bot.body.heading());
@@ -1974,8 +2001,8 @@ void Match::drawMiniMap(Ui& ui, GLuint mapPicture) const {
     const float x = ui.left() + 128.0f;
     constexpr float kY = 138.0f;
     constexpr float kRadius = 118.0f;
-    const Vec3 at = player_.position();
-    const float reach = player_.travel() == Travel::kPlane || player_.travel() == Travel::kFalling
+    const Vec3 at = seen().position();
+    const float reach = seen().travel() == Travel::kPlane || seen().travel() == Travel::kFalling
                             ? kMiniMapReach * 2.4f
                             : kMiniMapReach;
     const float kFull = here().halfSize() * 2.0f;
@@ -2008,7 +2035,9 @@ void Match::drawMiniMap(Ui& ui, GLuint mapPicture) const {
             }
         }
     }
-    drawRadar(ui, x, kY, kRadius, reach);
+    if (!watching()) {
+        drawRadar(ui, x, kY, kRadius, reach);
+    }
     arrow(ui.draw(), x, kY, yaw_, 14.0f, colors::kGoldLight);
     ui.title("N", x, kY - kRadius + 14.0f, 22.0f, colors::kWhite);
 }
@@ -2644,7 +2673,7 @@ void Match::drawStatus(Ui& ui) const {
         draw.panel({middle - width * 0.5f, top, width, 36.0f}, {Color{9, 16, 44, 150}, Color{9, 16, 44, 150}, {}, 0.0f, 6.0f, 0.0f});
         ui.label(text, middle, top + 18.0f, 23.0f, color, Align::kCenter);
     }
-    if (!inZone_ && onFeet()) {
+    if (!inZone_ && onFeet() && !eliminated_) {
         const float far = zone_.now().outside(player_.position());
         std::snprintf(text, sizeof(text), "You are outside! %d m to the zone", static_cast<int>(far + 1.0f));
         ui.title(text, middle, 326.0f, 34.0f, rgb(0xFF7A6A));
@@ -2743,7 +2772,7 @@ void Match::drawFeed(Ui& ui) const {
 
 void Match::drawTeam(Ui& ui, const SceneRenderer& renderer) const {
     for (const Bot& bot : bots_.list()) {
-        if (bot.team != 0 || !bot.alive || !bot.there || bot.body.travel() == Travel::kPlane) {
+        if (bot.team != 0 || !bot.alive || !bot.there || &bot == watched() || bot.body.travel() == Travel::kPlane) {
             continue;
         }
         float x = 0.0f;
@@ -2751,8 +2780,53 @@ void Match::drawTeam(Ui& ui, const SceneRenderer& renderer) const {
         if (!renderer.project(bot.body.position() + Vec3{0.0f, 2.15f, 0.0f}, &x, &y)) {
             continue;
         }
-        const float far = length(bot.body.position() - player_.position());
+        const float far = length(bot.body.position() - seen().position());
         ui.title(bot.name + "  " + std::to_string(static_cast<int>(far)) + " m", x * ui.width(), y * ui.height(), 22.0f, colors::kGreen);
+    }
+}
+
+// Next to the small map: how the own team is doing.
+void Match::drawTeamList(Ui& ui) const {
+    if (teamSize_ < 2) {
+        return;
+    }
+    UiRenderer& draw = ui.draw();
+    const float x = ui.left() + 262.0f;
+    float y = 98.0f;
+    int there = eliminated_ ? 0 : 1;
+    int all = 1;
+    for (const Bot& bot : bots_.list()) {
+        all += bot.team == 0 ? 1 : 0;
+        there += bot.team == 0 && bot.alive ? 1 : 0;
+    }
+    ui.title((teamSize_ == 2 ? "DUO " : "SQUAD ") + std::to_string(there) + "/" + std::to_string(all), x + 2.0f, y, 21.0f, there == all ? colors::kGreen : colors::kGoldLight, Align::kLeft);
+    y += 18.0f;
+    int number = 1;
+    const auto row = [&](const std::string& name, float health, bool alive) {
+        constexpr Color kNumbers[] = {{255, 196, 48, 255}, {79, 224, 138, 255}, {88, 188, 255, 255}, {255, 122, 176, 255}};
+        const Rect box{x, y, 206.0f, 36.0f};
+        const Color back{9, 16, 44, 150};
+        draw.panel(box, {back, back, {}, 0.0f, 5.0f, 0.0f});
+        const Color color = alive ? kNumbers[(number - 1) % 4] : colors::kSoft.withAlpha(0.5f);
+        draw.panel({box.x + 6.0f, box.y + 7.0f, 22.0f, 22.0f}, {color, color, {}, 0.0f, 11.0f, 0.0f});
+        ui.label(std::to_string(number), box.x + 17.0f, box.y + 18.0f, 17.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        const float size = 18.0f * std::min(1.0f, 160.0f / std::max(1.0f, ui.font().measure(Face::kBody, 18.0f, name)));
+        ui.label(name, box.x + 36.0f, box.y + 13.0f, size, alive ? colors::kWhite : colors::kSoft.withAlpha(0.6f));
+        const Rect bar{box.x + 36.0f, box.y + 25.0f, 160.0f, 6.0f};
+        draw.panel(bar, {Color{0, 0, 0, 150}, Color{0, 0, 0, 150}, {}, 0.0f, 3.0f, 0.0f});
+        const float part = alive ? std::clamp(health / Inventory::kFullHealth, 0.0f, 1.0f) : 0.0f;
+        if (part > 0.02f) {
+            const Color full = part < 0.3f ? rgb(0xFF5A4A) : rgb(0x7FE6A2);
+            draw.panel({bar.x, bar.y, bar.w * part, bar.h}, {full, full, {}, 0.0f, 3.0f, 0.0f});
+        }
+        ++number;
+        y += 40.0f;
+    };
+    row("You", battle_.bag().health(), !eliminated_);
+    for (const Bot& bot : bots_.list()) {
+        if (bot.team == 0) {
+            row(bot.name, bot.bag.health(), bot.alive);
+        }
     }
 }
 
@@ -2763,12 +2837,22 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     }
     drawFeed(ui);
     if (eliminated_) {
+        if (watching()) {
+            drawTeam(ui, renderer);
+            drawTeamList(ui);
+            drawStatus(ui);
+            drawMiniMap(ui, models.world.mapPicture());
+            drawWatching(ui, models);
+        } else {
+            drawEnder(ui);
+        }
         return;
     }
     if (scoped()) {
         drawScope(ui);
     }
     drawTeam(ui, renderer);
+    drawTeamList(ui);
     drawStatus(ui);
     if (armsFree()) {
         drawCrosshair(ui);
@@ -2814,6 +2898,9 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         bool on = false;
         switch (button.id) {
             case MatchButton::kNone:
+            case MatchButton::kWatchBack:
+            case MatchButton::kWatchNext:
+            case MatchButton::kWatchEnd:
             case MatchButton::kMap: continue;  // the small map is its own button
             case MatchButton::kPause: icon = Icon::kPause; break;
             case MatchButton::kJump: icon = Icon::kJump; break;

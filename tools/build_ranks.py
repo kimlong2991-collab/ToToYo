@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Cuts the rank badges out of the owner's picture and puts them on one sheet for the game.
 
-    python3 tools/build_ranks.py badges.png app/src/main/assets/pictures/ranks.png
+    python3 tools/build_ranks.py badges.png content/pictures/ranks.png
 
 The sheet has 4 x 4 squares. In reading order: Bronze, Silver, Gold, Platinum, Diamond, Master, Grand Master,
 Legendary, Conqueror, then the titles Rookie, Expert, Ace, Elite, Season Champion. Needs numpy, OpenCV and Pillow.

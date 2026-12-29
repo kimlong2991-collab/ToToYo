@@ -10,7 +10,7 @@ namespace totoyo {
 // Pictures that are seen from the side stay sharp, where the phone can do that.
 void sharpenAslant(GLenum target, float most);
 
-// The painted pictures from assets/textures.bin, made by tools/build_textures.py.
+// The painted pictures from content/textures.bin, made by tools/build_textures.py.
 class Textures {
 public:
     // Texture places. The user interface uses 0 and 1, the scene renderer 2 to 6.

@@ -17,6 +17,9 @@ import java.security.MessageDigest
  * The list on GitHub can name the game server with a line like "server=play.example.com". From then on the list and the
  * files come from there, so that the admin page decides. [onServer] hears its name, or null.
  *
+ * The app itself has only the program. The game cannot start without the files named in [needed], so a list
+ * that has them all always wins over one that does not, whatever its number is.
+ *
  * [onStatus] gets one of the state numbers below, the bytes done, the bytes in total and the number of the
  * newest update that is known. It is called from several threads.
  */
@@ -26,10 +29,11 @@ class ContentDownloader(
     private val filesUrl: String,
     private val onServer: (String?) -> Unit = {},
     private val serverUrl: (String) -> String = { "https://$it/content" },
+    private val needed: Set<String> = emptySet(),
     private val onStatus: (state: Int, done: Long, total: Long, revision: Int) -> Unit,
 ) {
     private data class Item(val sum: String, val size: Long)
-    private class Listing(val text: String, val revision: Int, val items: List<Item>, val server: String?) {
+    private class Listing(val text: String, val revision: Int, val items: List<Item>, val names: Set<String>, val server: String?) {
         val total = items.sumOf { it.size }
     }
 
@@ -43,7 +47,7 @@ class ContentDownloader(
     /** Shows what is on the phone, then asks the server for news. Call it once at the start. */
     fun refresh() {
         knownServer()?.let(onServer)
-        val installed = installed()
+        val installed = installed()?.takeIf(::complete)
         if (installed != null) {
             onStatus(READY, installed.total, installed.total, installed.revision)
         } else {
@@ -78,6 +82,7 @@ class ContentDownloader(
         var revision = 0
         var server: String? = null
         val items = mutableListOf<Item>()
+        val names = mutableSetOf<String>()
         for (line in lines) {
             when {
                 line.startsWith("revision=") -> revision = line.substringAfter('=').toIntOrNull() ?: return null
@@ -88,12 +93,15 @@ class ContentDownloader(
                     // The sum becomes a file name, so nothing else than a sum may be in it.
                     if (parts.size != 3 || !SUM.matches(parts[0]) || size !in 1..LARGEST_FILE) return null
                     items += Item(parts[0], size)
+                    names += parts[2]
                 }
             }
         }
         if (revision < 1 || items.isEmpty() || items.size > MOST_FILES) return null
-        return Listing(text, revision, items.distinct(), server)
+        return Listing(text, revision, items.distinct(), names, server)
     }
+
+    private fun complete(list: Listing) = list.names.containsAll(needed)
 
     private fun knownServer(): String? = try {
         if (serverFile.isFile) serverFile.readText().trim().takeIf(HOST::matches) else null
@@ -125,6 +133,7 @@ class ContentDownloader(
         private var known: Listing? = null
         private var missing: List<Item> = emptyList()
         private var total = 0L
+        private var sources = listOf(filesUrl)
         private var source = filesUrl
 
         fun cancel() {
@@ -162,7 +171,7 @@ class ContentDownloader(
         }
 
         private fun tellInstalled() {
-            val list = installed()
+            val list = installed()?.takeIf(::complete)
             if (list != null) onStatus(READY, list.total, list.total, list.revision) else onStatus(IDLE, 0, 0, 0)
         }
 
@@ -174,17 +183,24 @@ class ContentDownloader(
                 if (fromGitHub.server != null) serverFile.writeText(fromGitHub.server) else serverFile.delete()
                 onServer(fromGitHub.server)
             }
-            // The game server knows it better. Its numbers are always higher.
-            val fromServer = knownServer()?.let { fetchList(serverUrl(it) + "/content-1.txt") } ?: fromGitHub
-            if (fromServer != null) availableFile.writeText(fromServer.text)
-            val newest = fromServer ?: read(availableFile)
-            if (newest == null || (installed != null && newest.revision <= installed.revision)) {
+            // The game server knows it better. Its numbers are always higher. Only when it does not have
+            // everything that this version of the app needs, the list on GitHub takes its place.
+            val fromServer = knownServer()?.let { fetchList(serverUrl(it) + "/content-1.txt") }
+            val found = listOfNotNull(fromServer, fromGitHub)
+            val best = found.firstOrNull(::complete)
+            if (best != null) availableFile.writeText(best.text)
+            val newest = best ?: read(availableFile)?.takeIf(::complete)
+            val old = installed?.takeIf(::complete)
+            if (newest == null || (old != null && newest.revision <= old.revision)) {
                 cleanUp(listOfNotNull(installed))
                 return
             }
             known = newest
             val server = knownServer()
-            source = if (newest.revision >= SERVER_REVISION && server != null) serverUrl(server) + "/files" else filesUrl
+            // Files are named by what is in them, so the same file can come from both places.
+            val near = server?.let { serverUrl(it) + "/files" }
+            sources = if (newest.revision >= SERVER_REVISION) listOfNotNull(near, filesUrl) else listOfNotNull(filesUrl, near)
+            source = sources.first()
             missing = newest.items.filterNot(::isThere)
             total = missing.sumOf { it.size }
             cleanUp(listOfNotNull(installed, newest))
@@ -237,6 +253,8 @@ class ContentDownloader(
             if (folder.usableSpace < total - done() + SPARE_BYTES) return FAILED
             for (item in missing) {
                 var triesLeft = 4
+                var place = 0
+                source = sources[place]
                 while (!isThere(item)) {
                     val before = part(item).length()
                     try {
@@ -251,7 +269,11 @@ class ContentDownloader(
                         triesLeft = minOf(triesLeft, 2)
                     }
                     triesLeft = if (part(item).length() > before) 4 else triesLeft - 1
-                    if (triesLeft <= 0) return FAILED
+                    if (triesLeft <= 0) {
+                        if (++place >= sources.size) return FAILED
+                        source = sources[place]
+                        triesLeft = 3
+                    }
                     sleep(RETRY_MILLIS)
                 }
             }

@@ -166,13 +166,19 @@ bool Content::open(const std::string& folder) {
     return readList(text, &list_);
 }
 
-bool Content::has(const std::string& name) const {
-    return std::any_of(list_.files.begin(), list_.files.end(), [&](const File& f) { return f.name == name; });
+const Content::File* Content::find(const std::string& name) const {
+    if (!only_.empty() && std::find(only_.begin(), only_.end(), name) == only_.end()) {
+        return nullptr;
+    }
+    const auto found = std::find_if(list_.files.begin(), list_.files.end(), [&](const File& f) { return f.name == name; });
+    return found == list_.files.end() ? nullptr : &*found;
 }
 
+bool Content::has(const std::string& name) const { return find(name) != nullptr; }
+
 std::vector<uint8_t> Content::load(const std::string& name) const {
-    const auto found = std::find_if(list_.files.begin(), list_.files.end(), [&](const File& f) { return f.name == name; });
-    if (found == list_.files.end()) {
+    const File* found = find(name);
+    if (found == nullptr) {
         return {};
     }
     std::ifstream file(folder_ + "/" + found->sum + ".bin", std::ios::binary);
@@ -189,7 +195,7 @@ int Content::apply() {
     maps_ = ownMaps_;
     setSeasons({});
     int bad = 0;
-    if (isOpen()) {
+    if (isOpen() && only_.empty()) {
         // The large list first, then smaller ones like catalog-mine.txt. Later ones can change earlier things.
         std::vector<uint8_t> catalog = load("catalog.txt");
         for (const File& file : list_.files) {
@@ -202,7 +208,7 @@ int Content::apply() {
         bad = applyCatalog({catalog.begin(), catalog.end()});
         for (const File& file : list_.files) {
             const bool map = file.name.rfind("maps/", 0) == 0 && file.name.size() > 9 && file.name.compare(file.name.size() - 4, 4, ".txt") == 0;
-            if (!map || maps_.size() >= 24) {
+            if (!map || maps_.size() >= 24 || !has(file.name)) {
                 continue;
             }
             const std::vector<uint8_t> text = load(file.name);

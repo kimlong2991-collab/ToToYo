@@ -15,6 +15,9 @@ Players get everything here inside the game: **UPDATE > DOWNLOAD**. You do not b
 Nothing that you published before gets lost. A file with the same name replaces the old one. To take a file away from all
 players, write its name (like `maps/dunes.txt`) into `removed.txt`. Players keep what they bought.
 
+**Never remove** `textures.bin`, `sounds.bin`, `characters/angkor.glb`, `characters/female.glb`, `characters/mage.glb`,
+`models/haunted.glb`, `pictures/ranks.png` and `pictures/icons.png`: the game does not start without them. You can replace them.
+
 Rules for names of files: only `a-z`, `0-9`, `_`, `-` and `.`. An `id` has only `a-z` and `0-9`, up to 24 letters. **Never
 change an id later**: the phone remembers with it what a player owns. Names have up to 24 letters. Use only things that
 you made yourself or that are CC0. The repo with these files is public.
@@ -116,7 +119,7 @@ If the picture has its own logo, or an important part gets cut off, put a text f
 `logo=1`: the game does not draw its logo over it. `focus_x` and `focus_y` say what stays on screens of another shape:
 0 is left or top, 0.5 the middle, 1 right or bottom.
 
-To go back to the picture inside the app, write `pictures/loading.png` and `pictures/loading.txt` into `removed.txt`.
+To go back to the first picture, write `pictures/loading.png` and `pictures/loading.txt` into `removed.txt`.
 
 `pictures/ranks.png` replaces the badges in the same way: 4 x 4 squares, 1536 x 1536, see-through ground, in the order that
 `tools/build_ranks.py` names. In the same way every file of the app can be replaced by one with the same name.

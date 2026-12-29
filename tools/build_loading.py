@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Takes the painted bar and its texts out of the owner's loading picture. The game draws a real bar there.
 
-    python3 tools/build_loading.py picture.png app/src/main/assets/pictures/loading.png
+    python3 tools/build_loading.py picture.png content/pictures/loading.png
 
 Needs numpy, OpenCV and Pillow.
 """

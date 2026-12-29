@@ -118,6 +118,7 @@ public:
         Battle* battle = nullptr;
         const SafeZone* zone = nullptr;  // none on the waiting island
         const Player* hero = nullptr;
+        Vec3 watchedFrom;  // where the camera follows somebody. Bots around it move finely.
         bool heroAlive = true;
     };
 

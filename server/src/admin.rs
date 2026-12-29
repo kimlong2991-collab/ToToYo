@@ -487,6 +487,9 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             s.refresh_items();
         }
         "file_delete" => {
+            if content::NEEDED.contains(&m.str("name")) {
+                return Err("The game does not start without this file. You can only replace it.".into());
+            }
             if !s.content.delete(m.str("name")) {
                 return Err("There is no such file".into());
             }

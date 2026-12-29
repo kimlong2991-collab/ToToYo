@@ -37,7 +37,13 @@ public:
 
     std::vector<uint8_t> loadAsset(const char* name) override {
         std::ifstream file(assets_ + "/" + name, std::ios::binary);
-        return {std::istreambuf_iterator<char>(file), {}};
+        std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(file), {}};
+        if (bytes.empty() && !bare) {
+            // The game data of the download, as if it was inside the app.
+            std::ifstream data(assets_ + "/../../../../content/" + name, std::ios::binary);
+            bytes.assign(std::istreambuf_iterator<char>(data), {});
+        }
+        return bytes;
     }
     std::string saveFile() const override { return save_; }
     std::string contentFolder() const override { return content_; }
@@ -50,7 +56,8 @@ public:
     DownloadStatus downloadStatus() const override { return status; }
     void startDownload() override { status.state = DownloadStatus::State::kRunning; }
     void pauseDownload() override { status.state = DownloadStatus::State::kPaused; }
-    bool connectionCostsMoney() const override { return true; }
+    bool connectionCostsMoney() const override { return !wifi; }
+    void lookForUpdate() override { ++looks; }
     int fastestScreen() const override { return screenRate; }
     int64_t today() const override { return day; }
     uint32_t randomSeed() const override { return 12345; }
@@ -74,6 +81,9 @@ public:
     std::vector<std::string> sent;
     std::vector<std::string> answers;
     int screenRate = 144;
+    int looks = 0;
+    bool wifi = false;
+    bool bare = false;  // only what is really inside the app
     int64_t day = 20820;
     bool hasQuit = false;
 
@@ -244,6 +254,75 @@ bool newContext() {
 
 }  // namespace
 
+// The app is small: its first start gets the data of the game.
+static void firstStart(const std::string& assets, const std::string& folder) {
+    using State = DownloadStatus::State;
+    using Screen = Game::Screen;
+    std::filesystem::remove_all(folder + "/first");
+    std::filesystem::create_directories(folder + "/first");
+    TestHost host(assets, folder + "/first");
+    host.bare = true;
+    host.wifi = false;
+    host.status = {State::kIdle, 0, 0, 0};
+    Game game(host);
+    CHECK(newContext() && game.createGpu());
+    Tester player(game, folder);
+    const float middle = player.middle();
+    player.wait(3.0f);
+    CHECK(game.screen() == Screen::kLoading && host.looks == 0);
+    player.wait(8.0f);
+    player.picture("70-first-offline");
+    CHECK(game.screen() == Screen::kLoading && host.looks > 0);
+    const int looks = host.looks;
+    player.tap(middle, 654.0f);
+    CHECK(host.looks == looks + 1);
+    // Mobile data is asked about, Wi-Fi is not.
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
+    std::ifstream names(assets + "/needed.txt");
+    int64_t total = 0;
+    for (std::string name; names >> name;) {
+        std::ifstream data(assets + "/../../../../content/" + name, std::ios::binary);
+        files.push_back({name, {std::istreambuf_iterator<char>(data), {}}});
+        CHECK(!files.back().second.empty());
+        total += static_cast<int64_t>(files.back().second.size());
+    }
+    makeUpdate(host.contentFolder(), 100001, files);
+    player.wait(0.1f);
+    game.releaseGpu();
+    Game mobile(host);
+    CHECK(newContext() && mobile.createGpu());
+    Tester second(mobile, folder);
+    host.status = {State::kIdle, 0, total, 100001};
+    second.wait(3.0f);
+    CHECK(host.status.state == State::kIdle);
+    second.picture("71-first-mobile");
+    second.tap(middle, 654.0f);
+    CHECK(host.status.state == State::kRunning);
+    host.status.done = total * 2 / 5;
+    second.wait(1.2f);
+    second.picture("72-first-running");
+    // Away for a moment: it goes on by itself.
+    host.status.state = State::kPaused;
+    second.wait(2.0f);
+    CHECK(host.status.state == State::kRunning);
+    host.finishDownload();
+    for (float t = 0.0f; t < 40.0f && mobile.screen() == Screen::kLoading; t += 0.2f) {
+        second.wait(0.2f);
+    }
+    second.wait(0.6f);
+    CHECK(mobile.screen() == Screen::kTitle && mobile.popup() == Game::Popup::kNone);
+    second.picture("73-first-ready");
+    // The next start needs nothing any more.
+    mobile.releaseGpu();
+    Game again(host);
+    CHECK(newContext() && again.createGpu());
+    Tester third(again, folder);
+    for (float t = 0.0f; t < 40.0f && again.screen() == Screen::kLoading; t += 0.2f) {
+        third.wait(0.2f);
+    }
+    CHECK(again.screen() == Screen::kTitle);
+}
+
 // The same game with a server: account, friends, shop, top-up and events.
 static void playOnline(const std::string& assets, const std::string& folder) {
     std::filesystem::remove_all(folder + "/online");
@@ -413,6 +492,11 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::strcmp(argv[3], "online") == 0) {
         playOnline(argv[1], pictures);
         return finishTests("play_tests online");
+    }
+
+    if (argc > 3 && std::strcmp(argv[3], "first") == 0) {
+        firstStart(argv[1], pictures);
+        return finishTests("play_tests first");
     }
 
     TestHost host(argv[1], pictures);
@@ -1057,6 +1141,30 @@ int main(int argc, char** argv) {
     CHECK(!game.match().won() && game.match().rank() > 1);
     CHECK(game.save().coins > coins);
     player.picture("24-eliminated");
+    // Watching the others: the arrows change the player, Back ends it, and the result is still there.
+    CHECK(game.match().canWatch());
+    player.tap(middle, 754.0f);
+    CHECK(game.popup() == Popup::kNone && game.match().watching());
+    const Bot* first = game.match().watched();
+    player.wait(1.0f);
+    player.picture("56-watching");
+    player.tap(middle + 330.0f, 826.0f);
+    CHECK(game.match().watching() && game.match().watched() != first);
+    player.tap(middle - 330.0f, 826.0f);
+    CHECK(game.match().watched() == first);
+    // Who is knocked out is left after a moment.
+    for (Bot& bot : game.match().bots().list()) {
+        if (&bot == first) {
+            bot.alive = false;
+            bot.sinceDown = 0.0f;
+        }
+    }
+    player.wait(2.4f);
+    CHECK(game.match().watching() && game.match().watched() != first);
+    const int paid = game.save().coins;
+    game.backPressed();
+    player.wait(0.3f);
+    CHECK(game.popup() == Popup::kOut && !game.match().watching() && game.save().coins == paid);
     player.tap(middle + 168.0f, 754.0f);
     // The first match gives a title.
     CHECK(game.popup() == Popup::kRankUp && game.save().hasTitle(0) && game.save().seasonMatches == 1);
