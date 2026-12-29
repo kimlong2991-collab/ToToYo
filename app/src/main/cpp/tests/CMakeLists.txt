@@ -15,7 +15,7 @@ add_test(NAME core_tests COMMAND core_tests ${CMAKE_BINARY_DIR} ${CMAKE_CURRENT_
 add_executable(world_tests world_tests.cpp)
 target_link_libraries(world_tests PRIVATE totoyo_game)
 target_compile_options(world_tests PRIVATE -Wall -Wextra -Werror)
-add_test(NAME world_tests COMMAND world_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../content/maps)
+add_test(NAME world_tests COMMAND world_tests ${CMAKE_CURRENT_SOURCE_DIR}/../../../../../content/maps ${CMAKE_CURRENT_SOURCE_DIR}/../../assets/maps/forest.txt)
 
 add_executable(battle_tests battle_tests.cpp)
 target_link_libraries(battle_tests PRIVATE totoyo_game)

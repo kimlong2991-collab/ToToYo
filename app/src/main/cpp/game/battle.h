@@ -22,6 +22,7 @@ struct LootItem {
     Vec3 place;
     bool taken = false;
     int gun = -1;  // which gun, a place in kGuns
+    int id = -1;   // the same on all phones, -1: new
 };
 
 // Same seed, same loot. Every weapon lies somewhere on every map.
@@ -122,6 +123,24 @@ class Battle {
 public:
     // In practice, on the waiting island, nobody can be hurt.
     void start(const WorldMap& world, uint32_t seed, bool practice = false);
+    // In a match of real players each phone decides only about its own fighters. Others can shoot here too, but it
+    // is just a picture: their phones say who was hit.
+    void setOwned(std::vector<char> owned) { owned_ = std::move(owned); }
+    // What the own fighters did since the last call, for the other phones.
+    struct Deed {
+        int by = 0;
+        int gun = -1;  // -1: a grenade
+        Vec3 from;
+        Vec3 way;
+    };
+    std::vector<Deed> takeDeeds() { return std::exchange(deeds_, {}); }
+    // Places in loot() that changed.
+    std::vector<std::size_t> takeLootChanges() { return std::exchange(lootChanges_, {}); }
+    LootItem& lootAt(std::size_t place) { return loot_[place]; }
+    // Something on the ground is now like this, says another phone.
+    void setLoot(const LootItem& item);
+    // Damage that another phone tells.
+    void hurtBy(const Hit& hit, std::vector<SoundCue>& cues);
     // Results that the match needs are in the functions below.
     void update(const WorldMap& world, const BattleInput& input, float stepSeconds,
                 std::vector<SoundCue>& cues);
@@ -145,7 +164,10 @@ public:
     void throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues);
     // Takes something from the ground into a bag. Returns how much was taken.
     int give(std::size_t id, Inventory* bag);
-    void spill(Loot loot, int amount, Vec3 place, int gun = -1) { loot_.push_back({loot, amount, place, false, gun}); }
+    void spill(Loot loot, int amount, Vec3 place, int gun = -1) {
+        loot_.push_back({loot, amount, place, false, gun});
+        lootChanges_.push_back(loot_.size() - 1);
+    }
     // Something that stays at a place for some seconds: pulls enemies together or heals friends.
     struct Field {
         bool heals = false;
@@ -174,6 +196,7 @@ public:
     const Hit& lastHurt() const { return lastHurt_; }
     // Part of the damage that bots do to the player.
     void setBotDamage(float part) { botDamage_ = part; }
+    float botDamage() const { return botDamage_; }
 
     Inventory& bag() { return bag_; }
     const Inventory& bag() const { return bag_; }
@@ -220,6 +243,8 @@ public:
     const std::vector<Note>& notes() const { return notes_; }
 
 private:
+    bool owned(int by) const { return owned_.empty() || (by >= 0 && static_cast<std::size_t>(by) < owned_.size() && owned_[static_cast<std::size_t>(by)] != 0); }
+
     struct Grenade {
         int by = 0;
         Vec3 place;
@@ -325,6 +350,9 @@ private:
                  std::vector<SoundCue>& cues);
     void age(const WorldMap& world, float step);
 
+    std::vector<char> owned_;
+    std::vector<Deed> deeds_;
+    std::vector<std::size_t> lootChanges_;
     Inventory bag_;
     std::vector<LootItem> loot_;
     std::vector<std::size_t> nearby_;

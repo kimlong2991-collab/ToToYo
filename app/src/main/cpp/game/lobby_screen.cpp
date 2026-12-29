@@ -3,6 +3,7 @@
 #include <cmath>
 #include <iterator>
 
+#include "core/number_text.h"
 #include "game/game.h"
 #include "game/rank.h"
 #include "game/shine.h"
@@ -11,14 +12,6 @@ namespace totoyo {
 namespace {
 
 using namespace shine;
-
-std::string withCommas(int number) {
-    std::string text = std::to_string(number);
-    for (int i = static_cast<int>(text.size()) - 3; i > 0; i -= 3) {
-        text.insert(static_cast<std::size_t>(i), ",");
-    }
-    return text;
-}
 
 // Dark glass with a bright upper edge: the ground of everything on the home screen.
 void glass(UiRenderer& draw, Rect r, Color light, float radius, bool held = false) {
@@ -48,13 +41,13 @@ void sweep(UiRenderer& draw, Rect r, float seconds, float every, float strength)
     draw.setLight(false);
 }
 
-void redDot(UiRenderer& draw, float x, float y, float seconds) {
+}  // namespace
+
+void Game::redDot(UiRenderer& draw, float x, float y, float seconds) {
     const float beat = 0.5f + 0.5f * std::sin(seconds * 5.0f);
     draw.glow({x - 8.0f, y - 8.0f, 16.0f, 16.0f}, colors::kRed.withAlpha(0.3f + 0.4f * beat), 10.0f, 8.0f);
     draw.panel({x - 10.0f, y - 10.0f, 20.0f, 20.0f}, {rgb(0xFF5A5A), rgb(0xD0142A), colors::kWhite, 2.5f, 10.0f, 0.0f});
 }
-
-}  // namespace
 
 bool Game::homeTile(Ui& ui, std::string_view text, Icon icon, Rect rect, Color light, bool dot) {
     UiRenderer& draw = ui.draw();
@@ -143,12 +136,12 @@ void Game::drawMoney(Ui& ui) {
     const Rect money{x, 18.0f, 206.0f, 54.0f};
     glass(draw, money, colors::kGold, 27.0f);
     draw.icon(Icon::kCoin, money.x + 32.0f, money.centerY(), 42.0f, colors::kGold);
-    ui.label(withCommas(save_.coins), money.right() - 22.0f, money.centerY(), 29.0f, colors::kWhite, Align::kRight, Face::kTitle);
+    ui.label(moneyText(save_.coins), money.right() - 22.0f, money.centerY(), 29.0f, colors::kWhite, Align::kRight, Face::kTitle);
     const Rect gems{money.right() + 12.0f, 18.0f, 226.0f, 54.0f};
     const Ui::Touch t = ui.touch("top diamonds", gems);
     glass(draw, gems, rgb(0x58BCFF), 27.0f, t.held);
     gem(draw, gems.x + 32.0f, gems.centerY(), 36.0f);
-    ui.label(withCommas(save_.diamonds), gems.right() - 58.0f, gems.centerY(), 29.0f, colors::kWhite, Align::kRight, Face::kTitle);
+    ui.label(moneyText(save_.diamonds), gems.right() - 58.0f, gems.centerY(), 29.0f, colors::kWhite, Align::kRight, Face::kTitle);
     const Rect plus{gems.right() - 46.0f, gems.y + 9.0f, 36.0f, 36.0f};
     draw.panel(plus, {rgb(0x7ADAFF), rgb(0x1E78E0), colors::kWhite.withAlpha(0.6f), 1.5f, 18.0f, 0.0f});
     ui.label("+", plus.centerX(), plus.centerY(), 32.0f, colors::kWhite, Align::kCenter, Face::kTitle);
@@ -184,7 +177,11 @@ void Game::drawModeCard(Ui& ui) {
         const Rect next{picture.right() - 150.0f, picture.bottom() - 42.0f, 142.0f, 34.0f};
         draw.panel(next, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 17.0f, 0.0f});
         ui.label("CHANGE MAP", next.centerX(), next.centerY(), 18.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        if (isNew("map/")) {
+            redDot(draw, next.right() - 4.0f, next.y + 2.0f, seconds_);
+        }
         if (ui.touch("change map", picture).clicked) {
+            markSeen("map/");
             save_.map = maps[(at + 1) % maps.size()].id;
             store();
             mixer_.play(Sound::kClick);
@@ -244,7 +241,7 @@ void Game::drawLobby(Ui& ui) {
         return t.clicked;
     };
     if (round("lobby title", Icon::kExit, false)) {
-        matchmaking_.cancel();
+        cancelSearch();
         openWardrobe(Wardrobe::kClosed);
         go(Screen::kTitle);
     }
@@ -262,7 +259,7 @@ void Game::drawLobby(Ui& ui) {
         drawSkins(ui);
         return;
     }
-    const bool searching = matchmaking_.searching() || nextScreen_ == Screen::kMatchLoading;
+    const bool busy = searching() || nextScreen_ == Screen::kMatchLoading;
 
     // Left: what to do beside playing.
     const std::vector<Json>& events = online_.cfg()["events"].list();
@@ -277,8 +274,8 @@ void Game::drawLobby(Ui& ui) {
         bool dot;
         Popup popup;
     };
-    const Tile tiles[] = {{"SHOP", Icon::kGem, rgb(0x58BCFF), false, Popup::kShop}, {"LUCKY DRAW", Icon::kStar, colors::kGold, today() > save_.lastFreeDraw && rules(false).on, Popup::kLucky},
-                          {"EVENTS", Icon::kHorn, rgb(0xFF7AB0), present, Popup::kEvents}, {"DAILY GIFT", Icon::kGift, rgb(0xFF8A5A), save_.giftReady(today()), Popup::kGift},
+    const Tile tiles[] = {{"SHOP", Icon::kGem, rgb(0x58BCFF), isNew("shop/"), Popup::kShop}, {"LUCKY DRAW", Icon::kStar, colors::kGold, isNew("lucky/") || (today() > save_.lastFreeDraw && rules(false).on), Popup::kLucky},
+                          {"EVENTS", Icon::kHorn, rgb(0xFF7AB0), present || isNew("event/"), Popup::kEvents}, {"DAILY GIFT", Icon::kGift, rgb(0xFF8A5A), save_.giftReady(today()), Popup::kGift},
                           {"ARMORY", Icon::kRifle, rgb(0x9AE07A), false, Popup::kArmory}, {"FRIENDS", Icon::kTeam, rgb(0xB48CFF), !online_.asks().empty(), Popup::kFriends}};
     for (std::size_t i = 0; i < std::size(tiles); ++i) {
         const Tile& tile = tiles[i];
@@ -291,6 +288,15 @@ void Game::drawLobby(Ui& ui) {
                     toast("Friends come when the game server is online");
                 }
                 continue;
+            }
+            if (tile.popup == Popup::kShop) {
+                markSeen("shop/");
+            } else if (tile.popup == Popup::kLucky) {
+                markSeen("lucky/");
+            } else if (tile.popup == Popup::kEvents) {
+                markSeen("event/");
+            } else if (tile.popup == Popup::kFriends) {
+                suggestIn_ = 0.0f;
             }
             gemDraw_ = false;
             topUp_ = false;
@@ -323,15 +329,26 @@ void Game::drawLobby(Ui& ui) {
     ui.label("WARDROBE", r.x + 252.0f, r.centerY() - 14.0f, 34.0f, colors::kWhite, Align::kLeft, Face::kTitle);
     ui.label("clothes, weapons, pets", r.x + 252.0f, r.centerY() + 20.0f, 18.0f, colors::kSoft);
     sweep(draw, r, seconds_ + 1.0f, 5.5f, 0.18f);
+    bool fresh = false;
+    for (const char* key : {"outfit/", "hair/", "finish/", "charm/", "blade/", "pack/", "pet/", "drop/", "sky/"}) {
+        fresh = fresh || isNew(key);
+    }
+    if (fresh) {
+        redDot(draw, r.right() - 10.0f, r.y + 10.0f, seconds_);
+    }
     if (t.clicked) {
         openWardrobe(Wardrobe::kOutfits);
     }
 
     drawSlides(ui);
-    if (searching) {
+    if (busy) {
         drawSearch(ui);
         if (ui.button("cancel search", "CANCEL", {ui.right() - 400.0f, 720.0f, 384.0f, 112.0f}, colors::kRed, 54.0f)) {
-            matchmaking_.cancel();
+            cancelSearch();
+            if (nextScreen_ == Screen::kMatchLoading) {
+                net_.end();
+                online_.ask("lobby");
+            }
             go(Screen::kLobby);
         }
         return;
@@ -339,8 +356,7 @@ void Game::drawLobby(Ui& ui) {
     drawModeCard(ui);
     const Rect start{ui.right() - 420.0f, 706.0f, 400.0f, 138.0f};
     if (ui.goldButton("start", "START", start, Icon::kPlay, 84.0f)) {
-        mixer_.play(Sound::kConfirm);
-        matchmaking_.start(host_.randomSeed());
+        startSearch();
     }
     sweep(draw, {start.x + 24.0f, start.y, start.w - 48.0f, start.h}, seconds_, 3.2f, 0.45f);
 }

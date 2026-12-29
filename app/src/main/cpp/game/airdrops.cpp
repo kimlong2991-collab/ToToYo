@@ -76,7 +76,7 @@ std::vector<LootItem> Airdrops::fill() {
 }
 
 Airdrops::News Airdrops::update(const WorldMap& world, const SafeZone& zone, Vec3 hero, Battle& battle, float step,
-                                std::vector<SoundCue>& cues, std::size_t* which) {
+                                std::vector<SoundCue>& cues, std::size_t* which, bool mayOpen) {
     News news = News::kNone;
     next_ -= step;
     if (next_ <= 0.0f && drops_.size() < kMost && zone.next().radius > 12.0f) {
@@ -107,7 +107,7 @@ Airdrops::News Airdrops::update(const WorldMap& world, const SafeZone& zone, Vec
         if (!drop.landed() || drop.opened()) {
             continue;
         }
-        if (length(hero - drop.place) < 2.7f || drop.clock > kFallSeconds + kOpenSeconds) {
+        if (length(hero - drop.place) < 2.7f || (mayOpen && drop.clock > kFallSeconds + kOpenSeconds)) {
             drop.openedAt = drop.clock;
             const auto count = static_cast<float>(drop.items.size());
             for (std::size_t k = 0; k < drop.items.size(); ++k) {

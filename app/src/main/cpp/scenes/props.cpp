@@ -771,36 +771,144 @@ void lotusFar(MeshBuilder& b, const Mat4& place, float size, int seed) {
     b.box({size * 0.2f, 0.20f, 0.0f}, {size * 0.30f, 0.16f, size * 0.30f}, 1.5f, 1.5f);
 }
 
+// A wing of cloth as real jumpers use: thirteen cells that the air blows up through the open front,
+// two layers, ribs between the cells and four rows of lines that meet at the slider over the head.
 void parachute(MeshBuilder& b, Color canopy) {
     b.place(Mat4::identity());
     b.material(Material::kCloth);
-    constexpr int kPanels = 14;
-    const Color white = rgb(0xF7F7FF);
-    for (int i = 0; i < kPanels; ++i) {
-        const float a0 = static_cast<float>(i) / kPanels * 2.0f * kPi;
-        const float a1 = static_cast<float>(i + 1) / kPanels * 2.0f * kPi;
-        const Color color = i % 2 == 0 ? canopy : white;
-        constexpr int kSteps = 4;
-        for (int s = 0; s < kSteps; ++s) {
-            const auto point = [&](float a, int step) {
-                const float t = static_cast<float>(step) / kSteps * kPi * 0.47f;
-                return Vec3{std::cos(a) * std::sin(t) * 2.0f, 3.3f + std::cos(t) * 1.25f,
-                            std::sin(a) * std::sin(t) * 2.0f};
-            };
-            const Vec3 p0 = point(a0, s);
-            const Vec3 p1 = point(a1, s);
-            const Vec3 p2 = point(a1, s + 1);
-            const Vec3 p3 = point(a0, s + 1);
-            b.paint(color);
-            b.quad(p0, p1, p2, p3);
-            b.paint(shade(color, -0.35f));
-            b.quad(p0, p3, p2, p1);
+    constexpr int kCells = 13;
+    constexpr float kBend = 4.3f;    // radius of the arch
+    constexpr float kHalf = 0.70f;   // of its angle
+    constexpr float kHigh = 4.75f;
+    constexpr float kDeep = 2.0f;    // from the front edge to the back edge
+    const Color white = rgb(0xF6F4EE);
+    const Color gold = rgb(0xF2B63A);
+    const Color deep = shade(canopy, -0.45f);
+
+    // side from -1 to 1 along the wing, back from 0 (front edge) to 1, up over the lower layer.
+    const auto point = [](float side, float back, float up) {
+        const float angle = side * kHalf;
+        const float narrow = 1.0f - 0.16f * side * side * side * side;
+        const Vec3 out{std::sin(angle), std::cos(angle), 0.0f};
+        const float z = (back - 0.36f) * kDeep * narrow;
+        // The wing looks a little down in front.
+        const float tilt = -0.10f * (0.5f - back);
+        return Vec3{0.0f, kHigh - kBend, z} + out * (kBend + up + tilt);
+    };
+    const auto thick = [](float back) {
+        const float x = std::clamp(back, 0.0f, 1.0f);
+        return 1.45f * (0.30f * std::sqrt(x + 0.035f) - 0.126f * x - 0.3516f * x * x + 0.2843f * x * x * x - 0.106f * x * x * x * x) + 0.012f;
+    };
+    const auto cellOf = [](float side) { return (side + 1.0f) * 0.5f * static_cast<float>(kCells); };
+    const auto round = [&](float side) {
+        const float in = cellOf(side) - std::floor(cellOf(side));
+        return std::sqrt(std::max(0.0f, 4.0f * in * (1.0f - in)));
+    };
+    const auto paintAt = [&](float side, float back) {
+        const float cell = std::min(static_cast<float>(kCells) - 0.01f, cellOf(side));
+        const int from = std::abs(static_cast<int>(cell) - kCells / 2);  // 0 is the middle cell
+        const float in = cell - std::floor(cell);
+        Color color = from >= 6 ? deep : from == 4 || from == 2 ? white : canopy;
+        // A golden wedge that points forward, like a swallow.
+        const float wedge = back - 0.30f - 0.085f * static_cast<float>(from);
+        if (wedge > 0.0f && wedge < 0.13f) {
+            color = gold;
         }
-        b.paint(rgb(0xE8ECF8));
-        const Vec3 edge{std::cos(a0) * 1.98f, 3.40f, std::sin(a0) * 1.98f};
-        b.tube({{0.0f, 0.75f, 0.0f}, mix(Vec3{0.0f, 0.75f, 0.0f}, edge, 0.5f), edge},
-               [](float) { return 0.012f; }, 3);
+        if (back > 0.93f) {
+            color = shade(canopy, -0.18f);
+        }
+        // Seams and the folds beside them.
+        return shade(color, -0.30f * std::pow(1.0f - std::min(1.0f, 4.0f * in * (1.0f - in)), 3.0f));
+    };
+    constexpr int kAcross = kCells * 4;
+    const auto top = [&](float side, float back) {
+        return point(side, back, thick(back) + 0.075f * round(side) * std::sqrt(std::max(0.0f, 1.0f - back * 0.75f)));
+    };
+    const auto under = [&](float side, float back) {
+        return point(side, back, -0.045f * round(side) * (1.0f - 0.6f * back));
+    };
+    constexpr float kOpen = 0.055f;  // the lower layer starts a little behind the upper one
+    b.sheet([&](float u, float v) { return top(u * 2.0f - 1.0f, 1.0f - v); }, [&](float u, float v) { return paintAt(u * 2.0f - 1.0f, 1.0f - v); }, kAcross, 12);
+    b.sheet([&](float u, float v) { return under(u * 2.0f - 1.0f, kOpen + (1.0f - kOpen) * v); },
+            // Sunlight comes through the cloth from above.
+            [&](float u, float v) { return mix(paintAt(u * 2.0f - 1.0f, kOpen + (1.0f - kOpen) * v), rgb(0xFFE0B0), 0.12f); }, kAcross, 6, 0.0f, 0.30f);
+    for (int i = 0; i <= kCells; ++i) {
+        const float side = -1.0f + 2.0f * static_cast<float>(i) / kCells;
+        // Ribs. The outer ones close the wing.
+        const bool end = i == 0 || i == kCells;
+        b.paint(end ? canopy : shade(canopy, -0.35f));
+        for (int s = 0; s < (end ? 8 : 2); ++s) {
+            const float b0 = end ? static_cast<float>(s) / 8.0f : 0.02f + 0.09f * static_cast<float>(s);
+            const float b1 = end ? static_cast<float>(s + 1) / 8.0f : b0 + 0.09f;
+            const Vec3 p0 = under(side, b0), p1 = under(side, b1), p2 = top(side, b1), p3 = top(side, b0);
+            b.quad(p0, p1, p2, p3);
+            b.quad(p3, p2, p1, p0);
+        }
+        if (end) {
+            // Loose cloth that keeps the wing straight.
+            for (int s = 0; s < 4; ++s) {
+                const float b0 = 0.08f + 0.2f * static_cast<float>(s);
+                const float b1 = b0 + 0.2f;
+                const auto low = [&](float back) { return under(side, back) + Vec3{side * 0.06f, -0.34f * std::sin((back - 0.02f) * 3.3f) - 0.04f, 0.0f}; };
+                b.paint(s % 2 == 0 ? white : canopy);
+                b.quad(under(side, b0), under(side, b1), low(b1), low(b0));
+                b.quad(low(b0), low(b1), under(side, b1), under(side, b0));
+            }
+        }
     }
+    // The dark inside of every cell behind its open mouth.
+    for (int i = 0; i < kCells; ++i) {
+        const float s0 = -1.0f + 2.0f * (static_cast<float>(i) + 0.06f) / kCells;
+        const float s1 = -1.0f + 2.0f * (static_cast<float>(i) + 0.94f) / kCells;
+        const float mid = (s0 + s1) * 0.5f;
+        b.paint(shade(canopy, -0.72f));
+        const Vec3 a0 = under(s0, 0.13f), a1 = under(mid, 0.13f), a2 = under(s1, 0.13f);
+        const Vec3 c0 = top(s0, 0.12f), c1 = top(mid, 0.12f), c2 = top(s1, 0.12f);
+        b.quad(a1, a0, c0, c1);
+        b.quad(a2, a1, c1, c2);
+        b.quad(a0, a1, c1, c0);
+        b.quad(a1, a2, c2, c1);
+        // The hem of the mouth.
+        b.paint(white);
+        b.tube({top(s0, 0.0f), top(mid, 0.0f), top(s1, 0.0f)}, [](float) { return 0.016f; }, 4);
+        b.tube({under(s0, kOpen), under(mid, kOpen), under(s1, kOpen)}, [](float) { return 0.012f; }, 4);
+    }
+    // Lines: four rows, gathered in the corners of the slider and from there down to the shoulders.
+    const Vec3 slider{0.0f, 1.95f, 0.02f};
+    const Color cord = rgb(0xE6E4DA);
+    for (int i = 0; i <= kCells; i += i == 6 ? 1 : 2) {
+        const float side = -1.0f + 2.0f * static_cast<float>(i) / kCells;
+        const float to = side < 0.0f ? -1.0f : 1.0f;
+        for (const float back : {0.09f, 0.33f, 0.60f, 0.86f}) {
+            const Vec3 end = slider + Vec3{to * 0.17f, 0.0f, back < 0.5f ? -0.13f : 0.13f};
+            const Vec3 start = under(side, back);
+            b.paint(back > 0.8f ? rgb(0xE88A3A) : cord);
+            b.tube({end, mix(end, start, 0.62f), start}, [](float) { return 0.0055f; }, 3);
+        }
+    }
+    b.paint(shade(canopy, -0.15f));
+    b.box(slider, {0.36f, 0.012f, 0.28f});
+    b.paint(gold);
+    b.box(slider + Vec3{0.0f, 0.008f, 0.0f}, {0.12f, 0.012f, 0.28f});
+    for (const float side : {-1.0f, 1.0f}) {
+        for (const float z : {-0.13f, 0.13f}) {
+            b.paint(rgb(0xB8BCC4));
+            b.ball(slider + Vec3{side * 0.17f, 0.0f, z}, {0.022f, 0.016f, 0.022f}, 6, 4);
+            b.paint(rgb(0x23262C));
+            b.tube({slider + Vec3{side * 0.17f, 0.0f, z}, {side * 0.17f, 1.42f, z * 0.55f}, {side * 0.13f, 0.80f, z * 0.2f}}, [](float) { return 0.014f; }, 4);
+        }
+        // Handles for steering.
+        b.paint(rgb(0xF0C030));
+        b.tube({{side * 0.19f, 1.40f, 0.09f}, {side * 0.24f, 1.30f, 0.10f}, {side * 0.19f, 1.22f, 0.09f}, {side * 0.16f, 1.30f, 0.09f}, {side * 0.19f, 1.40f, 0.09f}},
+               [](float) { return 0.009f; }, 4);
+    }
+    // The small one that pulled the wing out flies behind it.
+    const Vec3 hold = top(0.0f, 0.55f);
+    const Vec3 small = hold + Vec3{0.0f, 0.42f, 1.25f};
+    b.paint(cord);
+    b.tube({hold, mix(hold, small, 0.5f) + Vec3{0.0f, -0.06f, 0.0f}, small}, [](float) { return 0.007f; }, 3);
+    b.paint(gold);
+    b.ball(small + Vec3{0.0f, 0.05f, 0.10f}, {0.20f, 0.20f, 0.13f}, 10, 6);
     b.material(Material::kPlain);
 }
 

@@ -2,6 +2,7 @@
 
 #include <deque>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/json.h"
@@ -19,6 +20,7 @@ public:
         int on = 0;  // 0 offline, 1 online, 2 in a match
         int points = 0;
         int64_t seen = 0;
+        int common = 0;  // friends that both have
     };
 
     explicit Online(Host& host);
@@ -48,6 +50,10 @@ public:
     const std::vector<Person>& asked() const { return asked_; }
     const std::vector<Person>& party() const { return party_; }
     int partyLeader() const { return partyLeader_; }
+    // Players that the server recommends.
+    const std::vector<Person>& suggested() const { return suggested_; }
+    // Frames of a match, for NetPlay.
+    std::vector<std::string> takeFrames() { return std::exchange(frames_, {}); }
     const std::vector<Json>& orders() const { return orders_; }
     int friendsOnline() const;
     int mostFriends() const { return mostFriends_; }
@@ -79,7 +85,8 @@ private:
     int people_ = 0;
     Json cfg_;
     Json me_;
-    std::vector<Person> friends_, asks_, asked_, party_;
+    std::vector<Person> friends_, asks_, asked_, party_, suggested_;
+    std::vector<std::string> frames_;
     int partyLeader_ = 0;
     int mostFriends_ = 300;
     std::vector<Json> orders_;

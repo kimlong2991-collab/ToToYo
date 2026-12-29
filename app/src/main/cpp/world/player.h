@@ -30,11 +30,12 @@ struct Flight {
     Vec3 direction;  // length 1, level
     float length = 0.0f;
     float done = 0.0f;
+    float scale = 1.0f;
 
     static constexpr float kHeight = 300.0f;
     static constexpr float kSpeed = 42.0f;
     // direction picks one of the ways across the island, from 0 to 1.
-    static Flight across(float direction);
+    static Flight across(float direction, float scale = 1.0f);
     Vec3 position() const { return start + direction * done; }
     bool overIsland() const;
 };
@@ -50,9 +51,18 @@ public:
     // Moves the player sideways, out of something that is not part of the world.
     void pushTo(Vec3 place) { position_.x = place.x; position_.z = place.z; }
     void update(const WorldMap& world, const PlayerInput& input, float stepSeconds);
+    // Shows somebody who is moved by another phone.
+    void mirror(Vec3 place, Vec3 velocity, float heading, Travel travel, Stance stance, bool sprinting, float stepSeconds);
+    // The plane is this many seconds on its way already.
+    void flyAhead(float seconds) { flight_.done += seconds * Flight::kSpeed * flight_.scale; position_ = flight_.position(); }
 
     Vec3 position() const { return position_; }  // at the feet
     Vec3 velocity() const { return velocity_; }
+    // Seconds since the parachute was opened, and since it fell down after the landing (large: long ago).
+    float sinceOpened() const { return sinceOpened_; }
+    float sinceFolded() const { return sinceFolded_; }
+    Vec3 foldedAt() const { return foldedAt_; }
+    float foldedHeading() const { return foldedHeading_; }
     float heading() const { return heading_; }   // where the body faces, like lookYaw
     Travel travel() const { return travel_; }
     Stance stance() const { return stance_; }
@@ -90,7 +100,13 @@ private:
     float walked_ = 0.0f;
     float sinceLanding_ = 10.0f;
     float landingSpeed_ = 0.0f;
+    void stepParachute(float step);
+
     Travel travel_ = Travel::kGround;
+    float sinceOpened_ = 0.0f;
+    float sinceFolded_ = 1.0e6f;
+    Vec3 foldedAt_;
+    float foldedHeading_ = 0.0f;
     Stance stance_ = Stance::kStand;
     bool sprinting_ = false;
     float slide_ = 0.0f;

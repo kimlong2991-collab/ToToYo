@@ -38,6 +38,9 @@ public:
     void update(const WorldMap& world, const DriveInput& input, bool driven, float stepSeconds,
                 std::vector<Vehicle>& all);
 
+    // Follows what the phone of the driver says.
+    void mirror(const WorldMap& world, Vec3 place, float heading, float speed, float steer, float stepSeconds);
+
     Kind kind() const { return kind_; }
     const Data& data() const { return dataOf(kind_); }
     int paint() const { return paint_; }

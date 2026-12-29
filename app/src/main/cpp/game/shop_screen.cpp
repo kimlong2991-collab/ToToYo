@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/number_text.h"
 #include "game/game.h"
 #include "game/shine.h"
 
@@ -10,7 +11,7 @@ namespace totoyo {
 using namespace shine;
 
 void Game::drawPrice(Ui& ui, int price, int diamonds, float right, float y, float size) {
-    const std::string text = std::to_string(diamonds > 0 ? diamonds : price);
+    const std::string text = moneyText(diamonds > 0 ? diamonds : price);
     ui.label(text, right, y, size, diamonds > 0 ? rgb(0xA8ECFF) : colors::kGoldLight, Align::kRight, Face::kTitle);
     const float x = right - font_.measure(Face::kTitle, size, text) - size * 0.75f;
     if (diamonds > 0) {
@@ -44,7 +45,7 @@ void Game::drawShop(Ui& ui) {
     const Rect money{ui.right() - 230.0f, 28.0f, 220.0f, 60.0f};
     ui.glass(money, 10.0f, rgb(0x58BCFF).withAlpha(0.8f));
     gem(draw, money.x + 38.0f, money.centerY(), 40.0f);
-    ui.label(std::to_string(save_.diamonds), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
+    ui.label(moneyText(save_.diamonds), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
 
     if (topUp_) {
         drawTopUp(ui, {ui.left(), 112.0f, ui.right() - ui.left(), 768.0f});

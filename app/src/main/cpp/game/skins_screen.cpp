@@ -71,7 +71,14 @@ SaveData Game::trying() const {
 }
 
 void Game::openWardrobe(Wardrobe wardrobe) {
-    matchmaking_.cancel();
+    cancelSearch();
+    // Who leaves a page has seen what is on it.
+    if (wardrobe_ != Wardrobe::kClosed && wardrobe != wardrobe_) {
+        markSeen(pageKeyOf(wardrobe_));
+        if (wardrobe_ == Wardrobe::kGuns) {
+            markSeen("charm/");
+        }
+    }
     wardrobe_ = wardrobe;
     heroTurn_ = 0.0f;
     ornaments_ = false;
@@ -135,6 +142,9 @@ void Game::drawSkins(Ui& ui) {
         }
         draw.icon(kPages[i].icon, r.centerX(), r.centerY() - 11.0f, 44.0f, on ? colors::kGoldLight : colors::kSoft);
         ui.label(kPages[i].name, r.centerX(), r.bottom() - 13.0f, 17.0f, on ? colors::kWhite : colors::kSoft, Align::kCenter, Face::kTitle);
+        if (!on && isNew(pageKeyOf(page).empty() ? "-" : pageKeyOf(page))) {
+            redDot(draw, r.right() - 14.0f, r.y + 14.0f, seconds_);
+        }
         if (ui.touch(std::string("page ") + kPages[i].name, r).clicked && !on) {
             openWardrobe(page);
             return;
@@ -239,6 +249,9 @@ void Game::drawSkins(Ui& ui) {
                 } else if (onShelf && save_.wornOn(shelf) == items[i]) {
                     draw.polygon({{r.x, r.y}, {r.x + 44.0f, r.y}, {r.x, r.y + 44.0f}}, colors::kGold);
                     draw.icon(Icon::kCheck, r.x + 14.0f, r.y + 14.0f, 22.0f, colors::kInk);
+                }
+                if (onShelf && isNew(itemKey(shelf, items[i]))) {
+                    redDot(draw, r.x + 18.0f, r.y + 18.0f, seconds_);
                 }
                 const Rect inside{r.x, std::max(r.y, area.y), r.w, std::min(r.bottom(), area.bottom()) - std::max(r.y, area.y)};
                 if (ui.touch("thing " + std::to_string(items[i]), inside).clicked && tapped) {
@@ -369,6 +382,9 @@ void Game::drawSkins(Ui& ui) {
         const Color color = kQualities[static_cast<std::size_t>(card.quality)].color;
         draw.panel({r.x + 5.0f, r.bottom() - 52.0f, r.w - 10.0f, 46.0f}, {rgb(0x0A1230).withAlpha(0.0f), rgb(0x0A1230).withAlpha(0.85f)});
         ui.label(card.name, r.x + 16.0f, r.bottom() - 22.0f, 24.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+        if (isNew(ornaments_ ? charmKey(card.id) : hasFinishes ? finishKey(card.id) : itemKey(shelf, card.id))) {
+            redDot(draw, r.x + 20.0f, r.y + 20.0f, seconds_);
+        }
         if (card.worn) {
             draw.polygon({{r.x, r.y}, {r.x + 62.0f, r.y}, {r.x, r.y + 62.0f}}, colors::kGold);
             draw.icon(Icon::kCheck, r.x + 20.0f, r.y + 20.0f, 30.0f, colors::kInk);

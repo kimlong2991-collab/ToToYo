@@ -106,6 +106,20 @@ void bagHasLimits() {
     CHECK(bag.drop(Loot::kMainGun, 1) == -1);
     CHECK(bag.take(Loot::kMainGun, 29) == 1 && bag.loaded(Slot::kMain) == 29);
 
+    // Two large guns and a pistol. A third large one takes the place of the one in the hands.
+    Inventory three;
+    CHECK(three.take(Loot::kMainGun, 30, 1) == 1 && three.take(Loot::kMainGun, 5, 3) == 1 && three.take(Loot::kSideGun, 12) == 1);
+    CHECK(three.gun(Slot::kMain) == 1 && three.gun(Slot::kSecond) == 3 && three.count(Loot::kMainGun) == 2 && three.current() == Slot::kMain);
+    CHECK(three.room(Loot::kMainGun, 1, 3) == 0 && three.backGun() == 3);
+    CHECK(three.select(Slot::kSecond) && three.backGun() == 1 && three.placeFor(Loot::kMainGun) == Slot::kSecond);
+    CHECK(three.take(Loot::kMainGun, 20, 13) == 1 && three.gun(Slot::kSecond) == 13 && three.gun(Slot::kMain) == 1);
+    CHECK(three.drop(Loot::kMainGun, 1) == 20 && !three.owns(Slot::kSecond) && three.current() == Slot::kMain);
+    CHECK(three.drop(Loot::kMainGun, 1) == 30 && three.current() == Slot::kSide && three.count(Loot::kMainGun) == 0);
+    three.show(Slot::kSecond, 5, 6, 0, 2, 80.0f);
+    CHECK(three.gun() == 5 && three.backGun() == 6 && three.packLevel() == 2 && three.health() == 80.0f);
+    three.show(Slot::kSide, 8, -1, 0, 0, 10.0f);
+    CHECK(three.gun() == 8 && three.backGun() == -1);
+
     Inventory hurt;
     CHECK(hurt.take(Loot::kMedkit, 1) == 1 && hurt.take(Loot::kDrink, 2) == 2);
     CHECK(!hurt.startHealing());
@@ -681,6 +695,7 @@ void gunsAreSwapped(const WorldMap& world) {
     Battle battle;
     battle.start(world, 9);
     battle.bag().take(Loot::kMainGun, 20, 1);
+    battle.bag().take(Loot::kMainGun, 20, 2);  // both places are full
     const Vec3 feet = battle.loot()[0].place;
     battle.spill(Loot::kMainGun, 3, feet, 3);
     std::vector<SoundCue> cues;

@@ -16,7 +16,7 @@ class WorldView {
 public:
     // Builds a few pieces per call, so a loading bar can move. Returns true when all are done.
     bool buildSome(const WorldMap& world, int pieces);
-    float progress() const { return static_cast<float>(next_) / (kPieces * kPieces); }
+    float progress() const { return static_cast<float>(next_) / static_cast<float>(side_ * side_); }
     void destroy();
 
     // zoom: how much a scope enlarges. Things far away then need more detail.
@@ -28,8 +28,8 @@ public:
     GLuint mapPicture() const { return mapPicture_; }
 
 private:
+    int side_ = 15;  // pieces per side
     static constexpr int kCellsPerPiece = 16;
-    static constexpr int kPieces = WorldMap::kCells / kCellsPerPiece;
     static constexpr float kPieceSize = WorldMap::kCell * kCellsPerPiece;
 
     struct Piece {

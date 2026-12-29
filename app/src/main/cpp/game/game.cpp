@@ -23,11 +23,15 @@ constexpr int kLoadSteps = 7;
 Game::Game(Host& host) : host_(host), online_(host), savePath_(host.saveFile()) {
     // The download first: the save may hold things from it.
     readGuard();
+    for (const char* map : {"maps/forest.txt"}) {
+        content_.addOwnMap(host_.loadAsset(map));
+    }
     if (!contentOff_ && content_.open(host_.contentFolder())) {
         guard("content");
     }
     content_.apply();
     rememberPrices();
+    readSeen();
     save_ = readSave(savePath_);
     if (mapOff_) {
         save_.map = MapPlan::lighthouse().id;
@@ -91,8 +95,10 @@ void Game::readGuard() {
 }
 
 const MapPlan& Game::chosenMap() const {
+    // In a match with others everybody plays where the match is.
+    const std::string& id = net_.on() ? net_.map() : save_.map;
     for (const MapPlan& map : content_.maps()) {
-        if (map.id == save_.map) {
+        if (map.id == id) {
             return map;
         }
     }
@@ -148,8 +154,9 @@ bool Game::createGpu() {
             }
         }
         if (screen_ == Screen::kMatch) {
-            gpu_->match.waiting.buildSome(waitingWorld_, WorldMap::kCells * WorldMap::kCells);
-            worldBuilt_ = gpu_->match.world.buildSome(world_, WorldMap::kCells * WorldMap::kCells);
+            gpu_->match.waiting.buildSome(waitingWorld_, 100000);
+            worldBuilt_ = gpu_->match.world.buildSome(world_, 100000);
+            loadLandmarks();
         }
         newCards_ = true;
     }
@@ -367,6 +374,18 @@ void Game::startIslands() {
     });
 }
 
+void Game::loadLandmarks() {
+    character::GltfCharacter& house = gpu_->match.haunted;
+    if (world_.models().empty()) {
+        house.destroy();
+    } else if (house.empty()) {
+        std::string error;
+        if (!house.load(asset("models/haunted.glb"), gpu_->scene, save_.quality == 0, &error)) {
+            LOG_ERROR("models/haunted.glb: %s", error.c_str());
+        }
+    }
+}
+
 void Game::stepMatchLoading(float stepSeconds) {
     using namespace std::chrono_literals;
     float ready = 0.05f;
@@ -391,6 +410,9 @@ void Game::stepMatchLoading(float stepSeconds) {
                                                          : gpu_->match.world.buildSome(world_, 3);
         }
         ready = 0.30f + 0.10f * gpu_->match.waiting.progress() + 0.60f * gpu_->match.world.progress();
+        if (done) {
+            loadLandmarks();
+        }
         worldBuilt_ = done;
         matchStep_ = done ? 3 : 2;
     } else {
@@ -415,6 +437,7 @@ void Game::useNewContent() {
     rememberPrices();
     save_ = SaveData::fromText(text);
     applyPrices();
+    lookForNews();
     wardrobe_ = Wardrobe::kClosed;
     item_ = finish_ = 0;
     view_ = {};
@@ -450,7 +473,7 @@ void Game::stepDownload() {
         speedTime_ = 0.0f;
         speedBytes_ = status.done;
     }
-    const bool home = (screen_ == Screen::kTitle || screen_ == Screen::kLobby) && nextScreen_ == screen_ && !matchmaking_.searching();
+    const bool home = (screen_ == Screen::kTitle || screen_ == Screen::kLobby) && nextScreen_ == screen_ && !searching();
     if (home && contentWaits_ && (popup_ == Popup::kNone || popup_ == Popup::kGameData)) {
         useNewContent();
         toast("New things are here: " + content_.list().title);
@@ -493,8 +516,8 @@ void Game::handleBack() {
     } else if (screen_ == Screen::kLobby) {
         if (wardrobe_ != Wardrobe::kClosed) {
             openWardrobe(Wardrobe::kClosed);
-        } else if (matchmaking_.searching()) {
-            matchmaking_.cancel();
+        } else if (searching()) {
+            cancelSearch();
         } else {
             go(Screen::kTitle);
         }
@@ -520,7 +543,12 @@ void Game::step(float stepSeconds) {
                 popup_ = Popup::kNone;
                 reward_ = -1;
                 rankResult_ = {};
-                match_.start(host_.randomSeed(), save_.teamSize, static_cast<BotLevel>(save_.bots));
+                lostTime_ = 0.0f;
+                if (net_.on()) {
+                    match_.startOnline(&net_);
+                } else {
+                    match_.start(host_.randomSeed(), save_.teamSize, static_cast<BotLevel>(save_.bots));
+                }
             }
         }
     } else {
@@ -528,6 +556,7 @@ void Game::step(float stepSeconds) {
     }
 
     stepOnline();
+    stepPlay(stepSeconds);
     handleBack();
     if (screen_ == Screen::kLoading) {
         stepLoading(stepSeconds);
@@ -556,6 +585,15 @@ void Game::reward() {
     const int place = std::max(0, match_.teamsAtStart() - rank);
     reward_ = !over ? 0 : 20 + match_.kills() * 25 + place * 4 + (match_.won() ? 200 : 0);
     if (account()) {
+        if (match_.online()) {
+            // The server counts by itself. Its answer may be here already.
+            rankResult_ = {};
+            rankResult_.pointsBefore = rankResult_.pointsAfter = save_.points;
+            rankResult_.levelBefore = rankResult_.levelAfter = levelFor(save_.points);
+            rankTime_ = seconds_;
+            resultWaits_ = online_.connected();
+            return;
+        }
         reportMatch(rank, !over);
         return;
     }

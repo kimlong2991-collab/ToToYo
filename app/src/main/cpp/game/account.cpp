@@ -290,6 +290,7 @@ void Game::stepOnline() {
         const std::string& kind = m["t"].text();
         if (kind == "cfg") {
             applyPrices();
+            lookForNews();
             if (m["revision"].number() > std::max(host_.downloadStatus().revision, content_.revision())) {
                 host_.lookForUpdate();
             }
@@ -313,7 +314,7 @@ void Game::stepOnline() {
             if (!report_.empty() && online_.send(report_)) {
                 report_ = {};
             }
-            if (screen_ == Screen::kMatch && match_.phase() == Match::Phase::kPlaying && !match_.finished()) {
+            if (screen_ == Screen::kMatch && !match_.online() && match_.phase() == Match::Phase::kPlaying && !match_.finished()) {
                 online_.ask("busy");
             }
         } else if (kind == "out") {
@@ -336,6 +337,9 @@ void Game::stepOnline() {
                 accountGood_ = false;
             } else {
                 toast(m["why"].text());
+            }
+            if (what == "find") {
+                cancelSearch();
             }
             if (what == "match") {
                 resultWaits_ = false;
@@ -363,6 +367,8 @@ void Game::stepOnline() {
             newCards_ = true;
         } else if (kind == "wins") {
             showWins(m);
+        } else if (kind == "room") {
+            takeRoom(m);
         } else if (kind == "result") {
             showResult(m);
         } else if (kind == "gift") {
@@ -392,7 +398,8 @@ void Game::stepOnline() {
     }
     // A match begins or ends.
     const bool match = screen_ == Screen::kMatch;
-    if (match != wasMatch_ && account()) {
+    if (match != wasMatch_ && account() && !(match && match_.online())) {
+        // A match with others was started by the server.
         online_.ask(match ? "start" : "lobby");
     }
     wasMatch_ = match;

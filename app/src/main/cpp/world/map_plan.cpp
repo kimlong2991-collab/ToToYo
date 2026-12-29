@@ -9,10 +9,10 @@
 namespace totoyo {
 namespace {
 
-constexpr const char* kKinds[] = {"town", "harbor", "temple", "camp", "farm", "lighthouse", "signal", "phum", "lake"};
+constexpr const char* kKinds[] = {"town", "harbor", "temple", "camp", "farm", "lighthouse", "signal", "phum", "lake", "mansion", "haunted"};
 
 // Reads numbers from the start of a text. False if one is missing or not a number.
-bool numbers(std::istringstream& in, std::initializer_list<float*> into, float low = -340.0f, float high = 340.0f) {
+bool numbers(std::istringstream& in, std::initializer_list<float*> into, float low = -560.0f, float high = 560.0f) {
     for (float* value : into) {
         if (!(in >> *value) || !std::isfinite(*value)) {
             return false;
@@ -94,13 +94,16 @@ bool MapPlan::parse(const std::string& text, MapPlan* plan) {
             (key == "id" ? p.id : key == "name" ? p.name : p.about) = value.substr(0, 40);
         } else if (key == "seed") {
             p.seed = static_cast<uint32_t>(std::strtoul(value.c_str(), nullptr, 10)) | 1u;
+        } else if (key == "size") {
+            // Must stand before the coast. 1.6 is an island of more than one kilometer.
+            part(&p.scale, 1.0f, 1.65f);
         } else if (key == "coast") {
             std::array<float, 4> c{};
-            if (numbers(in, {&c[0], &c[1], &c[2], &c[3]}, 0.0f, 340.0f)) {
-                c[0] = std::clamp(c[0], 160.0f, 345.0f);
+            if (numbers(in, {&c[0], &c[1], &c[2], &c[3]}, 0.0f, 560.0f)) {
+                c[0] = std::clamp(c[0], 160.0f, 345.0f * p.scale);
                 // The sea must stay around it.
                 const float waves = c[1] + c[2] + c[3];
-                const float room = std::min(348.0f - c[0], c[0] * 0.5f);
+                const float room = std::min(348.0f * p.scale - c[0], c[0] * 0.5f);
                 for (std::size_t i = 1; i < 4 && waves > room; ++i) {
                     c[i] *= room / waves;
                 }
@@ -125,18 +128,18 @@ bool MapPlan::parse(const std::string& text, MapPlan* plan) {
             two(&p.mountain, &p.mountainLight);
         } else if (key == "grass_grows") {
             p.grassGrows = value != "0";
-        } else if (key == "place" && p.spots.size() < 16) {
+        } else if (key == "place" && p.spots.size() < 26) {
             // place=town 20 40 62 7 17 3 Market Town
             Spot s;
             std::string kind;
             in >> kind;
             const auto* const found = std::find(std::begin(kKinds), std::end(kKinds), kind);
-            if (found == std::end(kKinds) || !numbers(in, {&s.x, &s.z, &s.radius, &s.height}, -300.0f, 300.0f)) {
+            if (found == std::end(kKinds) || !numbers(in, {&s.x, &s.z, &s.radius, &s.height}, -500.0f, 500.0f)) {
                 continue;
             }
             s.kind = static_cast<Kind>(found - std::begin(kKinds));
             // Every kind needs its room.
-            constexpr float kLeast[] = {30.0f, 36.0f, 30.0f, 26.0f, 34.0f, 22.0f, 16.0f, 44.0f, 12.0f};
+            constexpr float kLeast[] = {30.0f, 36.0f, 30.0f, 26.0f, 34.0f, 22.0f, 16.0f, 44.0f, 12.0f, 34.0f, 36.0f};
             s.radius = std::clamp(s.radius, kLeast[static_cast<std::size_t>(s.kind)], 80.0f);
             s.height = s.kind == Kind::kLake ? std::clamp(s.height, -4.0f, -1.0f) : std::clamp(s.height, 1.8f, 60.0f);
             if (s.kind == Kind::kTown) {
@@ -151,12 +154,12 @@ bool MapPlan::parse(const std::string& text, MapPlan* plan) {
             if (std::hypot(s.x, s.z) < p.coast[0] && !s.name.empty()) {
                 p.spots.push_back(s);
             }
-        } else if (key == "road" && p.roads.size() < 48) {
+        } else if (key == "road" && p.roads.size() < 90) {
             Road r{};
             if (numbers(in, {&r.x0, &r.z0, &r.x1, &r.z1}) && std::hypot(r.x1 - r.x0, r.z1 - r.z0) > 2.0f) {
                 p.roads.push_back(r);
             }
-        } else if (key == "lake" && p.lakes.size() < 8) {
+        } else if (key == "lake" && p.lakes.size() < 12) {
             Lake l{};
             if (numbers(in, {&l.x, &l.z, &l.inner, &l.outer, &l.stretch, &l.depth})) {
                 l.inner = std::clamp(l.inner, 4.0f, 90.0f);
@@ -165,7 +168,7 @@ bool MapPlan::parse(const std::string& text, MapPlan* plan) {
                 l.depth = std::clamp(l.depth, -5.0f, -0.6f);
                 p.lakes.push_back(l);
             }
-        } else if (key == "avenue" && p.avenues.size() < 16) {
+        } else if (key == "avenue" && p.avenues.size() < 24) {
             std::string tree;
             in >> tree;
             Road r{};
@@ -177,22 +180,26 @@ bool MapPlan::parse(const std::string& text, MapPlan* plan) {
             if (numbers(in, {&x, &z, &c, &r})) {
                 p.tulips.push_back({x, z, std::clamp(static_cast<int>(c), 1, 18), std::clamp(static_cast<int>(r), 1, 14)});
             }
-        } else if (key == "ring" && p.rings.size() < 6) {
+        } else if (key == "ring" && p.rings.size() < 10) {
             Point at{};
             if (numbers(in, {&at.x, &at.z})) {
                 p.rings.push_back(at);
             }
-        } else if (key == "lotus" && p.lotus.size() < 6) {
+        } else if (key == "lotus" && p.lotus.size() < 10) {
             float x = 0.0f, z = 0.0f, r = 0.0f, most = 0.0f;
             if (numbers(in, {&x, &z, &r, &most})) {
                 p.lotus.push_back({x, z, std::clamp(r, 5.0f, 100.0f), std::clamp(static_cast<int>(most), 1, 120)});
             }
+        } else if (key == "tree_size") {
+            part(&p.treeSize, 0.7f, 2.0f);
+        } else if (key == "house_size") {
+            part(&p.houseSize, 1.0f, 1.5f);
         } else if (key == "houses") {
-            count(&p.lonelyHouses, 0, 24);
+            count(&p.lonelyHouses, 0, 44);
         } else if (key == "trees") {
-            count(&p.trees, 0, 1000);
+            count(&p.trees, 0, 3200);
         } else if (key == "bushes") {
-            count(&p.bushes, 0, 500);
+            count(&p.bushes, 0, 900);
         } else if (key == "wild_tulips") {
             count(&p.wildTulips, 0, 200);
         } else if (key == "forest") {

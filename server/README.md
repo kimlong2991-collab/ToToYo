@@ -1,6 +1,6 @@
 # ToToYo server
 
-Accounts, friends, shop, events, seasons, updates and the admin page. Rust, only the standard library: nothing is
+Matches with real players, accounts, friends, shop, events, seasons, updates and the admin page. Rust, only the standard library: nothing is
 downloaded for the build. Needs a VPS with Debian 12+ or Ubuntu 22.04+, 1 GB of memory is enough.
 
 ## Install from Termux
@@ -41,13 +41,20 @@ others. Otherwise Caddy is installed. Both get a free certificate.
 
 Texts for the game may only have English letters: the font of the game has no Khmer yet.
 
+## Matches
+
+A room holds 32 fighters. Players with the same map and team size meet, first those of about the same rank. The room waits 25 seconds, or
+until everybody is ready, then bots fill the free places. One phone moves the bots; if it leaves, another one goes on. The
+data of a match is about 5 kB per second for each player. The app needs version 0.17.0 for it; older ones still play with bots.
+
 ## Protection
 
 - Only HTTPS and WSS. The program itself listens only inside the VPS.
 - Passwords are stored as PBKDF2 (600 000 rounds), logins as a hash. Nobody can read them, also not the admin.
 - Limits for wrong passwords, new accounts and messages for each address.
 - The app is never trusted: prices, prizes, chances and points are decided here. Results of matches are checked for what is possible.
-  A changed app could still send results that look normal, because matches run on the phone.
+  In a match the server checks speed, damage, range and who can have hit whom, and decides place, knockouts and prizes itself.
+  Each phone still moves its own fighter, so this stops simple cheats, not every one.
 - The admin page has its own login, a strict browser policy and a log of all changes. Use a long password.
 - The service runs as its own user and may write only its own folder.
 

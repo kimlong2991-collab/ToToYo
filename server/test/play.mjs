@@ -8,10 +8,13 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 class Phone {
   constructor() {
     this.got = []; this.waiting = []; this.last = {};
+    this.frames = [];
     this.ws = new WebSocket(base.replace('http', 'ws') + '/ws');
+    this.ws.binaryType = 'arraybuffer';
     this.open = new Promise((ok, no) => { this.ws.onopen = ok; this.ws.onerror = no; });
     this.closed = new Promise(ok => { this.ws.onclose = ok; });
     this.ws.onmessage = e => {
+      if (typeof e.data !== 'string') { this.frames.push(new Uint8Array(e.data)); return; }
       const m = JSON.parse(e.data); this.last[m.t] = m; this.got.push(m);
       this.waiting = this.waiting.filter(w => !w(m));
     };
@@ -72,7 +75,7 @@ await b.ask('join', { id: ida }, 'party');
 await sleep(50);
 check('party', a.last.party.list.length === 2 && a.last.party.leader === ida);
 check('no second use of an invitation', (await b.ask('join', { id: ida }, 'no')).t === 'no');
-await a.ask('leave', {}, 'party');
+await a.ask('leave', {}, 'party'); await sleep(60);
 check('party ends', b.last.party.list.length === 0);
 
 // Shop: only at the real price.
@@ -99,6 +102,54 @@ const before = a.last.me.coins;
 const r = await a.ask('match', { rank: 32, teams: 32, kills: 0, won: false, bots: 1 }, 'result', 'no');
 check('a lost match', r.t === 'result' && r.coins === 20 && r.titles[0] === 0 && a.last.me.coins === before + 20);
 
+// A match of two, with bots of the first one.
+{
+  const find = { v: 1, team: 1, map: 'lighthouse', sum: 'abc', wears: 'angkor' };
+  check('old app', (await a.ask('find', { ...find, v: 0 }, 'no')).why.includes('update'));
+  const ra = await a.ask('find', find, 'room', 'no');
+  check('room', ra.t === 'room' && ra.slot === ra.host && ra.who.length === 1 && ra.time < 0);
+  const heard = a.next('room');
+  const rb = await b.ask('find', find, 'room', 'no');
+  check('same room', rb.id === ra.id && rb.seed === ra.seed && rb.who.length === 2 && rb.slot !== ra.slot && (await heard).who.length === 2);
+  const event = (p, kind) => p.frames.filter(f => f[0] === 2 && f[1] === kind);
+  const until = async f => { for (let i = 0; i < 60 && !f(); i++) await sleep(50); return f(); };
+  const state = (slot, x) => { const r = new Uint8Array(21); r[0] = slot; r[1] = 3; new DataView(r.buffer).setInt16(6, x * 32, true); return r; };
+  const states = (...l) => { const m = new Uint8Array(2 + l.length * 21); m[0] = 1; m[1] = l.length; l.forEach((r, i) => m.set(r, 2 + i * 21)); return m; };
+  a.ws.send(new Uint8Array([2, 10])); b.ws.send(new Uint8Array([2, 10]));
+  check('both are ready, so it begins', await until(() => event(a, 20).length && event(b, 20).length));
+  const bots = [...Array(32).keys()].filter(i => i !== ra.slot && i !== rb.slot);
+  a.ws.send(states(state(ra.slot, 5), ...bots.map(i => state(i, i))));
+  b.ws.send(states(state(rb.slot, 9)));
+  check('places arrive', await until(() => b.frames.some(f => f[0] === 1 && f[5] >= 20) && a.frames.some(f => f[0] === 1 && f[5] === 1 && f[6] === rb.slot)));
+  a.ws.send(new Uint8Array([2, 3, ra.slot, rb.slot, 160, 0, 0, 1, 0, 0, 0, 0, 0, 0]));
+  check('hit arrives', await until(() => event(b, 3).length === 1));
+  const over = b.next('result');
+  b.ws.send(new Uint8Array([2, 4, rb.slot, ra.slot, 1, 0]));
+  const lost = await over;
+  check('second one gets its points', lost.place < 5 && lost.win === 0);
+  check('knockout arrives', await until(() => event(a, 4).some(f => f[2] === rb.slot && f[3] === ra.slot)));
+  const won = a.next('result');
+  for (const i of bots) a.ws.send(new Uint8Array([2, 4, i, ra.slot, 1, 0]));
+  const r = await won;
+  check('the winner', r.win === 20 && r.kills === 50 && event(a, 19)[0][2] === ra.slot);
+  check('no second report', (await a.ask('match', { rank: 1, teams: 32, kills: 31, won: true, bots: 0 }, 'no', 'result')).t === 'no');
+  a.send('lobby'); b.send('lobby'); await sleep(200);
+  // The party plays in one team, and only its leader starts.
+  await b.ask('invite', { id: ida }, 'say'); await a.ask('join', { id: idb }, 'party'); await sleep(50);
+  check('only the leader', (await a.ask('find', { ...find, team: 2 }, 'no')).why.includes('leader'));
+  check('too small', (await b.ask('find', find, 'no')).why.includes('Duo'));
+  const both = a.next('room');
+  const t = await b.ask('find', { ...find, team: 2 }, 'room');
+  check('one team', (await both).id === t.id && a.last.room.slot >> 1 === b.last.room.slot >> 1);
+  a.send('lobby'); b.send('lobby'); await sleep(200);
+  await a.ask('leave', {}, 'party');
+  const c = await phone();
+  await c.ask('register', { name: 'Chan' + tag, pass: 'third-long-pass' }, 'in');
+  const list = (await c.ask('suggest', {}, 'suggest')).list;
+  check('suggestions', list.some(p => p.id === ida) && list.some(p => p.id === idb) && !(await a.ask('suggest', {}, 'suggest')).list.some(p => p.id === idb || p.id === ida));
+  c.ws.close();
+}
+
 // The admin.
 check('admin needs the sign', (await fetch(base + '/admin/api/stats', { method: 'POST', body: '{}' })).status === 403);
 check('admin needs a login', (await admin('stats')).code === 401);
@@ -106,8 +157,9 @@ check('wrong password', (await admin('login', { name: adminName, pass: 'x' })).c
 check('login', (await admin('login', { name: adminName, pass: adminPass })).code === 200);
 const stats = await admin('stats');
 check('numbers of the server', stats.online === 2 && stats.users >= 2 && stats.system.memory > 0);
+const gems = a.last.me.diamonds;
 await Promise.all([a.next('me'), admin('user_money', { id: ida, diamonds: 900, coins: 0, why: 'test' })]);
-check('diamonds from the admin', a.last.me.diamonds === 60 + 5 + 10 + 900);
+check('diamonds from the admin', a.last.me.diamonds === gems + 900);
 await Promise.all([a.next('cfg'), admin('item_save', { keys: ['outfit/sunking'], diamonds: 300 })]);
 check('new price', a.last.cfg.shop.find(i => i.k === 'outfit/sunking').d === 300);
 await Promise.all([a.next('cfg'), admin('event_save', { title: 'Half price', kind: 'sale', value: 50 })]);

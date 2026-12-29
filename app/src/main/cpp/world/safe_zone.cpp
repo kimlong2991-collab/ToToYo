@@ -20,6 +20,14 @@ constexpr Step kPlan[SafeZone::kSteps] = {
 
 }  // namespace
 
+// On a large island the first circles are larger too, and all have a little more time.
+float SafeZone::grow() const {
+    const float more = world_ != nullptr ? world_->scale() - 1.0f : 0.0f;
+    return 1.0f + more * std::max(0.0f, 1.0f - static_cast<float>(step_) / 4.0f);
+}
+
+float SafeZone::timeGrow() const { return world_ != nullptr ? 0.5f + 0.5f * world_->scale() : 1.0f; }
+
 float SafeZone::random() {
     state_ ^= state_ << 13;
     state_ ^= state_ >> 17;
@@ -32,19 +40,19 @@ void SafeZone::start(const WorldMap& world, uint32_t seed) {
     state_ = seed * 2654435761u | 1u;
     step_ = 0;
     shrinking_ = false;
-    now_ = from_ = {0.0f, 0.0f, 430.0f};
-    left_ = kPlan[0].wait;
+    now_ = from_ = {0.0f, 0.0f, 430.0f * world.scale()};
+    left_ = kPlan[0].wait * timeGrow();
     chooseNext();
 }
 
 void SafeZone::chooseNext() {
-    const float radius = kPlan[step_].radius;
+    const float radius = kPlan[step_].radius * grow();
     next_ = {now_.x, now_.z, radius};
     float best = -1e9f;
     for (int i = 0; i < 24; ++i) {
         const float angle = random() * 6.2831853f;
         // The first circle stays away from the coast, later ones may be anywhere in the last.
-        const float reach = std::max(0.0f, std::min(now_.radius, 330.0f) - radius) * std::sqrt(random()) *
+        const float reach = std::max(0.0f, std::min(now_.radius, 330.0f * world_->scale()) - radius) * std::sqrt(random()) *
                             (step_ == 0 ? 0.85f : 0.95f);
         const Circle circle{now_.x + std::cos(angle) * reach, now_.z + std::sin(angle) * reach, radius};
         // The middle is on dry, flat land.
@@ -64,7 +72,7 @@ void SafeZone::update(float stepSeconds) {
     }
     left_ -= stepSeconds;
     if (shrinking_) {
-        const float t = std::clamp(1.0f - left_ / kPlan[step_].shrink, 0.0f, 1.0f);
+        const float t = std::clamp(1.0f - left_ / (kPlan[step_].shrink * timeGrow()), 0.0f, 1.0f);
         now_ = {from_.x + (next_.x - from_.x) * t, from_.z + (next_.z - from_.z) * t,
                 from_.radius + (next_.radius - from_.radius) * t};
     }
@@ -74,14 +82,14 @@ void SafeZone::update(float stepSeconds) {
     if (!shrinking_) {
         shrinking_ = true;
         from_ = now_;
-        left_ = kPlan[step_].shrink;
+        left_ = kPlan[step_].shrink * timeGrow();
         return;
     }
     shrinking_ = false;
     now_ = next_;
     ++step_;
     if (!finished()) {
-        left_ = kPlan[step_].wait;
+        left_ = kPlan[step_].wait * timeGrow();
         chooseNext();
     }
 }

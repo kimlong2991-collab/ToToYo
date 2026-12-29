@@ -5,9 +5,10 @@
 
 namespace totoyo {
 
-// Places for weapons: a large one, a small one, and one for close fights.
-enum class Slot { kMain, kSide, kMelee };
-constexpr std::size_t kSlotCount = 3;
+// Places for weapons: two large ones, a small one, and one for close fights.
+enum class Slot { kMain, kSecond, kSide, kMelee };
+constexpr std::size_t kSlotCount = 4;
+constexpr bool isLarge(Slot slot) { return slot == Slot::kMain || slot == Slot::kSecond; }
 
 enum class Ammo { kLight, kRifle, kShell, kHeavy, kArrow, kCell, kRocket, kNone };
 constexpr std::size_t kAmmoCount = 7;

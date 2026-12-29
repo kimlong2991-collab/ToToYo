@@ -186,7 +186,7 @@ int Content::apply() {
     for (Shelfful<Item>* shelf : {&kOutfits, &kBlades, &kPets, &kSkies, &kPacks, &kDrops, &kHairs}) {
         shelf->reset();
     }
-    maps_ = {MapPlan::lighthouse()};
+    maps_ = ownMaps_;
     setSeasons({});
     int bad = 0;
     if (isOpen()) {
@@ -222,6 +222,15 @@ int Content::apply() {
     }
     LuckyDraw::refresh();
     return bad;
+}
+
+void Content::addOwnMap(const std::vector<uint8_t>& text) {
+    MapPlan plan;
+    if (MapPlan::parse({text.begin(), text.end()}, &plan) && goodId(plan.id)) {
+        ownMaps_.push_back(std::move(plan));
+    } else {
+        LOG_ERROR("A map inside the app is damaged");
+    }
 }
 
 int Content::applyCatalog(const std::string& text) {

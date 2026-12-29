@@ -87,9 +87,15 @@ std::vector<Game::BagTile> Game::bagTiles() const {
     const auto add = [&](BagTab tab, Loot loot) {
         const int count = bag.count(loot);
         if (count > 0 && (bagTab_ == BagTab::kAll || bagTab_ == tab)) {
-            const bool inHands = isGun(loot) && bag.current() == slotOf(loot);
-            const auto gun = static_cast<std::size_t>(isGun(loot) ? bag.gun(slotOf(loot)) : 0);
-            tiles.push_back({BagTile::Kind::kLoot, loot, gun, count, inHands});
+            if (!isGun(loot)) {
+                tiles.push_back({BagTile::Kind::kLoot, loot, 0, count, false});
+                return;
+            }
+            for (const Slot slot : {Slot::kMain, Slot::kSecond, Slot::kSide, Slot::kMelee}) {
+                if (lootOf(slot) == loot && bag.owns(slot)) {
+                    tiles.push_back({BagTile::Kind::kLoot, loot, static_cast<std::size_t>(bag.gun(slot)), 1, bag.current() == slot, slot});
+                }
+            }
         }
     };
     if (bagTab_ == BagTab::kAll) {
@@ -126,7 +132,7 @@ void Game::useBagTile(const BagTile& tile) {
     }
     if (isGun(tile.loot)) {
         bag.stopHealing();
-        bag.select(slotOf(tile.loot));
+        bag.select(tile.slot);
         mixer_.play(Sound::kSwitch);
     } else if (bag.startHealing(tile.loot)) {
         // Healing takes time in the match, so the screen makes way.
@@ -427,6 +433,9 @@ void Game::drawBackpack(Ui& ui) {
         draw.icon(Icon::kTrash, r.x + 52.0f, r.centerY(), 42.0f, ink);
         ui.label(text, r.x + 88.0f, r.centerY(), 32.0f, ink, Align::kLeft, Face::kTitle);
         if (touch.clicked && canDrop) {
+            if (isGun(bagChosen_.loot)) {
+                match_.battle().bag().select(bagChosen_.slot);  // the one that was touched
+            }
             match_.drop(bagChosen_.loot, amount);
         }
     };

@@ -3,13 +3,22 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.16.0.** A match has you and 31 bots. Everybody meets on a waiting island with
+**Version 0.17.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
-follow their team. Solo, duo and squad work. In a match all other players are still bots, with or without a server.
+follow their team. Solo, duo and squad work.
 
 **Online.** With the server from the folder `server` the game has accounts, player IDs, friends (300 at most), invitations and
 parties, events, sales, seasons, diamond packs and an admin page. Money, prizes and rank points are then decided by the server.
+
+**Real players.** With an account START looks for other players of about the same rank on the same map and team size. All meet on the
+waiting island for 25 seconds, and bots fill the free places. The bots are stronger in higher ranks. A party plays as one team. The
+small map shows the ping. Who loses the connection has 25 seconds to come back. Every phone moves its own fighter, one phone moves the
+bots, and the server passes everything on, checks speed, shots and damage for what is possible, and decides place and prizes.
+
+**Maps.** Lighthouse Island and the large Haunted Forest are in the app. The Forest is more than one kilometer wide, with thick woods,
+three mansions with three floors and a haunted house with rooms on four floors. More maps come as downloads.
+
 Without a server, or as a guest, everything is saved on the phone and works offline.
 
 Cars and motorcycles stand near every place and along the roads. Only the player drives, not the
@@ -20,6 +29,7 @@ Things on the ground are picked up from a list. Without a backpack there is spac
 level 1, 2 and 3 for 130, 180 and 250. A round needs 1, a drink 5, a grenade 10 and a medkit 15.
 Backpacks come in eight designs, chosen in the lobby or on the backpack screen.
 
+You carry three guns, two large ones and a pistol, and a blade.
 There are 40 weapons, one for each category, in the sections AR, SMG, SR, DMR, SG, LMG, Pistol,
 Melee, Special and Throw. The ARMORY in the lobby shows all of them. Every one lies on tables on the
 waiting island to try. Weapons with a gold corner only come with falling stars.
@@ -50,7 +60,7 @@ every shot a second one leaps out of the barrel. They are not for sale: they com
 Bronze, Silver, Gold, Platinum, Diamond, Master and Grand Master with three steps each, then Legendary and Conqueror. From Gold on
 a match costs points, so a bad one can take some away. Higher ranks have more light around their badge. A season lasts
 60 days, or as long as a download says. At its end there are diamonds for the best rank, and everybody starts two ranks lower.
-Five titles wait on the rank page. All players except you are bots, so there is no list of the best players of the world.
+Five titles wait on the rank page.
 
 **Diamonds.** They buy special clothes, skins and backpacks in the DIAMOND SHOP and pay for the Diamond Draw. They come from the daily
 gift, wins, new ranks, titles and seasons. With a server the admin

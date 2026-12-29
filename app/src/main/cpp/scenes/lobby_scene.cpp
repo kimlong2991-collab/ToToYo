@@ -234,7 +234,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, const Pet& pet,
             pose.armSwing[1] = 0.75f;
             pose.elbow[1] = 0.95f;
         } else {
-            pose.held = gun.slot == Slot::kMain ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
+            pose.held = isLarge(gun.slot) ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
         }
     }
     // The pet turns with the finger while pets are chosen, the vehicle stands on the other side.

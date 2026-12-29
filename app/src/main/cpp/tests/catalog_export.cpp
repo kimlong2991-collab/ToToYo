@@ -1,17 +1,37 @@
 // Writes everything that is inside the app as a list for the server:
 //   catalog_export > server/src/catalog.json
-// With a file name it checks that this file is up to date.
+//   catalog_export guns > server/src/guns.json
+// With a file name it checks that this file and guns.json beside it are up to date.
 #include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <sstream>
 #include <string>
 
+#include "game/battle.h"
 #include "game/lucky.h"
 
 using namespace totoyo;
 
+// The most that a weapon can do to one fighter: with one hit, in one second, and how far away.
+static std::string guns() {
+    std::ostringstream out;
+    out << "[";
+    for (std::size_t i = 0; i < kGunCount; ++i) {
+        const Gun& gun = kGuns[i];
+        const float hit = gun.damage * static_cast<float>(gun.pellets) * 1.1f * 2.2f + (gun.blast > 0.0f ? gun.damage : 0.0f);
+        const float second = hit * (1.0f + 1.0f / gun.secondsPerShot);
+        out << (i == 0 ? "\n" : ",\n") << R"({"h":)" << static_cast<int>(hit) + 1 << R"(,"m":)" << static_cast<int>(second) + 1 << R"(,"r":)" << static_cast<int>(gun.range + gun.blast) + 1 << "}";
+    }
+    out << "\n]\n";
+    return out.str();
+}
+
 int main(int argc, char** argv) {
+    if (argc > 1 && std::string(argv[1]) == "guns") {
+        std::fputs(guns().c_str(), stdout);
+        return 0;
+    }
     std::ostringstream out;
     out << "[";
     const char* between = "\n";
@@ -38,6 +58,12 @@ int main(int argc, char** argv) {
         return 0;
     }
     std::ifstream file(argv[1], std::ios::binary);
+    const std::string path = argv[1];
+    std::ifstream second(path.substr(0, path.rfind('/') + 1) + "guns.json", std::ios::binary);
+    if (std::string{std::istreambuf_iterator<char>(second), {}} != guns()) {
+        std::fprintf(stderr, "guns.json is old: run catalog_export guns again\n");
+        return 1;
+    }
     if (std::string{std::istreambuf_iterator<char>(file), {}} == out.str()) {
         return 0;
     }

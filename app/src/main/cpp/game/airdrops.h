@@ -33,8 +33,15 @@ public:
 
     void start(uint32_t seed);
     // Tells what happened in this step, and to which drop.
+    // mayOpen: a crate that nobody opens may open by itself here. With other people only one phone does that.
     News update(const WorldMap& world, const SafeZone& zone, Vec3 hero, Battle& battle, float step,
-                std::vector<SoundCue>& cues, std::size_t* which);
+                std::vector<SoundCue>& cues, std::size_t* which, bool mayOpen = true);
+    // Its things come from the phone that opened it.
+    void openedByOther(std::size_t which) {
+        if (which < drops_.size() && !drops_[which].opened()) {
+            drops_[which].openedAt = drops_[which].clock;
+        }
+    }
     const std::vector<Drop>& list() const { return drops_; }
     // Lets the next one fall at once, for tests.
     void hurry() { next_ = 0.0f; }

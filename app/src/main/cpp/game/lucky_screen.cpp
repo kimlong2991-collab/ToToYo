@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "core/number_text.h"
 #include "game/game.h"
 #include "game/shine.h"
 #include "scenes/props.h"
@@ -133,7 +134,7 @@ void Game::drawLucky(Ui& ui) {
     } else {
         draw.icon(Icon::kCoin, money.x + 38.0f, money.centerY(), 42.0f, colors::kGold);
     }
-    ui.label(std::to_string(gemDraw_ ? save_.diamonds : save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
+    ui.label(moneyText(gemDraw_ ? save_.diamonds : save_.coins), money.right() - 26.0f, money.centerY(), 32.0f, colors::kWhite, Align::kRight, Face::kTitle);
 
     const DrawRules now2 = rules(gemDraw_);
     // The best prizes take turns in the middle of the seal.

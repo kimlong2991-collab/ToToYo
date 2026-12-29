@@ -166,6 +166,8 @@ to south (+).
 | Line | Meaning |
 | --- | --- |
 | `seed` | Any number. Another one gives other hills, trees and houses |
+| `size` | 1 is usual, 1.6 is the largest: more than one kilometer. Must stand before `coast`. All distances may then be larger as well |
+| `house_size`, `tree_size` | 1 is usual, up to 1.5 and 2 |
 | `coast` | Distance from the middle to the sea, then how much the coast waves (three numbers) |
 | `hills` | Height of the plain, height of the hills, and where they begin (0 many hills, 0.9 almost none) |
 | `place` | Kind, x, z, size, height above the sea, name. A `town` has two more numbers before the name: houses and floors |
@@ -179,7 +181,7 @@ to south (+).
 | `grass`, `sand`, `road_colors`, `rock`, `mountains` | Two colors each |
 | `grass_grows` | `0` for a desert |
 
-Kinds of places: `town` `harbor` `temple` `camp` `farm` `lighthouse` `signal` `phum` `lake`. Leave some space between them, and
+Kinds of places: `town` `harbor` `temple` `camp` `farm` `lighthouse` `signal` `phum` `lake` `mansion` `haunted` (one haunted house for each map). Leave some space between them, and
 keep them 50 meters away from the sea. Only a harbor belongs to the coast. The game limits everything that would be too much for a phone.
 
 Up to 24 maps, 120 things of each kind and 400 files are possible.

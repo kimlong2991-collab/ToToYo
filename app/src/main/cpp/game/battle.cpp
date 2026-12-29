@@ -414,6 +414,9 @@ void Battle::start(const WorldMap& world, uint32_t seed, bool practice) {
     bag_.setEndless(practice);
     random_ = seed | 1u;
     loot_ = spreadLoot(world, seed);
+    for (std::size_t i = 0; i < loot_.size(); ++i) {
+        loot_[i].id = static_cast<int>(i);
+    }
     for (const WorldMap::Stand& stand : world.targetStands()) {
         Target target;
         target.place = stand.place;
@@ -466,8 +469,8 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
         }
     };
     const int oldPack = item.loot == Loot::kScope ? bag_.scopeLevel() : bag_.packLevel();
-    const Slot slot = slotOf(item.loot);
-    const bool swapped = isGun(item.loot) && bag_.count(item.loot) > 0;
+    const Slot slot = isGun(item.loot) ? bag_.placeFor(item.loot) : Slot::kMain;
+    const bool swapped = isGun(item.loot) && bag_.owns(slot) && bag_.gun(slot) != kFistsId;
     const int oldGun = bag_.gun(slot);
     const int oldLoaded = bag_.loaded(slot);
     const int taken = bag_.take(item.loot, item.amount, item.gun);
@@ -480,6 +483,7 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
         return;
     }
     cues.push_back({Sound::kPickup, 0.9f, false, {}});
+    lootChanges_.push_back(id);
     picked_ = true;
     flying_.push_back({item.loot, item.amount, item.place, 0.0f, item.gun});
     if (item.loot == Loot::kBackpack || item.loot == Loot::kScope) {
@@ -511,7 +515,7 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
 bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float heading,
                   std::vector<SoundCue>& cues) {
     const bool weapon = isGun(loot);
-    const int gun = weapon ? bag_.gun(slotOf(loot)) : -1;
+    const int gun = weapon ? bag_.gun(bag_.placeOf(loot)) : -1;
     const int given = bag_.drop(loot, amount);
     if (given < 0 || (given == 0 && !weapon)) {
         return false;
@@ -530,11 +534,13 @@ bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float
             LootItem& item = loot_[id];
             if (!item.taken && item.loot == loot) {
                 item.amount += given;
+                lootChanges_.push_back(id);
                 return true;
             }
         }
     }
     loot_.push_back({loot, given, place, false, gun});
+    lootChanges_.push_back(loot_.size() - 1);
     lookAround(world, feet);
     return true;
 }
@@ -700,6 +706,9 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
                     std::vector<SoundCue>& cues) {
     const Gun& gun = gunOf(id);
     const bool melee = gun.fire == Fire::kMelee;
+    if (owned(by)) {
+        deeds_.push_back({by, id, melee ? from : muzzle, way});
+    }
     // Shots of others are heard from far away. Bows and knives are quiet.
     const bool quiet = gun.sound == GunSound::kBow || gun.sound == GunSound::kThrow || melee;
     cues.push_back({id == kFistsId ? Sound::kPunch : soundOf(gun), by == 0 ? (gun.shot == Shot::kBeam ? 0.45f : melee ? 0.8f : 1.0f) : quiet ? 0.8f : 2.2f,
@@ -1027,6 +1036,9 @@ void Battle::updateFields(const WorldMap& world, float step, std::vector<SoundCu
             continue;
         }
         field.tick -= kTick;
+        if (!owned(field.by)) {
+            continue;
+        }
         for (std::size_t i = 0; i < bodies_.size(); ++i) {
             const Body& body = bodies_[i];
             const Vec3 middle = mix(body.feet, body.head, 0.55f);
@@ -1125,8 +1137,25 @@ Battle::Touch Battle::firstTouch(const WorldMap& world, int by, Vec3 from, Vec3 
     return touch;
 }
 
+void Battle::setLoot(const LootItem& item) {
+    const auto known = std::find_if(loot_.begin(), loot_.end(), [&](const LootItem& i) { return i.id == item.id; });
+    if (known != loot_.end()) {
+        *known = item;
+    } else if (!item.taken && loot_.size() < 6000) {
+        loot_.push_back(item);
+    }
+}
+
+void Battle::hurtBy(const Hit& hit, std::vector<SoundCue>& cues) {
+    if (!practice_) {
+        lastHurtBy_ = hit.by;
+        lastHurt_ = hit;
+        hurtPlayer(hit.damage, cues);
+    }
+}
+
 void Battle::hitBody(const Hit& hit, std::vector<SoundCue>& cues) {
-    if (practice_) {
+    if (practice_ || !owned(hit.by)) {
         return;
     }
     if (hit.victim == 0) {
@@ -1189,6 +1218,9 @@ bool Battle::shoot(const WorldMap& world, int by, int gun, Vec3 from, Vec3 way, 
 
 void Battle::throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues) {
     grenades_.push_back({by, from + look * 0.35f, throwVelocity(look), kFuse, 0.0f});
+    if (owned(by)) {
+        deeds_.push_back({by, -1, from, look});
+    }
     cues.push_back({Sound::kThrow, 0.8f, true, from});
 }
 
@@ -1198,13 +1230,15 @@ int Battle::give(std::size_t id, Inventory* bag) {
         return 0;
     }
     const int old = item.loot == Loot::kScope ? bag->scopeLevel() : bag->packLevel();
-    const bool swapped = isGun(item.loot) && bag->count(item.loot) > 0;
-    const int oldGun = bag->gun(slotOf(item.loot));
-    const int oldLoaded = bag->loaded(slotOf(item.loot));
+    const Slot slot = isGun(item.loot) ? bag->placeFor(item.loot) : Slot::kMain;
+    const bool swapped = isGun(item.loot) && bag->owns(slot) && bag->gun(slot) != kFistsId;
+    const int oldGun = bag->gun(slot);
+    const int oldLoaded = bag->loaded(slot);
     const int taken = bag->take(item.loot, item.amount, item.gun);
     if (taken == 0) {
         return 0;
     }
+    lootChanges_.push_back(id);
     if (item.loot == Loot::kBackpack || item.loot == Loot::kScope) {
         item.taken = old == 0;
         item.amount = old > 0 ? old : item.amount;
@@ -1277,7 +1311,7 @@ void Battle::explode(const WorldMap& world, int by, int gun, Vec3 place, const B
     }
     const float own = damageAt(input.feet + Vec3{0.0f, 0.7f, 0.0f});
     const bool friendly = !bodies_.empty() && by > 0 && bodies_[static_cast<std::size_t>(by)].team == bodies_[0].team;
-    if (own > 0.0f && !friendly && !practice_) {
+    if (own > 0.0f && !friendly && !practice_ && owned(by)) {
         lastHurtBy_ = by;
         lastHurt_ = {by, 0, own, false, from, gun, true};
         hurtPlayer(by == 0 ? own : own * botDamage_, cues);
@@ -1440,6 +1474,7 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
         if (input.throwGrenade) {
             if (bag_.useGrenade()) {
                 grenades_.push_back({0, place, velocity, kFuse, 0.0f});
+                deeds_.push_back({0, -1, input.chest, input.look});
                 thrown_ = true;
                 cues.push_back({Sound::kThrow, 0.8f, false, {}});
             }

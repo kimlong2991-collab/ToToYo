@@ -14,9 +14,9 @@ constexpr int kMapPixels = 512;
 }  // namespace
 
 void WorldView::buildPiece(const WorldMap& world, int column, int row) {
-    Piece& piece = pieces_[static_cast<std::size_t>(row * kPieces + column)];
-    const float x0 = static_cast<float>(column) * kPieceSize - WorldMap::kHalfSize;
-    const float z0 = static_cast<float>(row) * kPieceSize - WorldMap::kHalfSize;
+    Piece& piece = pieces_[static_cast<std::size_t>(row * side_ + column)];
+    const float x0 = static_cast<float>(column) * kPieceSize - world.halfSize();
+    const float z0 = static_cast<float>(row) * kPieceSize - world.halfSize();
     const float x1 = x0 + kPieceSize;
     const float z1 = z0 + kPieceSize;
 
@@ -25,9 +25,9 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     const auto corner = [&](int c, int r) {
         const int gridColumn = column * kCellsPerPiece + c;
         const int gridRow = row * kCellsPerPiece + r;
-        return Vec3{static_cast<float>(gridColumn) * WorldMap::kCell - WorldMap::kHalfSize,
+        return Vec3{static_cast<float>(gridColumn) * WorldMap::kCell - world.halfSize(),
                     world.cornerHeight(gridColumn, gridRow),
-                    static_cast<float>(gridRow) * WorldMap::kCell - WorldMap::kHalfSize};
+                    static_cast<float>(gridRow) * WorldMap::kCell - world.halfSize()};
     };
     for (int r = 0; r <= kCellsPerPiece; ++r) {
         for (int c = 0; c <= kCellsPerPiece; ++c) {
@@ -287,12 +287,13 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
 
 void WorldView::buildMapPicture(const WorldMap& world) {
     std::vector<uint8_t> pixels(static_cast<std::size_t>(kMapPixels * kMapPixels * 3));
-    constexpr float kMeters = WorldMap::kHalfSize * 2.0f / kMapPixels;
+    const float half = world.halfSize();
+    const float kMeters = half * 2.0f / kMapPixels;
     const Vec3 sun = normalize({-1.0f, 1.4f, -1.0f});
     for (int row = 0; row < kMapPixels; ++row) {
         for (int column = 0; column < kMapPixels; ++column) {
-            const float x = (static_cast<float>(column) + 0.5f) * kMeters - WorldMap::kHalfSize;
-            const float z = (static_cast<float>(row) + 0.5f) * kMeters - WorldMap::kHalfSize;
+            const float x = (static_cast<float>(column) + 0.5f) * kMeters - world.halfSize();
+            const float z = (static_cast<float>(row) + 0.5f) * kMeters - world.halfSize();
             const float height = world.groundAt(x, z);
             Color color = world.groundColor(x, z);
             if (height < 0.0f) {
@@ -307,8 +308,8 @@ void WorldView::buildMapPicture(const WorldMap& world) {
         }
     }
     const auto fill = [&](Vec3 low, Vec3 high, Color color) {
-        const auto pixel = [](float at) {
-            return std::clamp(static_cast<int>((at + WorldMap::kHalfSize) / kMeters), 0, kMapPixels - 1);
+        const auto pixel = [&](float at) {
+            return std::clamp(static_cast<int>((at + world.halfSize()) / kMeters), 0, kMapPixels - 1);
         };
         for (int row = pixel(low.z); row <= pixel(high.z); ++row) {
             for (int column = pixel(low.x); column <= pixel(high.x); ++column) {
@@ -328,6 +329,10 @@ void WorldView::buildMapPicture(const WorldMap& world) {
     for (const Building& building : world.buildings()) {
         fill(building.low, building.high, building.roof);
     }
+    for (const Landmark& m : world.models()) {
+        fill(m.place - Vec3{9.5f, 0.0f, 10.0f}, m.place + Vec3{11.5f, 0.0f, 8.5f}, rgb(0x2C3A58));
+        fill(m.place - Vec3{9.5f, 0.0f, 6.5f}, m.place + Vec3{-2.5f, 0.0f, 0.7f}, rgb(0xE08A2C));
+    }
     glGenTextures(1, &mapPicture_);
     glBindTexture(GL_TEXTURE_2D, mapPicture_);
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
@@ -341,7 +346,7 @@ void WorldView::buildMapPicture(const WorldMap& world) {
 }
 
 void WorldView::buildGroundPictures(const WorldMap& world) {
-    constexpr int kCorners = WorldMap::kCells + 1;
+    const int kCorners = world.cells() + 1;
     std::vector<float> heights;
     heights.reserve(static_cast<std::size_t>(kCorners * kCorners));
     for (int row = 0; row < kCorners; ++row) {
@@ -363,12 +368,12 @@ void WorldView::buildGroundPictures(const WorldMap& world) {
     finish();
 
     // Color of the ground and, in alpha, where grass grows.
-    constexpr int kSize = WorldMap::kCells * 4;  // one meter per pixel
+    const int kSize = world.cells() * 4;  // one meter per pixel
     std::vector<uint8_t> cover(static_cast<std::size_t>(kSize * kSize * 4));
     for (int row = 0; row < kSize; ++row) {
         for (int column = 0; column < kSize; ++column) {
-            const float x = static_cast<float>(column) + 0.5f - WorldMap::kHalfSize;
-            const float z = static_cast<float>(row) + 0.5f - WorldMap::kHalfSize;
+            const float x = static_cast<float>(column) + 0.5f - world.halfSize();
+            const float z = static_cast<float>(row) + 0.5f - world.halfSize();
             const Color color = world.groundColor(x, z);
             uint8_t* p = &cover[static_cast<std::size_t>((row * kSize + column) * 4)];
             p[0] = color.r;
@@ -378,8 +383,8 @@ void WorldView::buildGroundPictures(const WorldMap& world) {
         }
     }
     const auto clear = [&](Vec3 low, Vec3 high) {
-        const auto pixel = [](float at) {
-            return std::clamp(static_cast<int>(at + WorldMap::kHalfSize), 0, kSize - 1);
+        const auto pixel = [&](float at) {
+            return std::clamp(static_cast<int>(at + world.halfSize()), 0, kSize - 1);
         };
         for (int row = pixel(low.z - 0.4f); row <= pixel(high.z + 0.4f); ++row) {
             for (int column = pixel(low.x - 0.4f); column <= pixel(high.x + 0.4f); ++column) {
@@ -403,8 +408,8 @@ void WorldView::buildGroundPictures(const WorldMap& world) {
     glBindTexture(GL_TEXTURE_2D, ground_.cover);
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, cover.data());
     finish();
-    ground_.halfSize = WorldMap::kHalfSize;
-    ground_.heightCells = static_cast<float>(WorldMap::kCells);
+    ground_.halfSize = world.halfSize();
+    ground_.heightCells = static_cast<float>(world.cells());
 }
 
 void WorldView::buildMountains(const MapPlan& plan) {
@@ -446,15 +451,16 @@ void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye) const {
 
 bool WorldView::buildSome(const WorldMap& world, int pieces) {
     if (next_ == 0) {
-        pieces_ = std::vector<Piece>(static_cast<std::size_t>(kPieces * kPieces));
+        side_ = world.cells() / kCellsPerPiece;
+        pieces_ = std::vector<Piece>(static_cast<std::size_t>(side_ * side_));
         buildMapPicture(world);
         buildGroundPictures(world);
         buildMountains(world.plan());
     }
-    for (int i = 0; i < pieces && next_ < kPieces * kPieces; ++i, ++next_) {
-        buildPiece(world, next_ % kPieces, next_ / kPieces);
+    for (int i = 0; i < pieces && next_ < side_ * side_; ++i, ++next_) {
+        buildPiece(world, next_ % side_, next_ / side_);
     }
-    return next_ == kPieces * kPieces;
+    return next_ == side_ * side_;
 }
 
 void WorldView::destroy() {

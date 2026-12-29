@@ -2,10 +2,12 @@
 use crate::content::Content;
 use crate::crypt;
 use crate::json::J;
+use crate::room::{Chair, SharedRoom};
 use crate::store::Db;
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::net::TcpStream;
 use std::sync::mpsc::SyncSender;
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const MOST_FRIENDS: usize = 300;
@@ -154,6 +156,7 @@ impl User {
 
 pub enum Out {
     Text(String),
+    Data(Arc<Vec<u8>>), // a finished frame
     Pong(Vec<u8>),
     Close(String), // the last message
 }
@@ -166,6 +169,8 @@ pub struct Link {
     pub in_match: bool,
     pub ip: String,
     pub ping: i64,
+    pub chair: Chair,
+    pub wears: String, // clothes that others see in a match
 }
 
 pub struct Party {
@@ -208,6 +213,8 @@ pub struct State {
     pub parties: HashMap<u32, Party>,
     pub party_of: HashMap<u32, u32>,
     pub invites: HashMap<(u32, u32), i64>, // from, to
+    pub rooms: Vec<SharedRoom>,
+    pub seats: HashMap<u32, (SharedRoom, usize)>, // player to match
     pub cfg: J,
     pub items: BTreeMap<String, Item>,
     pub content: Content,
@@ -267,6 +274,8 @@ impl State {
             parties: HashMap::new(),
             party_of: HashMap::new(),
             invites: HashMap::new(),
+            rooms: Vec::new(),
+            seats: HashMap::new(),
             cfg,
             items: BTreeMap::new(),
             content,

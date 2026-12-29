@@ -7,6 +7,7 @@
 #include "audio/sounds.h"
 #include "game/battle.h"
 #include "game/inventory.h"
+#include "game/net_play.h"
 #include "scenes/hero_motion.h"
 #include "world/navigation.h"
 #include "world/player.h"
@@ -37,6 +38,9 @@ struct Bot {
     int kills = 0;
     float yaw = 0.0f;        // where it looks and aims
     float pitch = 0.0f;
+    bool human = false;      // a real player somewhere else
+    bool remote = false;     // another phone moves it
+    int driving = 0;         // 1 a car, 2 a motorcycle
 
     Vec3 eye() const { return body.position() + Vec3{0.0f, body.height() - 0.18f, 0.0f}; }
     Vec3 chest() const {
@@ -46,7 +50,7 @@ struct Bot {
     }
     // Fired a moment ago, so others can hear where it is.
     bool loud() const { return sinceShot < 1.8f; }
-    bool armed() const { return bag.owns(Slot::kMain) || bag.owns(Slot::kSide); }
+    bool armed() const { return bag.owns(Slot::kMain) || bag.owns(Slot::kSecond) || bag.owns(Slot::kSide); }
     // Runs so that others can hear the steps.
     bool loudSteps() const { return body.travel() == Travel::kGround && body.speed() > 3.2f && body.stance() == Stance::kStand; }
 
@@ -93,6 +97,13 @@ private:
     bool punched = false;
     bool picked = false;
     bool thrown = false;
+    // Seen from another phone.
+    bool shownAiming = false;
+    int shownHealing = 0;
+    float shownReload = 0.0f;
+    bool shotSeen = false;
+    bool punchSeen = false;
+    bool throwSeen = false;
 };
 
 // All bots of a match. The player is fighter number 0, bot i is number i + 1.
@@ -112,6 +123,16 @@ public:
 
     // Chooses names, looks, teams and skills.
     void gather(uint32_t seed, int teamSize, BotLevel level);
+    // The same for a match of real players: all phones get the same bots in the same slots.
+    void gather(const NetPlay& net);
+    // Bot number i is where another phone says, or falls back into the hands of this one.
+    void mirror(std::size_t i, const NetRecord& record, float stepSeconds);
+    void takeOver(std::size_t i);
+    // Another phone fired with it.
+    void noteShot(std::size_t i, bool melee, bool grenade);
+    void setDown(std::size_t i);
+    // Lets everything that somebody carried fall to the ground.
+    static void leaveThings(const Inventory& bag, Vec3 feet, const WorldMap& world, Battle& battle);
     // They come to the waiting island one after another.
     void goWaiting(const Scene& scene, float secondsToJoin);
     void boardPlane(const Scene& scene, const Flight& flight);
@@ -152,6 +173,9 @@ private:
         bool there = false;
     };
     Enemy enemy(const Scene& scene, int number) const;
+
+    // A new match keeps only who they are.
+    static Bot reborn(const Bot& bot);
 
     std::vector<Bot> bots_;
     BotLevel level_ = BotLevel::kNormal;

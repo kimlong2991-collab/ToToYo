@@ -2,6 +2,7 @@
 use crate::crypt;
 use crate::json::J;
 use crate::rank;
+use crate::room::{self, Done, Room, SharedRoom};
 use crate::state::*;
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -256,6 +257,14 @@ fn enter(s: &mut State, link: u64, id: u32, token: Option<String>) {
         s.send_link(link, &message("season").with("number", number).with("best", best).with("diamonds", gems));
     }
     tell_friends(s, id);
+    // The match of this player still runs.
+    if let Some((shared, slot)) = s.seats.get(&id).cloned() {
+        if let Some(l) = s.links.get_mut(&link) {
+            *l.chair.lock().unwrap_or_else(|e| e.into_inner()) = Some((shared.clone(), slot));
+            l.in_match = true;
+            room::open(&shared).back(slot, l.tx.clone());
+        }
+    }
 }
 
 /// Players who are online when a new season begins.
@@ -320,13 +329,132 @@ pub fn gone(s: &mut State, link: u64) {
                 u.seen = now();
             }
             s.save(id);
+            if let Some((shared, slot)) = s.seats.get(&id) {
+                room::open(shared).away(*slot);
+            }
             leave_party(s, id);
             tell_friends(s, id);
         }
     }
 }
 
+/// Out of the match, back in the lobby or gone for good.
+fn leave_room(s: &mut State, id: u32) {
+    if let Some((shared, slot)) = s.seats.remove(&id) {
+        room::open(&shared).leave(slot);
+    }
+    if let Some(l) = s.online.get(&id).and_then(|l| s.links.get(l)) {
+        *l.chair.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+}
+pub fn close_room(s: &mut State, shared: &SharedRoom) {
+    s.rooms.retain(|r| !Arc::ptr_eq(r, shared));
+    let users: Vec<u32> = s.seats.iter().filter(|(_, (r, _))| Arc::ptr_eq(r, shared)).map(|(u, _)| *u).collect();
+    for u in users {
+        leave_room(s, u);
+    }
+}
+/// The server counts a match of real players by itself.
+pub fn match_over(s: &mut State, d: Done) {
+    if s.users.contains_key(&d.user) {
+        let reply = pay_match(s, d.user, d.report, d.left);
+        s.send(d.user, &me_message(s, d.user));
+        s.send(d.user, &reply);
+    }
+}
+
+/// Looks for a match. The leader brings the whole party.
+fn find_match(s: &mut State, me: u32, m: &J) -> Result<Option<J>, String> {
+    let (team, map, key) = room::wish(m).ok_or("Please update the game to play with others.")?;
+    let mut group = vec![me];
+    if let Some(p) = s.party_of.get(&me).and_then(|p| s.parties.get(p)) {
+        if p.leader != me {
+            return Err("The leader of your party starts the match.".into());
+        }
+        // Friends who are still in a match stay there.
+        group.extend(p.members.iter().filter(|id| **id != me && s.online.get(*id).and_then(|l| s.links.get(l)).map_or(false, |l| !l.in_match)));
+    }
+    if group.len() > team {
+        return Err(if group.len() == 2 { "Choose Duo or Squad for your party." } else { "Choose Squad for your party." }.into());
+    }
+    for id in &group {
+        leave_room(s, *id);
+    }
+    let points = s.users[&me].points;
+    let my_rank = rank::rank_of(rank::level_for(points));
+    // With few players online everybody plays together. With many, only ranks that are close.
+    let far = if s.online.len() < 60 { 9 } else { 2 };
+    let mut best: Option<(i64, SharedRoom, usize)> = None;
+    for shared in &s.rooms {
+        let r = room::open(shared);
+        if r.key != key {
+            continue;
+        }
+        let gap = (rank::rank_of(rank::level_for(r.average())) - my_rank).abs();
+        if let Some(t) = r.free_team(group.len()) {
+            // Waiting makes it easier.
+            if gap <= far + r.age() / 8_000 && best.as_ref().map_or(true, |b| gap < b.0) {
+                best = Some((gap, shared.clone(), t));
+            }
+        }
+    }
+    let (shared, place) = match best {
+        Some((_, r, t)) => (r, t),
+        None => {
+            if s.rooms.len() >= 2_000 {
+                return Err("The server is full. Try again in a minute.".into());
+            }
+            s.next += 1;
+            let shared: SharedRoom = Arc::new(Mutex::new(Room::new(s.next as u32, &key, &map, team, points)));
+            s.rooms.push(shared.clone());
+            (shared, 0)
+        }
+    };
+    let mut r = room::open(&shared);
+    for id in group {
+        let link = s.online[&id];
+        let l = s.links.get_mut(&link).ok_or("")?;
+        let slot = r.sit(place, room::guest(l, &s.users[&id]));
+        *l.chair.lock().unwrap_or_else(|e| e.into_inner()) = Some((shared.clone(), slot));
+        l.in_match = true;
+        s.seats.insert(id, (shared.clone(), slot));
+    }
+    r.tell_seats();
+    Ok(None)
+}
+
+/// Players who may become friends: friends of friends first, then those with a rank close to the own one.
+fn suggest(s: &State, me: u32) -> J {
+    let u = &s.users[&me];
+    let known = |id: &u32| *id == me || u.friends.contains(id) || u.asks.contains(id) || u.asked.contains(id);
+    let mut shared: std::collections::HashMap<u32, i64> = std::collections::HashMap::new();
+    for f in u.friends.iter().filter_map(|f| s.users.get(f)) {
+        for id in f.friends.iter().filter(|id| !known(id)) {
+            *shared.entry(*id).or_insert(0) += 1;
+        }
+    }
+    let mut all: Vec<(i64, u32)> = Vec::new();
+    for id in shared.keys().chain(s.online.keys()).filter(|id| !known(id)) {
+        if let Some(o) = s.users.get(id) {
+            if o.ban.is_some() || o.friends.len() >= MOST_FRIENDS || o.asks.len() >= 100 {
+                continue;
+            }
+            let common = shared.get(id).copied().unwrap_or(0).min(20);
+            let gap = (rank::level_for(o.points) - rank::level_for(u.points)).abs();
+            let here = s.online.contains_key(id) as i64;
+            // A little luck, so that REFRESH shows others.
+            all.push((-common * 6 - here * 25 + gap * 2 + crypt::random_below(12) as i64, *id));
+        }
+    }
+    all.sort_unstable();
+    all.dedup_by_key(|a| a.1);
+    all.truncate(8);
+    let list = all.iter().filter_map(|(_, id)| Some(friend(s, *id)?.with("common", shared.get(id).copied().unwrap_or(0)))).collect::<Vec<_>>();
+    message("suggest").with("list", list)
+}
+
 pub fn delete_user(s: &mut State, id: u32) {
+    leave_room(s, id);
     if let Some(link) = s.online.remove(&id) {
         if let Some(l) = s.links.get_mut(&link) {
             l.user = None;
@@ -445,8 +573,10 @@ fn buy(s: &mut State, id: u32, m: &J) -> Result<J, String> {
 
 fn finish_match(s: &mut State, id: u32, m: &J) -> Result<J, String> {
     let at = now();
-    let today = s.today(at);
-    let (more_points, more_coins, win_gems) = (s.event("points", 100), s.event("coins", 100), s.cfg.int("winDiamonds"));
+    // A match with others is counted by the room.
+    if s.seats.contains_key(&id) {
+        return Err("This match is counted already.".into());
+    }
     let u = s.users.get_mut(&id).ok_or("")?;
     let span = (at - u.started) / 1000;
     if u.started == 0 {
@@ -467,7 +597,14 @@ fn finish_match(s: &mut State, id: u32, m: &J) -> Result<J, String> {
         println!("strange match of {}: {} after {}s", id, m.text(), span);
         return Err("This match does not count.".into());
     }
-    let left = m.on("left");
+    Ok(pay_match(s, id, r, m.on("left")))
+}
+
+/// Coins, diamonds and points for a match.
+fn pay_match(s: &mut State, id: u32, r: rank::Report, left: bool) -> J {
+    let today = s.today(now());
+    let (more_points, more_coins, win_gems) = (s.event("points", 100), s.event("coins", 100), s.cfg.int("winDiamonds"));
+    let u = s.users.get_mut(&id).expect("checked by the caller");
     let mut coins = if left { 0 } else { (20 + r.kills * 25 + (r.teams - r.rank) * 4 + if r.won { 200 } else { 0 }) * more_coins / 100 };
     u.all_matches += 1;
     let mut gems = 0;
@@ -500,7 +637,7 @@ fn finish_match(s: &mut State, id: u32, m: &J) -> Result<J, String> {
         .with("event", p.event);
     s.save(id);
     s.count("matches", 1);
-    Ok(reply)
+    reply
 }
 
 fn order(s: &mut State, id: u32, m: &J) -> Result<J, String> {
@@ -674,6 +811,7 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
                 u.seen = now();
             }
             s.save(me);
+            leave_room(s, me);
             leave_party(s, me);
             s.online.remove(&me);
             if let Some(l) = s.links.get_mut(&link) {
@@ -750,6 +888,7 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
             Ok(None)
         }
         "lobby" => {
+            leave_room(s, me);
             if let Some(l) = s.links.get_mut(&link) {
                 l.in_match = false;
             }
@@ -758,6 +897,29 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
                 tell_party(s, *p);
             }
             Ok(None)
+        }
+        "find" => {
+            if let Some(l) = s.links.get_mut(&link) {
+                l.wears = m.str("wears").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
+            }
+            if s.may("find", &me.to_string(), 20, 60_000) {
+                find_match(s, me, &m)
+            } else {
+                Err("Too many tries. Wait a moment.".into())
+            }
+        }
+        "wears" => {
+            if let Some(l) = s.links.get_mut(&link) {
+                l.wears = m.str("wears").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
+            }
+            Ok(None)
+        }
+        "suggest" => {
+            if s.may("suggest", &me.to_string(), 20, 60_000) {
+                Ok(Some(suggest(s, me)))
+            } else {
+                Ok(None)
+            }
         }
         "match" => {
             money = true;

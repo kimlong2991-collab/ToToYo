@@ -8,6 +8,7 @@ mod crypt;
 mod json;
 mod play;
 mod rank;
+mod room;
 mod state;
 mod store;
 mod web;
@@ -40,6 +41,12 @@ impl Drop for Place {
 fn writer(mut stream: TcpStream, from: Receiver<Out>) {
     for out in from {
         let (frame, last) = match out {
+            Out::Data(frame) => {
+                if stream.write_all(&frame).is_err() {
+                    break;
+                }
+                continue;
+            }
             Out::Text(text) => (web::frame(1, text.as_bytes()), false),
             Out::Pong(data) => (web::frame(10, &data), false),
             Out::Close(text) => {
@@ -73,11 +80,12 @@ fn play_socket(shared: &Shared, mut request: Request) -> io::Result<()> {
     let out = stream.try_clone()?;
     thread::Builder::new().stack_size(64 * 1024).spawn(move || writer(out, rx))?;
     let link;
+    let chair = room::Chair::default();
     {
         let mut s = locked(shared);
         s.next += 1;
         link = s.next;
-        s.links.insert(link, Link { tx: tx.clone(), stream: Some(stream), user: None, in_match: false, ip: ip.clone(), ping: 0 });
+        s.links.insert(link, Link { tx: tx.clone(), stream: Some(stream), user: None, in_match: false, ip: ip.clone(), ping: 0, chair: chair.clone(), wears: String::new() });
         s.send_link(link, &play::cfg_message(&s));
         let n = s.links.len();
         s.send_link(link, &J::obj().with("t", "n").with("n", n));
@@ -85,6 +93,9 @@ fn play_socket(shared: &Shared, mut request: Request) -> io::Result<()> {
     // 40 messages at once, then 12 each second. More is no player.
     let mut room = 40.0_f64;
     let mut before = std::time::Instant::now();
+    // A match needs more: places 12 times each second, shots, and all bots if this phone hosts them.
+    let mut frames = 300.0_f64;
+    let mut frames_before = before;
     loop {
         match web::read_message(&mut request.reader) {
             Ok(Incoming::Text(text)) => {
@@ -94,6 +105,17 @@ fn play_socket(shared: &Shared, mut request: Request) -> io::Result<()> {
                     break;
                 }
                 play::handle(shared, link, &ip, &text);
+            }
+            Ok(Incoming::Data(data)) => {
+                let since = std::mem::replace(&mut frames_before, std::time::Instant::now()).elapsed().as_secs_f64();
+                frames = (frames + since * 180.0).min(300.0) - 1.0;
+                if frames < 0.0 {
+                    break;
+                }
+                let seat = chair.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                if let Some((room, slot)) = seat {
+                    room::open(&room).take(slot, &data);
+                }
             }
             Ok(Incoming::Ping(data)) => {
                 let _ = tx.try_send(Out::Pong(data));
@@ -155,6 +177,30 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
         return send_file(shared, &mut request, name);
     }
     request.answer(404, "text/plain", "", b"Not found")
+}
+
+/// Keeps all matches going.
+fn matches(shared: Shared) {
+    loop {
+        thread::sleep(Duration::from_millis(66));
+        let rooms = locked(&shared).rooms.clone();
+        for shared_room in rooms {
+            let (done, over) = {
+                let mut r = room::open(&shared_room);
+                let done = r.tick();
+                (done, r.over)
+            };
+            if !done.is_empty() || over {
+                let mut s = locked(&shared);
+                for d in done {
+                    play::match_over(&mut s, d);
+                }
+                if over {
+                    play::close_room(&mut s, &shared_room);
+                }
+            }
+        }
+    }
 }
 
 /// Prices, events and dates change by time as well, so all phones hear about it.
@@ -243,6 +289,8 @@ fn main() -> io::Result<()> {
     println!("Listening on {}", listen);
     let ticking = shared.clone();
     thread::spawn(move || clock(ticking));
+    let playing = shared.clone();
+    thread::spawn(move || matches(playing));
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(s) => s,

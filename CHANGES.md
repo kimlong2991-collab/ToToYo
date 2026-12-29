@@ -1,5 +1,24 @@
 # Changes
 
+## 0.17.0
+
+- New: matches with real players and bots together, by rank. Needs the new server. Without it everybody plays with bots as before.
+- New: ping (ms) beside the small map during a match, and a message when the connection is lost.
+- New: three guns: two large ones and a pistol.
+- New map in the app: Haunted Forest, 1.6 times as wide as the old island. Haunted house with rooms on four floors, three mansions with three floors, larger houses and trees.
+- New parachute: a wing with thirteen cells, ribs, lines and slider. It opens, swings, leans into curves and falls down after the landing. Five colors.
+- New: "Players you may know" on the friends page.
+- New: red dots on new things: shop, draws, events, clothes, skins, maps.
+- Fixed: large numbers of coins and diamonds have room everywhere (123.4K, 1.23M).
+- Maps can have `size`, `house_size` and `tree_size`, and the places `mansion` and `haunted`.
+
+**New files:** `game/net_play.*`, `game/match_net.cpp`, `game/play_online.cpp`, `core/number_text.h`, `assets/maps/forest.*`,
+`assets/models/haunted.glb`, `tools/make_haunted_house.py`, `server/src/room.rs`, `server/src/guns.json`.
+
+**Changed files:** `world/*` (size of the island, new houses), `game/match.*`, `battle.*`, `bots.*`, `inventory.*`, `airdrops.*`, `weapons.h`,
+`backpack_screen.cpp`, `lobby_screen.cpp`, `skins_screen.cpp`, `shop_screen.cpp`, `lucky_screen.cpp`, `online*`, `account.cpp`, `content.*`,
+`game.*`, `screens.cpp`, `scenes/props.cpp`, `ui/match_controls.h`, `OnlineSocket.kt`, `server/src/{main,play,state,web}.rs`, the tests.
+
 ## 0.16.0
 
 **Online**

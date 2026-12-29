@@ -159,7 +159,7 @@ class OnlineSocket(
                     val wait = next - System.nanoTime()
                     val message = if (wait > 0) queue.poll(wait, TimeUnit.NANOSECONDS) else null
                     if (message != null) {
-                        output.write(frame(TEXT, message))
+                        output.write(frame(kindOf(message), message))
                     } else if (System.nanoTime() >= next) {
                         next = System.nanoTime() + PING_NANOS
                         pingAt = System.nanoTime()
@@ -190,6 +190,7 @@ class OnlineSocket(
                 } else {
                     onMessage(data)
                 }
+                BINARY -> onMessage(data)
                 CLOSE -> throw EOFException()
                 PING, PONG -> Unit
                 else -> throw IOException("strange message")
@@ -204,12 +205,16 @@ class OnlineSocket(
         const val OPEN = 2
 
         private const val TEXT = 1
+        private const val BINARY = 2
         private const val CLOSE = 8
         private const val PING = 9
         private const val PONG = 10
         private const val LONGEST = 1L shl 20
         private const val PING_NANOS = 3_000_000_000L
         private val RANDOM = SecureRandom()
+
+        /** Everything that happens in a match is short binary messages. They start with a number below 32, text starts with "{". */
+        fun kindOf(message: ByteArray): Int = if (message.isNotEmpty() && message[0] in 0..31) BINARY else TEXT
 
         /** Messages of a phone must be masked, says the standard. */
         fun frame(code: Int, data: ByteArray): ByteArray {

@@ -329,6 +329,9 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     // Friends: say yes, invite.
     player.tap(left + 205.0f, 486.0f);
     CHECK(game.popup() == Popup::kFriends);
+    CHECK(host.hasSent("suggest"));
+    answer({R"({"t":"suggest","list":[{"id":55556666,"name":"Sokha","on":1,"seen":0,"points":1500,"common":3},{"id":77778888,"name":"Vanna","on":0,"seen":0,"points":90,"common":0}]})"});
+    CHECK(game.online().suggested().size() == 2);
     player.picture("63-friends");
     host.sent.clear();
     player.tap(-216.0f, 386.0f);
@@ -366,19 +369,29 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     answer({R"({"t":"orders","list":[{"code":"ABCD2345","diamonds":100,"price":0.99,"currency":"USD","state":"waiting","time":0}]})", R"({"t":"order","code":"ABCD2345"})"});
     player.picture("68-order");
     close();
-    // A match is told to the server, and only the server counts it.
+    // Numbers of any size have room.
+    answer({R"({"t":"me","id":20024792,"name":"dara7","coins":987654321,"diamonds":12345678,"owned":[],"season":1,"points":0,"best":0,"matches":0,"wins":0,"kills":0,"allWins":0,"past":{},"giftDay":0,"freeDay":0,"since0":0,"since1":0,"claimed":[]})"});
+    CHECK(game.save().coins == 987654321);
+    player.wait(0.4f);
+    player.picture("69-rich");
+    // START looks for other players on the server. It answers with a room.
+    answer({R"({"t":"party","leader":0,"list":[]})"});
     host.sent.clear();
     player.tap(-220.0f, 775.0f);
+    CHECK(host.hasSent("lighthouse"));
+    answer({R"({"t":"room","id":7,"seed":4242,"team":1,"map":"lighthouse","slot":3,"host":0,"level":1,"time":-20000,"begun":false,"again":false,"who":[{"s":0,"n":"Boran","l":"angkor","p":900,"id":11112222},{"s":3,"n":"dara7","l":"gold","p":0,"id":20024792}],"dead":[]})"});
     for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {
         player.wait(0.1f);
     }
     CHECK(game.screen() == Screen::kMatch);
     player.wait(0.5f);
-    CHECK(host.hasSent("start"));
+    player.picture("70-real-players");
+    CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return !m.empty() && m[0] == 1; }));
     // The line breaks and comes back.
     host.net = NetStatus::State::kConnecting;
     player.wait(0.5f);
     CHECK(!game.online().connected() && game.screen() == Screen::kMatch);
+    player.picture("71-no-connection");
     host.net = NetStatus::State::kOpen;
     player.wait(0.5f);
     CHECK(host.hasSent("resume"));
@@ -456,7 +469,7 @@ int main(int argc, char** argv) {
     CHECK(game.screen() == Screen::kLobby);
     player.picture("04-lobby");
     // The rest comes while the player is in the lobby. The game loads once more and has the new things.
-    CHECK(game.content().maps().size() == 1 && kOutfits.size() == kFirstOutfits.size());
+    CHECK(game.content().maps().size() == 2 && kOutfits.size() == kFirstOutfits.size());
     host.finishDownload();
     player.wait(0.2f);
     CHECK(game.screen() == Screen::kLoading);
@@ -465,7 +478,7 @@ int main(int argc, char** argv) {
     }
     player.wait(0.5f);
     CHECK(game.screen() == Screen::kTitle && game.popup() == Popup::kNone);
-    CHECK(game.content().revision() == 3 && game.content().maps().size() == 2);
+    CHECK(game.content().revision() == 3 && game.content().maps().size() == 3);
     // Clothes without their model are left out, everything else is used.
     CHECK(kOutfits.size() == kFirstOutfits.size() + 1 && kFinishes.size() == kFirstFinishes.size() + 1);
     CHECK(kOutfits.find("broken") == kOutfits.size());
@@ -473,11 +486,10 @@ int main(int argc, char** argv) {
     CHECK(game.screen() == Screen::kLobby);
     player.picture("04-lobby-updated");
     // The next island and back.
-    player.tap(-200.0f, 480.0f);
-    CHECK(game.save().map == "small");
-    player.tap(-200.0f, 480.0f);
-    CHECK(game.save().map == "lighthouse");
-    player.tap(-200.0f, 480.0f);
+    for (const char* next : {"forest", "small", "lighthouse", "forest", "small"}) {
+        player.tap(-200.0f, 480.0f);
+        CHECK(game.save().map == next);
+    }
     // A match on the new island.
     player.tap(-220.0f, 775.0f);
     for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {

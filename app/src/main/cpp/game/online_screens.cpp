@@ -392,7 +392,45 @@ void Game::drawFriends(Ui& ui) {
         for (const Online::Person& p : online_.asked()) {
             names += (names.empty() ? "" : ", ") + p.name;
         }
-        paragraph(ui, names.substr(0, 160), x, y + 48.0f, sideWidth, 25.0f, colors::kWhite, Align::kLeft);
+        y = paragraph(ui, names.substr(0, 90), x, y + 48.0f, sideWidth, 25.0f, colors::kWhite, Align::kLeft) + 14.0f;
+    }
+    // The server knows who fits: friends of friends, and people with a rank close by.
+    suggestIn_ -= stepSeconds_;
+    if (suggestIn_ <= 0.0f && online_.loggedIn()) {
+        suggestIn_ = 45.0f;
+        online_.ask("suggest");
+    }
+    if (typing_ == nullptr && y < 640.0f) {
+        ui.label("Players you may know", x, y + 16.0f, 25.0f, colors::kGoldLight, Align::kLeft, Face::kTitle);
+        const Rect again{ui.right() - 150.0f, y - 6.0f, 144.0f, 42.0f};
+        if (ui.button("suggest again", "REFRESH", again, colors::kLine.withAlpha(0.9f), 20.0f) && suggestIn_ < 43.5f && canAsk()) {
+            suggestIn_ = 0.0f;
+        }
+        y += 46.0f;
+        int shown = 0;
+        for (const Online::Person& p : online_.suggested()) {
+            const bool known = std::any_of(online_.friends().begin(), online_.friends().end(), [&](const Online::Person& f) { return f.id == p.id; });
+            const bool asked = std::any_of(online_.asked().begin(), online_.asked().end(), [&](const Online::Person& f) { return f.id == p.id; });
+            if (known || asked || y + 70.0f > 884.0f) {
+                continue;
+            }
+            const Rect r{x, y, sideWidth, 70.0f};
+            const Color light = p.on > 0 ? colors::kGreen : rgb(0x6A7698);
+            ui.glass(r, 0.0f, light.withAlpha(0.45f));
+            drawBadgePicture(ui, rankOf(levelFor(p.points)), r.x + 40.0f, r.centerY(), 56.0f, 56.0f, 1.0f);
+            ui.label(p.name, r.x + 78.0f, r.y + 24.0f, 25.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+            draw.panel({r.x + 78.0f, r.y + 43.0f, 12.0f, 12.0f}, {light, light, {}, 0.0f, 6.0f, 0.0f});
+            const std::string what = p.common > 0 ? std::to_string(p.common) + (p.common == 1 ? " common friend" : " common friends") : rankName(levelFor(p.points));
+            ui.label(what, r.x + 97.0f, r.y + 49.0f, 19.0f, colors::kSoft);
+            if (ui.button("suggest " + std::to_string(p.id), "ADD", {r.right() - 122.0f, r.y + 9.0f, 110.0f, 52.0f}, colors::kGold, 24.0f) && canAsk()) {
+                online_.ask("add", "who", std::to_string(p.id));
+            }
+            y += 78.0f;
+            ++shown;
+        }
+        if (shown == 0) {
+            ui.label("Nobody right now. Look again later.", x, y + 24.0f, 22.0f, colors::kSoft);
+        }
     }
     if ((drawKeyboard(ui, "ADD") || add) && typedFriend_.size() >= 3 && canAsk()) {
         online_.ask("add", "who", typedFriend_);

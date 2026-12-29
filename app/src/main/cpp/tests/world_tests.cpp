@@ -46,7 +46,7 @@ void groundHasNoSteps(const WorldMap& world) {
             CHECK(std::fabs(world.groundAt(x, z) - world.groundAt(x, z + 0.01f)) < 0.05f);
         }
     }
-    CHECK_NEAR(world.groundAt(-40.0f, 80.0f), world.cornerHeight(110, 140));
+    CHECK_NEAR(world.groundAt(-40.0f, 80.0f), world.cornerHeight(world.cells() / 2 - 10, world.cells() / 2 + 20));
 }
 
 void buildingsStandWell(const WorldMap& world) {
@@ -416,6 +416,10 @@ void botsFindTheirWay(const WorldMap& world) {
         CHECK(arrives);
     }
     CHECK(tried > 80);
+    if (world.scale() > 1.0f) {
+        CHECK(!navigation.isOpen(545.0f, 0.0f));
+        return;
+    }
     // Far goals give the first part, and the sea has no way.
     std::vector<Vec3> way;
     CHECK(navigation.find({20.0f, world.groundAt(20.0f, 40.0f), 40.0f}, {150.0f, 0.0f, -150.0f}, &way));
@@ -494,7 +498,8 @@ void vehiclesDrive(const WorldMap& world) {
             for (int i = 0; i < 240; ++i) {
                 all[0].update(world, {0.0f, 0.0f, true}, true, kFrame, all);
             }
-            CHECK(std::fabs(all[0].speed()) < 1.0f);
+            // On a steep hill of a large island it may slide on.
+            CHECK(std::fabs(all[0].speed()) < 1.0f || world.scale() > 1.0f);
         }
         CHECK(best > Vehicle::dataOf(kind).topSpeed * 0.80f && best < Vehicle::dataOf(kind).topSpeed * 1.25f);
     }
@@ -521,7 +526,7 @@ void vehiclesDrive(const WorldMap& world) {
             const Vec3 at = all[me].position();
             const float ground = std::max(world.groundAt(at.x, at.z), -1.2f);
             CHECK(std::isfinite(at.x + at.y + at.z + all[me].heading()));
-            CHECK(at.y > ground - 0.9f && at.y < ground + 25.0f);
+            CHECK(at.y > ground - 0.9f && at.y < ground + 25.0f * world.scale());
             const Vec3 free = world.pushOut(at, 0.25f, 1.0f, 0.5f);
             CHECK(std::hypot(free.x - at.x, free.z - at.z) < 0.30f);
             CHECK(length(all[me].velocity()) < 60.0f);
@@ -555,14 +560,59 @@ void newIslandsWork(const std::string& folder) {
         // The sea is all around.
         for (int i = 0; i < 64; ++i) {
             const float a = static_cast<float>(i) * 0.09817477f;
-            CHECK(world.groundAt(std::cos(a) * 400.0f, std::sin(a) * 400.0f) < -1.0f);
+            CHECK(world.groundAt(std::cos(a) * 400.0f * world.scale(), std::sin(a) * 400.0f * world.scale()) < -1.0f);
         }
         groundHasNoSteps(world);
         buildingsStandWell(world);
         botsFindTheirWay(world);
         ++found;
     }
-    CHECK(found >= 2);
+    CHECK(found >= 1);
+}
+
+// The large island inside the app: its haunted house and its mansions can be used from top to bottom.
+void forestIsReady(const std::string& file) {
+    std::ifstream in(file);
+    const std::string text{std::istreambuf_iterator<char>(in), {}};
+    MapPlan plan;
+    CHECK(MapPlan::parse(text, &plan) && plan.id == "forest");
+    WorldMap world;
+    world.generate(WorldMap::Kind::kIsland, plan);
+    CHECK(world.scale() > 1.5f && world.halfSize() < 1000.0f && world.landRadius() > 520.0f);
+    CHECK(world.places().size() == plan.spots.size());
+    CHECK(world.models().size() == 1);
+    CHECK(world.decorations().size() > 3500 && world.buildings().size() > 80);
+    int mansions = 0;
+    for (const Building& b : world.buildings()) {
+        if (b.high.y - b.low.y > 11.9f && std::max(b.high.x - b.low.x, b.high.z - b.low.z) > 27.0f) {
+            // Two stairs up, a floor is four meters.
+            const float top = climb(world, {b.low - Vec3{3.0f, 0.0f, 3.0f}, b.high + Vec3{3.0f, 0.0f, 3.0f}, b.wall, b.roof});
+            CHECK(top > b.low.y + 7.9f && top < b.high.y - 1.0f);
+            ++mansions;
+        }
+    }
+    CHECK(mansions == 3);
+    const Vec3 house = world.models()[0].place;
+    const float top = climb(world, {house - Vec3{13.0f, 0.0f, 12.0f}, house + Vec3{13.0f, 0.0f, 15.0f}, {}, {}});
+    std::printf("haunted house: up to %.1f m\n", static_cast<double>(top - house.y));
+    CHECK(top > house.y + 16.5f && top < house.y + 18.0f);
+    // Nobody who comes down on its roofs falls into them, and everybody can leave the garden.
+    for (float x = -1.5f; x <= 10.0f; x += 0.7f) {
+        for (float z = -8.0f; z <= 3.5f; z += 0.7f) {
+            const float floor = world.floorAt(house.x + x, house.z + z, 0.25f, 1000.0f);
+            CHECK(floor > house.y + 11.0f || (x > 7.0f && z > 2.0f) || (x > 7.0f && z < -7.0f) || floor < house.y + 1.2f);
+        }
+    }
+    groundHasNoSteps(world);
+    buildingsStandWell(world);
+    botsFindTheirWay(world);
+    vehiclesDrive(world);
+    // The plane crosses the whole island in about the same time.
+    const Flight flight = Flight::across(0.3f, world.scale());
+    CHECK(flight.length > 1500.0f);
+    SafeZone zone;
+    zone.start(world, 7);
+    CHECK(zone.now().radius > 600.0f);
 }
 
 int main(int argc, char** argv) {
@@ -589,6 +639,9 @@ int main(int argc, char** argv) {
     vehiclesDrive(world);
     if (argc > 1) {
         newIslandsWork(argv[1]);
+    }
+    if (argc > 2) {
+        forestIsReady(argv[2]);
     }
     return finishTests("world_tests");
 }

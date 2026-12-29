@@ -35,6 +35,8 @@ public:
 
 private:
     void chooseNext();
+    float grow() const;
+    float timeGrow() const;
     float random();
 
     const WorldMap* world_ = nullptr;

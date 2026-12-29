@@ -12,7 +12,7 @@ namespace totoyo {
 // Everything that makes one island different from another. The first one is inside the app, others are
 // text files from the download. The same plan always gives the same island.
 struct MapPlan {
-    enum class Kind { kTown, kHarbor, kTemple, kCamp, kFarm, kLighthouse, kSignal, kPhum, kLake };
+    enum class Kind { kTown, kHarbor, kTemple, kCamp, kFarm, kLighthouse, kSignal, kPhum, kLake, kMansion, kHaunted };
     struct Spot {
         Kind kind = Kind::kTown;
         std::string name;
@@ -50,6 +50,9 @@ struct MapPlan {
     std::string name = "Lighthouse Island";
     std::string about = "Green hills and a violet street";
     uint32_t seed = 20261227u;
+    float treeSize = 1.0f;   // of the usual height of a tree
+    float houseSize = 1.0f;  // of the usual width of a house
+    float scale = 1.0f;  // size of the whole island: everything is this much further apart
     std::array<float, 4> coast{318.0f, 26.0f, 15.0f, 8.0f};  // distance from the middle, and three waves
     float hillBase = 3.0f, hillMost = 46.0f, hillFrom = 0.28f;
     Color grass = rgb(0x4E9A35), grassLight = rgb(0x84B943), sand = rgb(0xD8C08C), sandLight = rgb(0xE8D3A0);

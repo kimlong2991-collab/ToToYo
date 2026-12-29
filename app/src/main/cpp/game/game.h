@@ -4,7 +4,9 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "audio/mixer.h"
@@ -99,10 +101,29 @@ private:
     void stepLoading(float stepSeconds);
     void stepSounds();
     void stepMatchLoading(float stepSeconds);
+    void loadLandmarks();
     // One step of the work before the title. True when it is done.
     bool loadStep(int step);
     // The island for the next match.
     const MapPlan& chosenMap() const;
+
+    // Matches with real players.
+    bool playsOnline() const;
+    void startSearch();
+    void cancelSearch();
+    bool searching() const { return finding_ || matchmaking_.searching(); }
+    void takeRoom(const Json& room);
+    void stepPlay(float stepSeconds);
+    // Red dots. Keys are like those of the shop, and a part of a key means everything that begins with it.
+    std::string seenFile() const;
+    void readSeen();
+    void writeSeen() const;
+    std::vector<std::string> everything() const;
+    void lookForNews();
+    bool isNew(std::string_view start) const;
+    void markSeen(std::string_view start);
+    static std::string pageKeyOf(Wardrobe page);
+    static void redDot(UiRenderer& draw, float x, float y, float seconds);
     void startIslands();
     // Uses what was downloaded. Pictures and models are made again.
     void useNewContent();
@@ -216,6 +237,7 @@ private:
         std::size_t item = 0;  // place on the shelf. For a weapon its place in kGuns
         int count = 1;
         bool inUse = false;
+        Slot slot = Slot::kMain;  // of a weapon
 
         bool same(const BagTile& other) const {
             return kind == other.kind && loot == other.loot && item == other.item;
@@ -252,6 +274,14 @@ private:
     int variety_ = 0;  // makes repeated sounds a little different
 
     Matchmaking matchmaking_;
+    NetPlay net_;
+    bool finding_ = false;      // asked the server for a match
+    float searchTime_ = 0.0f;
+    float lostTime_ = 0.0f;
+    bool searchAgain_ = false;
+    std::set<std::string> seen_;
+    std::set<std::string, std::less<>> news_;
+    float suggestIn_ = 0.0f;
     WorldMap world_;
     WorldMap waitingWorld_;
     Match match_{world_, waitingWorld_};

@@ -49,6 +49,8 @@ public:
     // Fills the lists of the game: first what is inside the app, then the download. Pointers to things
     // in these lists are old after this. Returns how many entries of the download could not be used.
     int apply();
+    // Islands inside the app besides the first one. The download may change them.
+    void addOwnMap(const std::vector<uint8_t>& text);
     // At least the island that is inside the app.
     const std::vector<MapPlan>& maps() const { return maps_; }
 
@@ -57,6 +59,7 @@ private:
 
     std::string folder_;
     List list_;
+    std::vector<MapPlan> ownMaps_{MapPlan::lighthouse()};
     std::vector<MapPlan> maps_{MapPlan::lighthouse()};
 };
 

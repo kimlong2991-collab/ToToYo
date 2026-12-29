@@ -6,7 +6,7 @@ namespace totoyo {
 
 int Inventory::count(Loot loot) const {
     switch (loot) {
-        case Loot::kMainGun: return owns(Slot::kMain) ? 1 : 0;
+        case Loot::kMainGun: return (owns(Slot::kMain) ? 1 : 0) + (owns(Slot::kSecond) ? 1 : 0);
         case Loot::kSideGun: return owns(Slot::kSide) ? 1 : 0;
         case Loot::kMeleeGun: return gun(Slot::kMelee) != kFistsId ? 1 : 0;
         case Loot::kGrenade: return grenades_;
@@ -30,6 +30,9 @@ int Inventory::used() const {
 int Inventory::room(Loot loot, int amount, int gun) const {
     if (isGun(loot)) {
         const int wanted = gun < 0 ? firstGunOf(loot) : gun;
+        if (loot == Loot::kMainGun) {
+            return (owns(Slot::kMain) && this->gun(Slot::kMain) == wanted) || (owns(Slot::kSecond) && this->gun(Slot::kSecond) == wanted) ? 0 : 1;
+        }
         return count(loot) == 0 || gun_[index(slotOf(loot))] != wanted ? 1 : 0;
     }
     if (loot == Loot::kBackpack) {
@@ -42,7 +45,7 @@ int Inventory::room(Loot loot, int amount, int gun) const {
 }
 
 int Inventory::bestSight() const {
-    const int id = gun(Slot::kMain);
+    const int id = gun(isLarge(current_) ? current_ : Slot::kMain);
     return takesScope(id) ? std::max(scope_, gunOf(id).sight) : 0;
 }
 
@@ -55,13 +58,13 @@ int Inventory::take(Loot loot, int amount, int gun) {
         case Loot::kMainGun:
         case Loot::kSideGun:
         case Loot::kMeleeGun: {
-            const Slot slot = slotOf(loot);
+            const Slot slot = placeFor(loot);
             const std::size_t i = index(slot);
             const bool had = count(loot) > 0;
             gun_[i] = gun < 0 ? firstGunOf(loot) : gun;
             owned_[i] = true;
             loaded_[i] = std::clamp(amount, 0, gunOf(gun_[i]).magazine);
-            if (slot == Slot::kMain) {
+            if (isLarge(slot)) {
                 sight_ = bestSight();
             }
             if (slot == current_) {
@@ -96,23 +99,7 @@ int Inventory::drop(Loot loot, int amount) {
         case Loot::kMainGun:
         case Loot::kSideGun:
         case Loot::kMeleeGun: {
-            const Slot slot = slotOf(loot);
-            const std::size_t i = index(slot);
-            if (count(loot) == 0) {
-                return -1;
-            }
-            const int loaded = loaded_[i];
-            loaded_[i] = 0;
-            if (slot == Slot::kMelee) {
-                gun_[i] = kFistsId;
-                return 0;
-            }
-            if (current_ == slot) {
-                const Slot other = slot == Slot::kMain ? Slot::kSide : Slot::kMain;
-                select(owns(other) ? other : Slot::kMelee);
-            }
-            owned_[i] = false;
-            return loaded;
+            return count(loot) == 0 ? -1 : dropGun(placeOf(loot));
         }
         case Loot::kGrenade: return give(grenades_);
         case Loot::kMedkit:
@@ -125,6 +112,44 @@ int Inventory::drop(Loot loot, int amount) {
         case Loot::kBackpack: return 0;  // only changed for a better one
         default: return give(spare_[static_cast<std::size_t>(ammoOf(loot))]);
     }
+}
+
+int Inventory::dropGun(Slot slot) {
+    const std::size_t i = index(slot);
+    if (!owned_[i] || gun_[i] == kFistsId) {
+        return -1;
+    }
+    const int loaded = loaded_[i];
+    loaded_[i] = 0;
+    if (slot == Slot::kMelee) {
+        gun_[i] = kFistsId;
+        return 0;
+    }
+    owned_[i] = false;
+    if (current_ == slot) {
+        for (const Slot other : {Slot::kMain, Slot::kSecond, Slot::kSide, Slot::kMelee}) {
+            if (select(other)) {
+                break;
+            }
+        }
+    }
+    return loaded;
+}
+
+void Inventory::show(Slot current, int gun, int back, int melee, int pack, float health) {
+    owned_ = {current == Slot::kMain || (back >= 0 && current != Slot::kSecond) || current == Slot::kSecond, current == Slot::kSecond || (back >= 0 && current == Slot::kMain), current == Slot::kSide, true};
+    gun_[index(Slot::kMain)] = current == Slot::kMain ? gun : back >= 0 ? back : gun_[index(Slot::kMain)];
+    gun_[index(Slot::kSecond)] = current == Slot::kSecond ? gun : back >= 0 ? back : gun_[index(Slot::kSecond)];
+    if (current == Slot::kSecond && back < 0) {
+        owned_[index(Slot::kMain)] = false;
+    }
+    if (current == Slot::kSide) {
+        gun_[index(Slot::kSide)] = gun;
+    }
+    gun_[index(Slot::kMelee)] = melee;
+    current_ = current;
+    pack_ = std::clamp(pack, 0, kBestPack);
+    health_ = std::clamp(health, 0.0f, kFullHealth);
 }
 
 bool Inventory::select(Slot slot) {

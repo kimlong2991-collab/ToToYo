@@ -19,7 +19,7 @@ constexpr Slot slotOf(Loot loot) {
     return loot == Loot::kSideGun ? Slot::kSide : loot == Loot::kMeleeGun ? Slot::kMelee : Slot::kMain;
 }
 constexpr Loot lootOf(Slot slot) {
-    return slot == Slot::kMain ? Loot::kMainGun : slot == Slot::kSide ? Loot::kSideGun : Loot::kMeleeGun;
+    return isLarge(slot) ? Loot::kMainGun : slot == Slot::kSide ? Loot::kSideGun : Loot::kMeleeGun;
 }
 // The gun that is meant when nobody says which one.
 constexpr int firstGunOf(Loot loot) { return loot == Loot::kSideGun ? kViperId : loot == Loot::kMeleeGun ? 20 : kDragonId; }
@@ -89,6 +89,21 @@ public:
     // Which gun is in a slot, a place in kGuns.
     int gun(Slot slot) const { return gun_[index(slot)]; }
     int gun() const { return gun(current_); }
+    // Where a gun from the ground would go: a free place first, then the one in the hands.
+    Slot placeFor(Loot loot) const {
+        return loot != Loot::kMainGun ? slotOf(loot) : !owns(Slot::kMain) ? Slot::kMain : !owns(Slot::kSecond) ? Slot::kSecond : isLarge(current_) ? current_ : Slot::kMain;
+    }
+    // The place that a gun of this kind would leave.
+    Slot placeOf(Loot loot) const {
+        return loot != Loot::kMainGun ? slotOf(loot) : isLarge(current_) || !owns(Slot::kSecond) ? (owns(current_) && isLarge(current_) ? current_ : Slot::kMain) : owns(Slot::kMain) ? Slot::kMain : Slot::kSecond;
+    }
+    // The large gun that hangs on the back, or -1.
+    int backGun() const {
+        const Slot first = current_ == Slot::kMain ? Slot::kSecond : Slot::kMain;
+        return owns(first) ? gun(first) : current_ != Slot::kSecond && owns(Slot::kSecond) ? gun(Slot::kSecond) : -1;
+    }
+    // What others carry in a match of real players, as far as it can be seen.
+    void show(Slot current, int gun, int back, int melee, int pack, float health);
     const Gun& data() const { return gunOf(gun()); }
     bool fists() const { return gun() == kFistsId; }
     int loaded(Slot slot) const { return loaded_[index(slot)]; }
@@ -105,7 +120,7 @@ public:
     int packLevel() const { return pack_; }
     int scopeLevel() const { return scope_; }  // the best one that was found
     // The sight in use, a place in kZooms. Everything up to the scope that was found is possible.
-    int sight() const { return current_ == Slot::kMain && sight_ <= bestSight() ? sight_ : 0; }
+    int sight() const { return isLarge(current_) && sight_ <= bestSight() ? sight_ : 0; }
     void nextSight() { sight_ = sight_ >= bestSight() ? 0 : sight_ + 1; }
     // How many of something are carried. For weapons 1 or 0, for the backpack its level.
     int count(Loot loot) const;
@@ -124,6 +139,7 @@ public:
     // Gives away up to this many and returns how many. For weapons it returns what was loaded,
     // or -1 if there was no such weapon.
     int drop(Loot loot, int amount);
+    int dropGun(Slot slot);
 
     bool select(Slot slot);
     // The best sight that is possible now, from the scope that was found or built into the gun.
@@ -164,8 +180,8 @@ public:
 private:
     static std::size_t index(Slot slot) { return static_cast<std::size_t>(slot); }
 
-    std::array<bool, kSlotCount> owned_{false, false, true};
-    std::array<int, kSlotCount> gun_{kDragonId, kViperId, kFistsId};
+    std::array<bool, kSlotCount> owned_{false, false, false, true};
+    std::array<int, kSlotCount> gun_{kDragonId, kDragonId, kViperId, kFistsId};
     std::array<int, kSlotCount> loaded_{};
     std::array<int, kAmmoCount> spare_{};
     Slot current_ = Slot::kMelee;

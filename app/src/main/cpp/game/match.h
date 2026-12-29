@@ -9,6 +9,7 @@
 #include "game/airdrops.h"
 #include "game/battle.h"
 #include "game/bots.h"
+#include "game/net_play.h"
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
 #include "scenes/hero_motion.h"
@@ -30,11 +31,13 @@ namespace totoyo {
 struct MatchModels {
     WorldView world;
     WorldView waiting;
+    character::GltfCharacter haunted;  // the outside of the haunted house. Empty on maps without it.
     BattleModels battle;
     Thumbnails pictures;
     VehicleModels vehicles;
     Mesh plane;
-    Mesh parachute;
+    static constexpr std::size_t kWings = 5;
+    std::array<Mesh, kWings> parachutes;
     // Bots share a few looks, each with a simple form for the distance.
     static constexpr std::size_t kLooks = 8;
     std::array<Hero, kLooks> fighters;
@@ -45,6 +48,9 @@ struct MatchModels {
     Mesh plus;
     Mesh redSmoke;
     Mesh wall;  // edge of the safe zone, 1 wide and 1 high
+
+    // The look that is closest to these clothes.
+    static std::size_t lookFor(const std::string& outfit);
 
     void build(const ModelOf& modelOf);
 };
@@ -61,6 +67,13 @@ public:
 
     // Begins on the waiting island.
     void start(uint32_t seed, int teamSize, BotLevel level);
+    // The same with real players. net must live as long as the match.
+    void startOnline(NetPlay* net);
+    bool online() const { return net_ != nullptr; }
+    // The connection is lost for good.
+    void giveUp();
+    // What the screen shows about the connection.
+    void setConnection(int ping, bool open) { ping_ = ping; open_ = open; }
     // More time on the waiting island, for tests.
     void holdWaiting() { waitLeft_ = 1000.0f; }
     float lean() const { return lean_; }
@@ -166,6 +179,21 @@ private:
         float age = 0.0f;
     };
 
+    void begin(uint32_t seed, NetPlay* net);
+    void setOwners();
+    void netDown(int fighter, int by, int gun, int flags);
+    void sendHit(const Hit& hit);
+    void takeHit(const Hit& hit, float part);
+    static Icon iconFor(int gun, bool grenade, bool vehicle);
+    void happened(const NetEvent& event);
+    void updateNet(float stepSeconds);
+    void refreshSeats();
+    NetRecord recordOf(int fighter) const;
+    void sendNet(float stepSeconds);
+    bool drivenByOther(std::size_t vehicle) const;
+    float worldSteps();
+    void drawConnection(Ui& ui) const;
+
     void parkVehicles();
     void enter(std::size_t vehicle);
     void getOut();
@@ -197,6 +225,7 @@ private:
     void drawPetals(SceneRenderer& renderer) const;
     void drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
     void drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
+    void drawParachute(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t look, float seconds) const;
     void drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,
                    float seconds) const;
     void drawZone(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
@@ -215,6 +244,25 @@ private:
     void drawHealth(Ui& ui) const;
     void drawCompass(Ui& ui) const;
     void drawMiniMap(Ui& ui, GLuint mapPicture) const;
+
+    NetPlay* net_ = nullptr;  // none: a match against bots only
+    double worldClock_ = 0.0;
+    float sendIn_ = 0.0f;
+    int sent_ = 0;
+    bool winner_ = false;
+    bool ready_ = false;  // does not want to wait any longer
+    int ping_ = 0;
+    bool open_ = true;
+    int teamSize_ = 1;
+    BotLevel level_ = BotLevel::kNormal;
+    struct NetCar {
+        double time = -1e9;
+        Vec3 place;
+        float heading = 0.0f;
+        float speed = 0.0f;
+        float steer = 0.0f;
+    };
+    std::vector<NetCar> netCars_;
 
     const WorldMap& island_;
     const WorldMap& waiting_;

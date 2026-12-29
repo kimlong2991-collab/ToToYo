@@ -25,22 +25,23 @@ Vec3 towards(Vec3 from, Vec3 to, float most) {
 
 }  // namespace
 
-Flight Flight::across(float direction) {
+Flight Flight::across(float direction, float scale) {
     const float angle = direction * 2.0f * kPi;
     // A little beside the middle, so every flight sees other places.
-    const float beside = std::sin(direction * 40.0f) * 70.0f;
-    constexpr float kReach = 520.0f;
+    const float beside = std::sin(direction * 40.0f) * 70.0f * scale;
+    const float kReach = 520.0f * scale;
     Flight flight;
     flight.direction = {std::sin(angle), 0.0f, -std::cos(angle)};
     const Vec3 side{-flight.direction.z, 0.0f, flight.direction.x};
     flight.start = flight.direction * -kReach + side * beside + Vec3{0.0f, kHeight, 0.0f};
     flight.length = kReach * 2.0f;
+    flight.scale = scale;
     return flight;
 }
 
 bool Flight::overIsland() const {
     const Vec3 at = position();
-    return std::hypot(at.x, at.z) < 330.0f;
+    return std::hypot(at.x, at.z) < 330.0f * scale;
 }
 
 float Player::heightOf(Stance stance) {
@@ -73,12 +74,44 @@ float Player::stepDirection() const {
     return std::remainder(std::atan2(velocity_.x, -velocity_.z) - heading_, 2.0f * kPi);
 }
 
+void Player::mirror(Vec3 place, Vec3 velocity, float heading, Travel travel, Stance stance, bool sprinting, float stepSeconds) {
+    const float way = std::hypot(place.x - position_.x, place.z - position_.z);
+    if (travel == Travel::kGround && way < 3.0f) {
+        walked_ += way;
+    }
+    if (travel == Travel::kPlane) {
+        const Vec3 far = place - flight_.start;
+        flight_.done = far.x * flight_.direction.x + far.z * flight_.direction.z;
+    }
+    sinceLanding_ = travel == Travel::kGround && travel_ != Travel::kGround ? 0.0f : sinceLanding_ + stepSeconds;
+    position_ = place;
+    velocity_ = velocity;
+    heading_ = heading;
+    travel_ = travel;
+    stance_ = stance;
+    sprinting_ = sprinting;
+    slide_ = 0.0f;
+    stepParachute(stepSeconds);
+}
+
+void Player::stepParachute(float step) {
+    if (travel_ == Travel::kGliding) {
+        sinceOpened_ += step;
+        sinceFolded_ = 0.0f;
+        foldedAt_ = position_;
+        foldedHeading_ = heading_;
+    } else {
+        sinceOpened_ = 0.0f;
+        sinceFolded_ += step;
+    }
+}
+
 void Player::board(const Flight& flight) {
     *this = Player();
     flight_ = flight;
     travel_ = Travel::kPlane;
     position_ = flight.position();
-    velocity_ = flight.direction * Flight::kSpeed;
+    velocity_ = flight.direction * (Flight::kSpeed * flight.scale);
     heading_ = std::atan2(flight.direction.x, -flight.direction.z);
 }
 
@@ -119,7 +152,7 @@ void Player::update(const WorldMap& world, const PlayerInput& input, float stepS
     PlayerInput now = input;
     for (int i = 0; i < steps; ++i) {
         sinceLanding_ += step;
-        flight_.done = std::min(flight_.done + Flight::kSpeed * step, flight_.length);
+        flight_.done = std::min(flight_.done + Flight::kSpeed * flight_.scale * step, flight_.length);
         if (travel_ == Travel::kPlane) {
             position_ = flight_.position();
             const bool entered = flight_.done > flight_.length * 0.5f || flight_.overIsland();
@@ -137,6 +170,7 @@ void Player::update(const WorldMap& world, const PlayerInput& input, float stepS
         }
         now.jump = now.crouch = now.prone = false;
     }
+    stepParachute(stepSeconds);
 }
 
 void Player::updateAir(const WorldMap& world, const PlayerInput& input, float step) {
@@ -157,7 +191,7 @@ void Player::updateAir(const WorldMap& world, const PlayerInput& input, float st
 
     // The edge of the map holds the player back.
     const float distance = std::hypot(position_.x, position_.z);
-    constexpr float kEdge = 440.0f;
+    const float kEdge = world.swimRadius() + 40.0f;
     if (distance > kEdge) {
         position_.x *= kEdge / distance;
         position_.z *= kEdge / distance;
@@ -200,7 +234,7 @@ void Player::moveSideways(const WorldMap& world, float step, float stepHeight) {
         ground > position_.y - 0.5f && ground > world.groundAt(before.x, before.z)) {
         position_ = before;
     }
-    constexpr float kEdge = 400.0f;
+    const float kEdge = world.swimRadius();
     const float distance = std::hypot(position_.x, position_.z);
     if (distance > kEdge) {
         position_.x *= kEdge / distance;

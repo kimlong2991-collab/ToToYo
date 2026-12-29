@@ -203,17 +203,18 @@ void Game::drawSearch(Ui& ui) {
     ui.glass(box, 0.0f, colors::kLine.withAlpha(1.0f));
     ui.label("FINDING PLAYERS", box.centerX(), box.y + 42.0f, 34.0f, colors::kWhite, Align::kCenter,
              Face::kTitle);
-    const int waited = matchmaking_.waitedSeconds();
+    const int waited = finding_ ? static_cast<int>(searchTime_) : matchmaking_.waitedSeconds();
+    const int found = net_.on() ? net_.humans() : matchmaking_.found();
     ui.label("Wait time " + format("%02d:%02d", waited / 60, waited % 60), box.centerX(),
              box.y + 90.0f, 26.0f, colors::kSoft, Align::kCenter);
     // One mark per player.
     for (int i = 0; i < Matchmaking::kPlayers; ++i) {
         const float x = box.x + 34.0f + static_cast<float>(i % 16) * 20.6f;
         const float y = box.y + 122.0f + static_cast<float>(i / 16) * 24.0f;
-        const Color color = i < matchmaking_.found() ? colors::kGold : colors::kSoft.withAlpha(0.22f);
+        const Color color = i < found ? colors::kGold : colors::kSoft.withAlpha(0.22f);
         ui.draw().panel({x, y, 14.0f, 18.0f}, {color, color, {}, 0.0f, 3.0f, 4.0f});
     }
-    ui.label(format("%d / %d players", matchmaking_.found(), Matchmaking::kPlayers), box.centerX(),
+    ui.label(net_.on() || finding_ ? std::string(finding_ ? "Asking the server..." : found == 1 ? "1 real player" : std::to_string(found) + " real players") : format("%d / %d players", found, Matchmaking::kPlayers), box.centerX(),
              box.y + 200.0f, 30.0f, colors::kGoldLight, Align::kCenter, Face::kTitle);
 }
 
@@ -410,7 +411,13 @@ void Game::drawPopup(Ui& ui) {
                 leaveResult(Screen::kLobby);
             }
             if (ui.button("out again", "PLAY AGAIN", second, colors::kGold)) {
-                leaveResult(Screen::kMatchLoading);
+                if (match_.online()) {
+                    // Back over the home screen, where the next search begins by itself.
+                    searchAgain_ = true;
+                    leaveResult(Screen::kLobby);
+                } else {
+                    leaveResult(Screen::kMatchLoading);
+                }
             }
             break;
         case Popup::kQuit:

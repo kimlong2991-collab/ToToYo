@@ -10,6 +10,8 @@
 #include "character/gltf_character.h"
 #include "character/skeleton.h"
 #include "core/json.h"
+#include "core/number_text.h"
+#include "game/net_play.h"
 #include "core/frame_clock.h"
 #include "core/mat4.h"
 #include "core/quality_governor.h"
@@ -336,7 +338,7 @@ void mapsAreReadWithCare() {
     CHECK(plan.spots[0].houses <= 26 && plan.spots[0].storeys <= 4 && plan.spots[0].name == "Big Town");
     CHECK(MapPlan::parse(good + "coast=99999 340 340 340\nhills=nan 5 5\ntrees=100000000\nplace=town 1e30 0 50 6 3 2 Far\nplace=ufo 0 0 1 1 No\nroad=0 0 0 0\nroad=a b c d\nlake=0 0 -5 -9 0 -99\n", &plan));
     CHECK(plan.coast[0] + plan.coast[1] + plan.coast[2] + plan.coast[3] <= 349.0f);
-    CHECK(plan.trees <= 1000 && plan.roads.size() <= 2 && plan.spots.size() <= 2);
+    CHECK(plan.trees <= 3200 && plan.roads.size() <= 2 && plan.spots.size() <= 2);
     CHECK(plan.lakes[0].outer > plan.lakes[0].inner && plan.lakes[0].stretch > 0.0f && plan.lakes[0].depth > -6.0f);
 }
 
@@ -729,6 +731,56 @@ static void testJson() {
     CHECK(back["name"].text() == "a\"\\\n" && back["n"].number() == 7 && back["b"].yes());
 }
 
+void largeNumbersHaveRoom() {
+    CHECK(moneyText(0) == "0" && moneyText(-5) == "0" && moneyText(1234) == "1,234" && moneyText(99999) == "99,999");
+    CHECK(moneyText(100000) == "100.0K" && moneyText(999999) == "999.9K" && moneyText(1000000) == "1.00M");
+    CHECK(moneyText(1239999) == "1.23M" && moneyText(2147483647) == "2147.48M");
+    CHECK(withCommas(1234567) == "1,234,567" && withCommas(-1000) == "-1,000");
+}
+
+void matchMessagesSurvive() {
+    NetRecord r;
+    r.slot = 31;
+    r.travel = Travel::kGliding;
+    r.stance = Stance::kCrouch;
+    r.aiming = r.reloading = true;
+    r.healing = 2;
+    r.pack = 3;
+    r.held = Slot::kSide;
+    r.gun = 17;
+    r.back = 4;
+    r.health = 123.0f;
+    r.place = {-742.5f, 281.25f, 640.0f};  // the far end of the largest island
+    r.yaw = -2.5f;
+    r.pitch = 0.4f;
+    r.heading = 3.0f;
+    std::string bytes;
+    r.write(&bytes);
+    CHECK(bytes.size() == NetRecord::kBytes);
+    const NetRecord back = NetRecord::read(reinterpret_cast<const uint8_t*>(bytes.data()));
+    CHECK(back.slot == 31 && back.travel == r.travel && back.stance == r.stance && back.aiming && back.reloading && !back.sprinting && back.there);
+    CHECK(back.healing == 2 && back.pack == 3 && back.held == r.held && back.gun == 17 && back.back == 4);
+    CHECK(length(back.place - r.place) < 0.06f && std::fabs(back.health - 123.0f) < 1.0f);
+    CHECK(std::fabs(back.yaw + 2.5f) < 0.001f && std::fabs(back.pitch - 0.4f) < 0.02f && std::fabs(back.heading - 3.0f) < 0.03f);
+    // Events of any length and content are read without harm.
+    uint32_t state = 5;
+    for (int i = 0; i < 20000; ++i) {
+        uint8_t noise[40];
+        for (uint8_t& b : noise) {
+            state = state * 1664525u + 1013904223u;
+            b = static_cast<uint8_t>(state >> 24);
+        }
+        noise[0] = static_cast<uint8_t>(i % 24);
+        NetEvent event;
+        NetEvent::read(noise, static_cast<std::size_t>(i / 24 % 40), &event);
+    }
+    NetPlay play;
+    for (int i = 0; i < 40; ++i) {
+        play.feed(std::string(static_cast<std::size_t>(i), static_cast<char>(i % 3)));
+    }
+    CHECK(!play.on());
+}
+
 int main(int argc, char** argv) {
     const std::string folder = argv[1];
     clockMeasuresNormalFrames();
@@ -762,5 +814,7 @@ int main(int argc, char** argv) {
     }
     damagedFontIsRefused();
     testJson();
+    largeNumbersHaveRoom();
+    matchMessagesSurvive();
     return finishTests("core_tests");
 }

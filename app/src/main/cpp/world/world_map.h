@@ -18,6 +18,7 @@ struct Block {
     Vec3 high;
     Color color;
     Material material = Material::kPlaster;
+    bool hidden = false;  // solid, but a model shows it
 };
 
 // A solid upright cylinder: tree trunks, rocks, posts.
@@ -42,6 +43,13 @@ struct Decoration {
 };
 
 // The outside of a whole building, drawn instead of its blocks when it is far away.
+// A place where a model from a file stands. Its rooms and walls are blocks.
+struct Landmark {
+    Vec3 place;
+    float turn = 0.0f;
+    float radius = 0.0f;
+};
+
 struct Building {
     Vec3 low;
     Vec3 high;
@@ -77,15 +85,21 @@ public:
     WorldMap& operator=(const WorldMap&) = delete;
 
     static constexpr float kCell = 4.0f;
-    static constexpr int kCells = 240;                         // per side
-    static constexpr float kHalfSize = kCell * kCells * 0.5f;  // the map goes from - to + this
+    // How many there are per side. Large islands have more.
+    int cells() const { return cells_; }
+    // The map goes from - to + this.
+    float halfSize() const { return kCell * static_cast<float>(cells_) * 0.5f; }
+    // 1 for an island of the usual size.
+    float scale() const { return static_cast<float>(cells_) / 240.0f; }
 
     // The island of the match, or the small one where players wait for it.
     enum class Kind { kIsland, kWaiting };
     void generate(Kind kind = Kind::kIsland, const MapPlan& plan = MapPlan::lighthouse());
     const MapPlan& plan() const { return plan_; }
     // Everything that can be reached is closer to the middle than this.
-    float landRadius() const { return kind_ == Kind::kWaiting ? 92.0f : 352.0f; }
+    float landRadius() const { return kind_ == Kind::kWaiting ? 92.0f : 352.0f * scale(); }
+    // Nobody gets further out into the sea.
+    float swimRadius() const { return landRadius() + 48.0f; }
     bool ready() const { return !heights_.empty(); }
 
     // Height of the ground exactly as it is drawn, without buildings.
@@ -134,6 +148,7 @@ public:
     const std::vector<Block>& panes() const { return panes_; }
     const std::vector<Decoration>& decorations() const { return decorations_; }
     const std::vector<Building>& buildings() const { return buildings_; }
+    const std::vector<Landmark>& models() const { return models_; }
     const std::vector<Place>& places() const { return places_; }
 
 private:
@@ -147,7 +162,7 @@ private:
         float x, z, halfX, halfZ;
     };
     static constexpr float kBucketSize = 16.0f;
-    static constexpr int kBuckets = 60;
+    int buckets() const { return cells_ / 4; }
 
     float random();
     float shapeAt(float x, float z) const;
@@ -168,6 +183,9 @@ private:
     void buildCamp(const Place& place);
     void buildFarm(const Place& place);
     void buildLighthouse(const Place& place);
+    void buildHaunted(const Place& place);
+    void buildMansion(const Place& place);
+    void mansion(float x, float z, int quarterTurns);
     void buildSignalHill(const Place& place);
     void buildKhmerPhum(const Place& place);
     // A wooden house on stilts, with stairs to a porch. The stairs look to +z before turning.
@@ -192,6 +210,7 @@ private:
     void crateStack(float x, float z, int count);
 
     Kind kind_ = Kind::kIsland;
+    int cells_ = 240;
     MapPlan plan_;
     std::vector<float> heights_;
     std::vector<Block> blocks_;
@@ -201,6 +220,7 @@ private:
     std::vector<Pillar> pillars_;
     std::vector<Decoration> decorations_;
     std::vector<Building> buildings_;
+    std::vector<Landmark> models_;
     std::vector<Place> places_;
     std::vector<Vec3> lootSpots_;
     std::vector<Stand> stands_;
@@ -208,7 +228,7 @@ private:
     std::vector<Stand> parking_;
     std::vector<Footprint> footprints_;
     std::vector<Bucket> buckets_;
-    static constexpr int kPetalCells = kCells * 2;  // 2 meters each
+    int petalCells() const { return cells_ * 2; }  // 2 meters each
     std::vector<uint8_t> petals_;                   // two values for each cell
     uint32_t state_ = 1;
 };

@@ -34,9 +34,12 @@ add_library(totoyo_game STATIC
     game/lucky.cpp
     game/lucky_screen.cpp
     game/match.cpp
+    game/match_net.cpp
     game/matchmaking.cpp
+    game/net_play.cpp
     game/online.cpp
     game/online_screens.cpp
+    game/play_online.cpp
     game/rank.cpp
     game/rank_screen.cpp
     game/save_data.cpp

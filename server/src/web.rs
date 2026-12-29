@@ -140,6 +140,7 @@ pub const LONGEST_MESSAGE: usize = 32 * 1024;
 
 pub enum Incoming {
     Text(String),
+    Data(Vec<u8>),
     Ping(Vec<u8>),
     Close,
 }
@@ -147,7 +148,7 @@ pub enum Incoming {
 /// The next whole message of a client.
 pub fn read_message<R: Read>(from: &mut R) -> io::Result<Incoming> {
     let mut all = Vec::new();
-    let mut open = false;
+    let mut open = 0;
     loop {
         let mut head = [0; 2];
         from.read_exact(&mut head)?;
@@ -178,18 +179,21 @@ pub fn read_message<R: Read>(from: &mut R) -> io::Result<Incoming> {
             8 => return Ok(Incoming::Close),
             9 => return Ok(Incoming::Ping(data)),
             10 => continue,
-            1 if !open => open = true,
-            0 if open => {}
+            1 | 2 if open == 0 => open = code,
+            0 if open != 0 => {}
             _ => return Err(bad("strange kind")),
         }
         all.extend_from_slice(&data);
+        if last && open == 2 {
+            return Ok(Incoming::Data(all));
+        }
         if last {
             return String::from_utf8(all).map(Incoming::Text).map_err(|_| bad("no text"));
         }
     }
 }
 
-/// code: 1 text, 8 close, 10 pong
+/// code: 1 text, 2 data, 8 close, 10 pong
 pub fn frame(code: u8, data: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len() + 10);
     out.push(0x80 | code);

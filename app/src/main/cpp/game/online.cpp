@@ -22,7 +22,7 @@ void Online::saveToken(const std::string& token) {
 }
 
 Online::Person Online::person(const Json& j) {
-    return {j["id"].number(), j["name"].text(), j["on"].number(), j["points"].number(), j["seen"].large()};
+    return {j["id"].number(), j["name"].text(), j["on"].number(), j["points"].number(), j["seen"].large(), j["common"].number()};
 }
 
 std::vector<Online::Person> Online::persons(const Json& j) {
@@ -54,6 +54,7 @@ void Online::logout() {
     asks_.clear();
     asked_.clear();
     party_.clear();
+    suggested_.clear();
     orders_.clear();
 }
 
@@ -83,6 +84,12 @@ void Online::step() {
         }
     }
     for (std::string& text : host_.netTake()) {
+        if (!text.empty() && static_cast<unsigned char>(text[0]) < 32) {
+            if (frames_.size() < 600) {
+                frames_.push_back(std::move(text));
+            }
+            continue;
+        }
         Json m = Json::parse(text);
         const std::string& kind = m["t"].text();
         if (kind == "cfg") {
@@ -127,6 +134,9 @@ void Online::step() {
         } else if (kind == "party") {
             party_ = persons(m["list"]);
             partyLeader_ = m["leader"].number();
+            continue;
+        } else if (kind == "suggest") {
+            suggested_ = persons(m["list"]);
             continue;
         } else if (kind == "orders") {
             orders_ = m["list"].list();

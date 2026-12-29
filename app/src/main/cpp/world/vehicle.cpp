@@ -55,6 +55,26 @@ void Vehicle::update(const WorldMap& world, const DriveInput& input, bool driven
     }
 }
 
+void Vehicle::mirror(const WorldMap& world, Vec3 place, float heading, float speed, float steer, float stepSeconds) {
+    const Vec3 gap = place - position_;
+    if (std::hypot(gap.x, gap.z) > 7.0f || std::fabs(gap.y) > 4.0f) {
+        position_ = place;
+        heading_ = heading;
+    }
+    heading_ = std::remainder(heading_ + std::remainder(heading - heading_, 2.0f * kPi) * ease(12.0f, stepSeconds), 2.0f * kPi);
+    const float up = velocity_.y;
+    velocity_ = forward() * speed;
+    velocity_.y = onGround_ ? 0.0f : up;
+    std::vector<Vehicle> nobody;
+    DriveInput input;
+    input.steer = steer;
+    settled_ = false;
+    step(world, input, true, std::min(stepSeconds, 0.05f), nobody);
+    position_.x += (place.x - position_.x) * ease(9.0f, stepSeconds);
+    position_.z += (place.z - position_.z) * ease(9.0f, stepSeconds);
+    bump_ = 0.0f;
+}
+
 void Vehicle::step(const WorldMap& world, const DriveInput& input, bool driven, float dt, std::vector<Vehicle>& all) {
     const Data& d = data();
     const float depth = world.floorAt(position_.x, position_.z, 0.3f, position_.y + 0.5f) < 0.0f
@@ -113,7 +133,7 @@ void Vehicle::step(const WorldMap& world, const DriveInput& input, bool driven, 
     const float floor = world.floorAt(position_.x, position_.z, 0.3f, position_.y + kStep);
     const bool cliff = normal.y < 0.70f && dot(normal, moved) < 0.0f && ground > position_.y - 0.5f;
     const bool deep = floor < -kDeepest && floor < world.groundAt(before.x, before.z);
-    const bool edge = std::hypot(position_.x, position_.z) > 400.0f;
+    const bool edge = std::hypot(position_.x, position_.z) > world.swimRadius();
     if (cliff || deep || edge) {
         bump_ = std::max(bump_, length(velocity_) * (deep ? 0.0f : 0.7f));
         position_.x = before.x;
