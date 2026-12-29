@@ -15,6 +15,7 @@
 #include "scenes/hero_motion.h"
 #include "scenes/thumbnails.h"
 #include "scenes/doors.h"
+#include "scenes/magic.h"
 #include "scenes/vehicles.h"
 #include "ui/control_layout.h"
 #include "ui/match_controls.h"
@@ -37,9 +38,8 @@ struct MatchModels {
     Thumbnails pictures;
     VehicleModels vehicles;
     DoorModels doors;
-    Mesh plane;
-    static constexpr std::size_t kWings = 5;
-    std::array<Mesh, kWings> parachutes;
+    SkyShip ship;
+    MagicModels magic;
     // Bots share a few looks, each with a simple form for the distance.
     static constexpr std::size_t kLooks = 8;
     std::array<Hero, kLooks> fighters;
@@ -194,6 +194,16 @@ private:
         float life = 1.0f;
         float turn = 0.0f;
     };
+    struct Farewell {
+        int fighter = 0;
+        Vec3 place;
+        float turn = 0.0f;
+        Vec3 color;
+        float age = 0.0f;
+        float gone = 0.0f;  // 0 to 1 when the box is empty
+        bool empty = false;
+        bool landed = false;
+    };
     struct Feed {
         std::string by;
         std::string victim;
@@ -275,7 +285,12 @@ private:
     void drawPetals(SceneRenderer& renderer) const;
     void drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
     void drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
-    void drawParachute(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t look, float seconds) const;
+    // The sword of light that carries a player down.
+    void drawSword(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t look, float seconds, bool light) const;
+    // Somebody was knocked out: the body flies away as light and a box with the things stays.
+    void sayFarewell(int fighter, Vec3 place, float heading, Color color);
+    void updateFarewells(float stepSeconds);
+    void drawFarewells(SceneRenderer& renderer, const MatchModels& models, bool light) const;
     void drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,
                    float seconds) const;
     void drawZone(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
@@ -290,6 +305,7 @@ private:
     void updateBattle(float stepSeconds);
     bool onFeet() const;
     Mat4 playerPlace() const;
+    Mat4 waitingShip() const;
     bool canJumpOut() const;
     void drawCrosshair(Ui& ui) const;
     void drawGunCross(Ui& ui, float x, float y) const;
@@ -331,6 +347,9 @@ private:
     SafeZone zone_;
     ControlLayout layout_;
     std::vector<Mote> motes_;
+    std::vector<Farewell> farewells_;
+    std::vector<uint8_t> wasAlive_;
+    float boxesIn_ = 0.0f;  // until the boxes are looked at again
     std::vector<Feed> feed_;
     uint32_t seed_ = 1;
     uint32_t state_ = 1;

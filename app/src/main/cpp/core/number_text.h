@@ -30,4 +30,17 @@ inline std::string moneyText(int number) {
     return text;
 }
 
+// How many people are online, short: 950, 1K, 1.2K, 100K, 1M, 1.2M. Rounded down as well.
+inline std::string crowdText(int number) {
+    const auto with = [](int whole, int tenth, const char* sign) { return std::to_string(whole) + (tenth > 0 ? "." + std::to_string(tenth) : "") + sign; };
+    number = std::max(number, 0);
+    if (number < 1000) {
+        return std::to_string(number);
+    }
+    if (number < 1000000) {
+        return with(number / 1000, number < 100000 ? number / 100 % 10 : 0, "K");
+    }
+    return with(number / 1000000, number / 100000 % 10, "M");
+}
+
 }  // namespace totoyo

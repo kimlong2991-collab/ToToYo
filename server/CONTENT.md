@@ -16,7 +16,8 @@ Nothing that you published before gets lost. A file with the same name replaces 
 players, delete it under **Files & update** and publish. Players keep what they bought.
 
 **Never remove** `textures.bin`, `sounds.bin`, `characters/angkor.glb`, `characters/female.glb`, `characters/mage.glb`,
-`models/haunted.glb`, `pictures/ranks.png` and `pictures/icons.png`: the game does not start without them. You can replace them.
+`models/haunted.glb`, `pictures/ranks.png`, `pictures/home.png` and `lobby/clear.png`: the game does not start without them. You can replace them.
+(`pictures/icons.png` is only for apps before 0.23.)
 
 Rules for names of files: only `a-z`, `0-9`, `_`, `-` and `.`. An `id` has only `a-z` and `0-9`, up to 24 letters. **Never
 change an id later**: the phone remembers with it what a player owns. Names have up to 24 letters. Use only things that
@@ -104,6 +105,10 @@ side must fit to the right side.
     price=0
     main=#4060C0
     accent=#FFFFFF
+
+The home screen shows a rendered picture when there is one with the same id: `lobby/clear.png`, `lobby/day.png`,
+`lobby/sunset.png` and `lobby/night.png`. They come from `tools/lobby_picture.cpp`, because every point must fit to the camera of
+the game. A sky of your own without such a picture shows the 3D lake and temple below your sky.
 
 ## A new picture for the loading screen
 

@@ -208,13 +208,64 @@ def wind(low, high, wave_speed):
     return loop(band(noise(length), low, high, 0.8) * swell)
 
 
-def engines():
-    length = 3.5
+def sky_ship():
+    """Wind in large sails, wood that creaks, and small bells far away."""
+    length = 7.0
     t = seconds(length)
-    hum = sum(np.sin(2 * np.pi * f * t + f) / (1 + i * 0.7) for i, f in enumerate((62, 93, 124, 186, 248, 310)))
-    beat = 0.8 + 0.2 * np.sin(2 * np.pi * 6 * t)
-    air = band(noise(length), 180, 1500, 0.8)
-    return loop(hum / 3 * beat + air / np.max(np.abs(air)) * 0.55)
+    own = np.random.default_rng(77)
+    air = band(noise(length), 160, 1500, 0.8)
+    out = air / np.max(np.abs(air)) * (0.52 + 0.30 * np.sin(2 * np.pi * t / 3.25) ** 2)
+    for i in range(9):
+        # Cloth beats.
+        at = int((0.3 + 0.72 * i + own.uniform(0, 0.25)) * RATE)
+        flap = band(noise(0.22), 180, 1700) * fade(0.22, 0.045, 0.02)
+        n = min(len(flap), len(out) - at)
+        out[at:at + n] += flap[:n] / np.max(np.abs(flap)) * own.uniform(0.14, 0.30)
+    for i in range(4):
+        # A plank: many small slips, one after the other.
+        at, high = int((0.9 + 1.6 * i) * RATE), own.uniform(230, 340)
+        c = seconds(0.55)
+        slip = np.sign(np.sin(2 * np.pi * np.cumsum(38 + 34 * c / 0.55) / RATE)) * 0.5
+        wood = band(slip, high, high * 4) * np.sin(np.pi * c / 0.55) ** 2
+        n = min(len(wood), len(out) - at)
+        out[at:at + n] += wood[:n] / np.max(np.abs(wood)) * 0.16
+    for i, f in enumerate((1568, 2093, 1760, 2349, 1568, 2637)):
+        at = int((0.5 + 1.0 * i) * RATE)
+        bell = sum(np.sin(2 * np.pi * f * k * seconds(1.3)) * v for k, v in ((1, 1.0), (2.01, 0.4), (3.02, 0.18))) * fade(1.3, 0.34, 0.004)
+        n = min(len(bell), len(out) - at)
+        out[at:at + n] += bell[:n] * 0.045
+    return loop(out, 0.6)
+
+
+def shimmer(length, notes, gap, ring, volume):
+    return [(gap * i, volume, sum(np.sin(2 * np.pi * f * k * seconds(ring * 4)) * v for k, v in ((1, 1.0), (2.0, 0.35), (3.01, 0.15))) * fade(ring * 4, ring, 0.004)) for i, f in enumerate(notes)]
+
+
+def flying_sword():
+    """A blade comes through the air, rings, and hums."""
+    t = seconds(1.5)
+    come = band(noise(0.45), 700, 5200) * np.sin(np.pi * np.minimum(1, seconds(0.45) / 0.45)) ** 2
+    ring = sum(np.sin(2 * np.pi * f * t + i) * v for i, (f, v) in enumerate(((1245, 1.0), (1868, 0.6), (2794, 0.45), (3951, 0.28)))) * fade(1.5, 0.32, 0.004)
+    hum = np.sin(2 * np.pi * 311 * t + 1.5 * np.sin(2 * np.pi * 6 * t)) * fade(1.5, 0.40, 0.05)
+    return echo(layers(1.9, (0, 0.9, come), (0.28, 0.30, ring), (0.30, 0.22, hum)), 0.3)
+
+
+def teleport():
+    """Light opens, everything is drawn up into it, a bell and it is gone."""
+    length = 1.75
+    t = seconds(1.25)
+    rise = band(noise(1.25), 500, 6500) * (t / 1.25) ** 2.4
+    up = np.sin(2 * np.pi * np.cumsum(260 * 2 ** (2.4 * (t / 1.25) ** 1.6)) / RATE) * (t / 1.25) ** 1.5
+    return echo(layers(length, (0, 0.55, rise), (0, 0.34, up), (0, 0.55, tone(0.35, 130, 60) * fade(0.35, 0.08)),
+                       (1.16, 0.9, band(noise(0.35), 300, 5000) * fade(0.35, 0.06, 0.001)),
+                       *shimmer(length, (1047, 1319, 1568, 1976, 2093, 2637), 0.13, 0.11, 0.13)), 0.5)
+
+
+def box_land():
+    """Heavy wood on the ground, metal on it, and a small bell."""
+    return echo(layers(0.95, (0, 1.2, tone(0.24, 165, 70) * fade(0.24, 0.05)), (0, 0.8, band(noise(0.16), 280, 2600) * fade(0.16, 0.028)),
+                       (0.11, 0.35, tone(0.14, 190, 90) * fade(0.14, 0.03)), (0.02, 0.22, metal(0.4, (980, 1610, 2480), 0.06)),
+                       *shimmer(0.9, (1568, 2349), 0.10, 0.12, 0.16)), 0.25)
 
 
 def explosion():
@@ -346,12 +397,6 @@ def target_down():
                   (0, 0.7, tone(0.14, 300, 170) * fade(0.14, 0.04)),
                   (0.27, 1.0, band(noise(0.24), 120, 1400) * fade(0.24, 0.05)),
                   (0.27, 0.9, tone(0.2, 130, 70) * fade(0.2, 0.05)))
-
-
-def parachute():
-    return layers(0.9, (0, 0.8, band(noise(0.5), 400, 3500) * fade(0.5, 0.14, 0.12)),
-                  (0.16, 1.2, band(noise(0.5), 90, 900) * fade(0.5, 0.09, 0.01)),
-                  (0.30, 0.35, band(noise(0.6), 300, 1800) * fade(0.6, 0.18, 0.1)))
 
 
 def car_engine():
@@ -626,7 +671,7 @@ SOUNDS = [
     ("step water", splash(), 0.55, 0),
     ("jump", band(noise(0.20), 350, 2600) * fade(0.20, 0.05, 0.04), 0.34, 0),
     ("land", layers(0.28, (0, 1, tone(0.16, 120, 50) * fade(0.16, 0.045)), (0, 0.7, band(noise(0.2), 250, 2400) * fade(0.2, 0.035))), 0.62, 0),
-    ("parachute", parachute(), 0.85, 0),
+    ("flying sword", flying_sword(), 0.70, 0),
     ("rifle", shot(1.0, 1.0, 0.95, 2.4, 1.05, 0.34, 11), 0.94, 0),
     ("pistol", shot(1.1, 0.85, 0.65, 1.6, 0.75, 0.26, 12, 0.032), 0.82, 0),
     ("punch", layers(0.24, (0, 0.8, band(noise(0.16), 500, 3000) * fade(0.16, 0.035, 0.03)),
@@ -651,7 +696,7 @@ SOUNDS = [
     ("heal", chord((523, 784, 1047), 0.45, 0.09, 0.15, 0.15), 0.50, 0),
     ("hurt", layers(0.26, (0, 1, tone(0.2, 165, 80, 0.8) * fade(0.2, 0.05)), (0, 0.6, band(noise(0.16), 200, 1500) * fade(0.16, 0.035))), 0.65, 0),
     ("wind", wind(150, 1300, 2), 0.55, 1),
-    ("plane", engines(), 0.60, 1),
+    ("sky ship", sky_ship(), 0.55, 1),
     ("breeze", wind(260, 1900, 1), 0.16, 1),
     ("horn", horn(), 0.55, 0),
     ("crash", crash(), 0.85, 0),
@@ -691,6 +736,8 @@ SOUNDS = [
     ("door break", door_break(), 0.90, 0),
     ("boat", boat_engine(), 0.55, 1),
     ("river", river(), 0.22, 1),
+    ("teleport", teleport(), 0.80, 0),
+    ("box land", box_land(), 0.70, 0),
 ]
 
 

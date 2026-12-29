@@ -798,6 +798,8 @@ void largeNumbersHaveRoom() {
     CHECK(moneyText(0) == "0" && moneyText(-5) == "0" && moneyText(1234) == "1,234" && moneyText(99999) == "99,999");
     CHECK(moneyText(100000) == "100.0K" && moneyText(999999) == "999.9K" && moneyText(1000000) == "1.00M");
     CHECK(moneyText(1239999) == "1.23M" && moneyText(2147483647) == "2147.48M");
+    CHECK(crowdText(-1) == "0" && crowdText(1) == "1" && crowdText(999) == "999" && crowdText(1000) == "1K" && crowdText(1299) == "1.2K" && crowdText(99999) == "99.9K");
+    CHECK(crowdText(100900) == "100K" && crowdText(999999) == "999K" && crowdText(1000000) == "1M" && crowdText(1290000) == "1.2M");
     CHECK(withCommas(1234567) == "1,234,567" && withCommas(-1000) == "-1,000");
 }
 

@@ -244,6 +244,59 @@ void main() {
 }
 )";
 
+// The camera that the picture of the home screen was made with.
+constexpr char kPlateFragment[] = R"(
+in vec3 vDirection;
+uniform vec3 uEye;
+uniform sampler2D uPicture;
+uniform sampler2D uNoise;
+uniform int uPart;
+uniform float uStage;
+uniform float uTime;
+out vec4 fragColor;
+const vec3 kEye = vec3(0.0, 1.10, 4.6);
+const vec3 kForward = vec3(0.0, -0.0173887, -0.9998488);
+const vec3 kUp = vec3(0.0, 0.9998488, -0.0173887);
+const float kEdge = -8.3;     // the floor ends here
+void main() {
+    vec3 d = normalize(vDirection);
+    // The floor is flat, everything behind it counts as a wall at its end.
+    vec3 at = uEye + d * ((kEdge - uEye.z) / min(d.z, -0.001));
+    bool ground = at.y < 0.0;
+    if (ground) at = uEye + d * (-uEye.y / d.y);
+    if (uPart == 2 && !ground) discard;
+    vec3 q = at - kEye;
+    vec2 size = vec2(textureSize(uPicture, 0));
+    float deep = max(dot(q, kForward), 0.2);
+    vec2 uv = vec2(q.x, -dot(q, kUp) * size.x / size.y) / (deep * 0.945) * 0.5 + 0.5;
+    uv = clamp(uv, vec2(0.0005), vec2(0.9995));
+    vec4 here = textureLod(uPicture, uv, 0.0);
+    if (uPart == 1 && here.a < 0.06) discard;
+    vec3 color = here.rgb;
+    float water = smoothstep(0.70, 0.95, here.a);
+    if (water > 0.0) {
+        // Small waves move what the lake reflects.
+        float far = 1.0 / max(0.012, uv.y - 0.485);
+        vec2 p = vec2(uv.x * far * 0.05, far * 0.022);
+        float a = textureLod(uNoise, p * 1.7 + vec2(uTime * 0.010, uTime * 0.016), 0.0).r + textureLod(uNoise, p * 4.1 - vec2(uTime * 0.013, uTime * 0.007), 0.0).r - 1.0;
+        vec4 moved = textureLod(uPicture, uv + vec2(a * 0.0025, a * 0.0060), 0.0);
+        color = mix(color, moved.rgb * (1.0 + a * 0.35), water * smoothstep(0.6, 0.9, moved.a));
+        color += vec3(1.0, 0.95, 0.8) * pow(max(0.0, a * 1.5), 6.0) * 0.5 * water * dot(color, vec3(0.4));
+    }
+    float cover = uPart == 1 ? smoothstep(0.06, 0.44, here.a) : 1.0;
+    if (uPart == 2) {
+        // Close to the hero the reflection is clear, far away only stone is seen.
+        float round = length(at.xz);
+        float lit = sunlight(at, vec3(0.0, 1.0, 0.0));
+        color *= mix(vec3(0.50, 0.53, 0.62), vec3(1.0), mix(1.0, lit, 1.0 - smoothstep(4.0, 6.0, round)));
+        cover = 0.80;
+    }
+    vec3 night = color * vec3(0.24, 0.20, 0.52) + vec3(0.020, 0.012, 0.070) + vec3(0.10, 0.05, 0.22) * exp(-dot(uv - vec2(0.5, 0.52), uv - vec2(0.5, 0.52)) * 9.0);
+    color = mix(color, night, uStage);
+    fragColor = vec4(color, cover);
+}
+)";
+
 constexpr char kWaterVertex[] = R"(#version 300 es
 layout(location = 0) in vec3 aPosition;
 uniform mat4 uViewProjection;
@@ -737,6 +790,7 @@ bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
     ShaderProgram::forgetCurrent();
     textures_.create(pictures, small);
     if (!skyProgram_.create(kSkyVertex, kSkyFragment) ||
+        !plateProgram_.create(kSkyVertex, lit(kPlateFragment).c_str()) ||
         !waterProgram_.create(kWaterVertex, lit(kWaterFragment).c_str()) ||
         !surfaceProgram_.create(kSurfaceVertex, surface().c_str()) ||
         !solidProgram_.create(kSurfaceVertex, solid(surface()).c_str()) ||
@@ -772,7 +826,7 @@ bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
 }
 
 void SceneRenderer::destroy() {
-    for (ShaderProgram* program : {&skyProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &solidDepthProgram_, &haloProgram_,
+    for (ShaderProgram* program : {&skyProgram_, &plateProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &solidDepthProgram_, &haloProgram_,
                                    &spotProgram_, &depthProgram_, &grassProgram_, &lowSurfaceProgram_, &lowSolidProgram_}) {
         program->destroy();
     }
@@ -1039,6 +1093,35 @@ void SceneRenderer::sky(GLuint skyTexture) {
     cull(false);
     glBindVertexArray(emptyArray_);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDepthMask(GL_TRUE);
+}
+
+void SceneRenderer::plate(GLuint picture, Plate part, float stage) {
+    plateProgram_.use();
+    plateProgram_.set("uForward", forward_);
+    plateProgram_.set("uRight", right_);
+    plateProgram_.set("uUp", up_);
+    plateProgram_.set("uTan", tanY_ * aspect_, tanY_);
+    plateProgram_.set("uShift", camera_.shiftX, camera_.shiftY);
+    useLight(plateProgram_);
+    plateProgram_.set("uEye", camera_.eye);
+    plateProgram_.set("uPicture", kSkyUnit);
+    plateProgram_.set("uNoise", kNoiseUnit);
+    plateProgram_.set("uPart", static_cast<int>(part));
+    plateProgram_.set("uStage", stage);
+    plateProgram_.set("uTime", seconds_);
+    bind(kSkyUnit, picture);
+    glDepthMask(GL_FALSE);
+    glDisable(GL_DEPTH_TEST);
+    cull(false);
+    if (part != Plate::kAll) {
+        glEnable(GL_BLEND);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    }
+    glBindVertexArray(emptyArray_);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
     glDepthMask(GL_TRUE);
 }
 

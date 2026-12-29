@@ -188,6 +188,9 @@ void Game::releaseGpu() {
     if (gpu_->sky != 0) {
         glDeleteTextures(1, &gpu_->sky);
     }
+    if (gpu_->plate != 0) {
+        glDeleteTextures(1, &gpu_->plate);
+    }
     gpu_->ui.destroy();
     gpu_->scene.destroy();
     gpu_->target.destroy();
@@ -291,6 +294,21 @@ void Game::applyLook() {
     forgetModels();
 }
 
+namespace {
+GLuint pictureOf(const character::GltfPicture& picture, bool around) {
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture.width, picture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture.rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, around ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return id;
+}
+}  // namespace
+
 void Game::applySky() {
     if (!gpu_) {
         return;
@@ -300,6 +318,17 @@ void Game::applySky() {
         gpu_->sky = 0;
     }
     const Item& item = kSkies[skyInUse()];
+    // The rendered background for this sky, if the download has one. Skies of an event can come without.
+    if (gpu_->plate != 0) {
+        glDeleteTextures(1, &gpu_->plate);
+        gpu_->plate = 0;
+    }
+    if (const std::vector<uint8_t> file = asset(std::string("lobby/") + item.id + ".png"); !file.empty()) {
+        character::GltfPicture picture;
+        if (character::decodePng(file.data(), file.size(), &picture)) {
+            gpu_->plate = pictureOf(picture, false);
+        }
+    }
     if (!item.needsGameData) {
         return;
     }
@@ -309,14 +338,7 @@ void Game::applySky() {
         LOG_ERROR("Sky %s is damaged", item.id);
         return;
     }
-    glGenTextures(1, &gpu_->sky);
-    glBindTexture(GL_TEXTURE_2D, gpu_->sky);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture.width, picture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture.rgba.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gpu_->sky = pictureOf(picture, true);
 }
 
 bool Game::loadStep(int step) {
@@ -329,7 +351,7 @@ bool Game::loadStep(int step) {
                 return true;
             }
             gpu_->sceneReady = true;
-            gpu_->icons.show({"pictures/icons.png"}, [this](const std::string& name) { return asset(name); });
+            gpu_->icons.show({"pictures/home.png"}, [this](const std::string& name) { return asset(name); });
             gpu_->ui.setArt(gpu_->icons.texture());
             return true;
         case 1: applyLook(); return true;
@@ -607,6 +629,7 @@ void Game::handleBack() {
 
 void Game::step(float stepSeconds) {
     seconds_ += stepSeconds;
+    homeTime_ = screen_ == Screen::kLobby && wardrobe_ == Wardrobe::kClosed ? homeTime_ + stepSeconds : 0.0f;
     stepSeconds_ = stepSeconds;
     speedTime_ += stepSeconds;
     toastLeft_ = std::max(0.0f, toastLeft_ - stepSeconds);
@@ -751,11 +774,12 @@ void Game::drawWorld(float aspect) {
         view_.stage = !stage && view_.stage < 0.02f ? 0.0f : view_.stage;
         view_.flash *= std::exp(-stepSeconds_ * 1.6f);
         view_.showPack = wardrobe_ == Wardrobe::kPacks;
-        view_.showRide = !stage || rides;
+        view_.showRide = rides || (!stage && gpu_->plate == 0);
         slashTime_ = wardrobe_ == Wardrobe::kBlades ? std::fmod(slashTime_ + stepSeconds_, 3.6f) : 0.0f;
         view_.slash = std::clamp((slashTime_ - 1.2f) / 1.3f, 0.0f, 1.0f);
         view_.sky = sky;
         view_.skyTexture = gpu_->sky;
+        view_.plate = gpu_->plate;
         view_.gear = &gpu_->match.battle.gear;
         view_.vehicles = &gpu_->match.vehicles;
         view_.skins = &skins;

@@ -79,6 +79,15 @@ public:
 
     // skyTexture 0 draws the built-in sky. Otherwise it is a painted sky.
     void sky(GLuint skyTexture);
+    // The rendered picture of the home screen, made by tools/lobby_picture.cpp for one camera. The camera may move a
+    // little: the floor stays under the feet. Its alpha says what a point is: 0 sky, 0.5 solid, 1 water.
+    enum class Plate {
+        kAll,    // everything, first of all
+        kFront,  // only what stands before the sky, over things that fly there
+        kFloor,  // the polished floor with the shadows of the hero, over his reflection
+    };
+    // stage 1: a dark place with blue and purple light.
+    void plate(GLuint picture, Plate part, float stage);
     // With ground pictures the water knows its depth and gets foam at the beach.
     void water(float height, const GroundPictures* ground = nullptr);
     void mesh(const Mesh& mesh, const Mat4& model);
@@ -125,6 +134,10 @@ public:
         cull(false);
         effects_.swirl(foot, height, radius, color, seconds_, light);
     }
+    void beam(Vec3 foot, float height, float radius, Vec3 color, float light) {
+        cull(false);
+        effects_.beam(foot, height, radius, color, seconds_, light);
+    }
     float seconds() const { return seconds_; }
 
     // For characters with their own shaders: puts the shared light code before a fragment shader,
@@ -165,6 +178,7 @@ private:
     Mat4 mirrored(const Mat4& model) const;
 
     ShaderProgram skyProgram_;
+    ShaderProgram plateProgram_;
     ShaderProgram waterProgram_;
     ShaderProgram surfaceProgram_;
     ShaderProgram solidProgram_;

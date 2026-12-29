@@ -197,7 +197,7 @@ void Game::drawAccount(Ui& ui) {
         popup_ = Popup::kNone;
         return;
     }
-    drawConnection(ui, ui.right() - 20.0f, 58.0f);
+    drawCrowd(ui, ui.right() - 24.0f, 58.0f, 22.0f);
 
     if (account()) {
         ui.title("MY ACCOUNT", ui.left() + 100.0f, 58.0f, 54.0f, colors::kWhite, Align::kLeft);
@@ -313,7 +313,7 @@ void Game::drawFriends(Ui& ui) {
     ui.title("FRIENDS", ui.left() + 100.0f, 58.0f, 54.0f, colors::kWhite, Align::kLeft);
     ui.label(std::to_string(online_.friends().size()) + " / " + std::to_string(online_.mostFriends()), ui.left() + 360.0f, 60.0f, 30.0f, colors::kGoldLight, Align::kLeft, Face::kTitle);
     ui.label(std::to_string(online_.friendsOnline()) + " online", ui.left() + 520.0f, 60.0f, 27.0f, colors::kGreen);
-    drawConnection(ui, ui.right() - 20.0f, 58.0f);
+    drawCrowd(ui, ui.right() - 24.0f, 58.0f, 22.0f);
 
     const float sideWidth = 500.0f;
     const Rect area{ui.left(), 112.0f, ui.right() - ui.left() - sideWidth - 20.0f, 768.0f};

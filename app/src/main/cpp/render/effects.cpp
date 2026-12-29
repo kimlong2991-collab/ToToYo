@@ -121,8 +121,47 @@ void main() {
     // Fire: white in the middle, then yellow, orange and dark red where it cools down.
     float hot = clamp(vForm.x * 1.65 - (1.0 - body) * 0.75 + (a - 0.52) * 1.5, 0.0, 1.3);
     vec3 fire = vec3(smoothstep(0.02, 0.42, hot), smoothstep(0.22, 0.86, hot) * 0.80, smoothstep(0.66, 1.25, hot) * 0.75) * 1.25;
-    float burns = smoothstep(0.05, 0.34, hot);
+    float burns = smoothstep(0.05, 0.34, hot) * step(0.01, vForm.x);
     fragColor = vec4(mix(smoke, fire, burns) * cover, cover * (1.0 - 0.45 * burns));
+}
+)";
+
+constexpr char kBeamVertex[] = R"(#version 300 es
+uniform mat4 uViewProjection;
+uniform vec3 uFoot;
+uniform vec3 uSide;
+uniform vec2 uSize;     // half the width, height
+out vec2 vPlace;
+void main() {
+    vPlace = vec2(float(gl_VertexID & 1) * 2.0 - 1.0, float(gl_VertexID >> 1));
+    vec3 at = uFoot + uSide * (vPlace.x * uSize.x) + vec3(0.0, vPlace.y * uSize.y, 0.0);
+    gl_Position = uViewProjection * vec4(at, 1.0);
+}
+)";
+
+constexpr char kBeamFragment[] = R"(#version 300 es
+precision highp float;
+in vec2 vPlace;
+uniform vec2 uSize;
+uniform vec3 uColor;
+uniform float uTime;
+uniform float uLight;
+out vec4 fragColor;
+float hash(float p) { return fract(sin(p * 127.1) * 43758.5453); }
+void main() {
+    float x = vPlace.x;
+    float up = vPlace.y;
+    float body = exp(-x * x * 5.0) * (1.0 - x * x);
+    float core = exp(-x * x * 60.0);
+    // Threads of light fly up, each with its own speed.
+    float lane = floor((x + 1.0) * 9.0);
+    float own = hash(lane);
+    float run = fract(up * uSize.y * (0.10 + 0.10 * own) - uTime * (0.9 + 1.3 * own) + own * 7.0);
+    float inLane = 1.0 - abs(fract((x + 1.0) * 9.0) * 2.0 - 1.0);
+    float thread = smoothstep(0.55, 1.0, run) * (1.0 - smoothstep(0.97, 1.0, run)) * inLane * inLane;
+    float fade = pow(1.0 - up, 1.6) * smoothstep(0.0, 0.25 / uSize.y, up);
+    vec3 light = uColor * (body * 0.55 + thread * body * 0.9) + vec3(1.0, 0.98, 0.92) * core * 0.55;
+    fragColor = vec4(light * fade * uLight, 1.0);
 }
 )";
 
@@ -303,7 +342,7 @@ void add(bool on) {
 
 bool Effects::create() {
     if (!sparkProgram_.create(kSparkVertex, kSparkFragment) || !circleProgram_.create(kCircleVertex, kCircleFragment) ||
-        !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {
+        !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !beamProgram_.create(kBeamVertex, kBeamFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {
         return false;
     }
     if (!cloudProgram_.create(kCloudVertex, kCloudFragment)) {
@@ -338,7 +377,7 @@ bool Effects::create() {
 }
 
 void Effects::destroy() {
-    for (ShaderProgram* program : {&sparkProgram_, &cloudProgram_, &circleProgram_, &swirlProgram_, &dragonProgram_}) {
+    for (ShaderProgram* program : {&sparkProgram_, &cloudProgram_, &circleProgram_, &swirlProgram_, &beamProgram_, &dragonProgram_}) {
         program->destroy();
     }
     glDeleteVertexArrays(1, &array_);
@@ -553,6 +592,22 @@ void Effects::circle(Vec3 center, float radius, Vec3 color, float seconds, float
     circleProgram_.set("uColor", color);
     circleProgram_.set("uTime", seconds);
     circleProgram_.set("uLight", light);
+    glBindVertexArray(empty_);
+    add(true);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    add(false);
+}
+
+void Effects::beam(Vec3 foot, float height, float radius, Vec3 color, float seconds, float light) {
+    const Vec3 to = eye_ - foot;
+    beamProgram_.use();
+    beamProgram_.set("uViewProjection", viewProjection_);
+    beamProgram_.set("uFoot", foot);
+    beamProgram_.set("uSide", normalize({to.z, 0.0f, -to.x}, {1.0f, 0.0f, 0.0f}));
+    beamProgram_.set("uSize", radius, height);
+    beamProgram_.set("uColor", color);
+    beamProgram_.set("uTime", seconds);
+    beamProgram_.set("uLight", light);
     glBindVertexArray(empty_);
     add(true);
     glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);

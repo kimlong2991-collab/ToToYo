@@ -352,7 +352,7 @@ void Bots::leaveThings(const Inventory& bag, Vec3 feet, const WorldMap& world, B
     int thing = 0;
     const auto leave = [&](Loot loot, int amount, int gun) {
         const float angle = static_cast<float>(thing++) * 1.05f + 0.4f;
-        Vec3 place = feet + Vec3{std::cos(angle) * 0.9f, 0.0f, std::sin(angle) * 0.9f};
+        Vec3 place = feet + Vec3{std::cos(angle) * 0.25f, 0.0f, std::sin(angle) * 0.25f};
         place.y = world.floorAt(place.x, place.z, 0.05f, feet.y + 0.6f);
         battle.spill(loot, amount, place, gun);
     };

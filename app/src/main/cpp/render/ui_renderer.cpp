@@ -318,11 +318,12 @@ void UiRenderer::art(Art art, float centerX, float centerY, float size, float op
     const float k = pixelsPerUnit_;
     const float half = size * 0.5f;
     const auto id = static_cast<int>(art);
-    const float u = static_cast<float>(id % 2) * 0.5f;
-    const float v = static_cast<float>(id / 2) * 0.5f;
+    constexpr float kCell = 0.25f;
+    const float u = static_cast<float>(id % 4) * kCell;
+    const float v = static_cast<float>(id / 4) * kCell;
     const Color color = Color{}.withAlpha(opacity);
     const auto corner = [&](float x, float y, float right, float down) {
-        return Vertex{x * k, y * k, u + right * 0.5f, v + down * 0.5f, color, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kArtMode};
+        return Vertex{x * k, y * k, u + right * kCell, v + down * kCell, color, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kArtMode};
     };
     add({corner(centerX - half, centerY - half, 0.0f, 0.0f), corner(centerX + half, centerY - half, 1.0f, 0.0f),
          corner(centerX + half, centerY + half, 1.0f, 1.0f), corner(centerX - half, centerY + half, 0.0f, 1.0f)});

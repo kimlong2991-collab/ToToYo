@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Paints the coin, the diamond, the knockout skull and the headshot skull of the game.
+"""Paints the coin, the diamond, the knockout signs and the pictures on the buttons of the home screen.
 
-    python3 tools/build_icons.py content/pictures/icons.png
+    python3 tools/build_icons.py content/pictures/home.png
 
-One sheet with 2 x 2 squares: coin, diamond / knockout, headshot. All shapes are original: they are made
+One sheet with 4 x 4 squares, in the order of enum Art in render/ui_renderer.h. All shapes are original: they are made
 as reliefs, and light falls on them. Needs numpy, OpenCV and Pillow.
 """
 import sys
@@ -256,9 +256,208 @@ def skull(head):
     return over(behind, under, small[..., :3] / np.maximum(small[..., 3:4], 1e-3), small[..., 3])
 
 
+RED = [(0.0, 0x3E0410), (0.22, 0x8E0A1C), (0.45, 0xDC2430), (0.62, 0xFF5648), (0.80, 0xFFA08C), (1.0, 0xFFF2EA)]
+JADE = [(0.0, 0x02302C), (0.22, 0x067062), (0.45, 0x14B492), (0.62, 0x4CE6BC), (0.80, 0xB0FFE4), (1.0, 0xFFFFFF)]
+VIOLET = [(0.0, 0x1E0A4E), (0.22, 0x4C22A2), (0.45, 0x8A50EE), (0.62, 0xB68CFF), (0.80, 0xE2D0FF), (1.0, 0xFFFFFF)]
+AZURE = [(0.0, 0x06184E), (0.22, 0x0E48A8), (0.45, 0x2C8EF4), (0.62, 0x6CC2FF), (0.80, 0xC4EBFF), (1.0, 0xFFFFFF)]
+ROSE = [(0.0, 0x4A0632), (0.22, 0x9E1668), (0.45, 0xF0489E), (0.62, 0xFF8AC4), (0.80, 0xFFD0E8), (1.0, 0xFFFFFF)]
+SKIN = [(0.0, 0x5A2C1C), (0.25, 0xA8643E), (0.48, 0xE6A878), (0.66, 0xFFD2AA), (0.84, 0xFFEED8), (1.0, 0xFFFFFF)]
+
+
+class Paint:
+    """Layers of polished relief, one over the other, each with a dark line around it."""
+
+    def __init__(self):
+        self.rgb, self.a = np.zeros((N, N, 3), np.float32), np.zeros((N, N), np.float32)
+
+    def put(self, mask, stops, wide=0.10, high=1.0, more=None, line=0.016, shine=0.6):
+        ink = np.clip(blur(mask, line) * 3.2 - 0.4, 0, 1)
+        self.rgb, self.a = over(self.rgb, self.a, (0.05, 0.03, 0.10), ink * 0.88)
+        h = bevel(mask, wide) * wide * 0.85 * high
+        if more is not None:
+            h = h + more
+        face = metal(light(blur(h, 0.006), 1.7), stops, shine)
+        face = face * (0.90 + 0.14 * smooth(0.9, -0.9, Y))[..., None]
+        self.rgb, self.a = over(self.rgb, self.a, np.clip(face, 0, 1), mask)
+        return self
+
+    def shade(self, mask, strength, color=(0.03, 0.01, 0.08)):
+        self.rgb = self.rgb * (1 - np.clip(mask, 0, 1) * strength)[..., None] + np.array(color, np.float32) * (np.clip(mask, 0, 1) * strength)[..., None]
+        return self
+
+    def glint(self, x, y, size):
+        self.rgb, self.a = glint(self.rgb, self.a, x, y, size)
+        return self
+
+    def done(self):
+        return self.rgb, self.a
+
+
+def disc(x, y, r, flat=1.0):
+    return 1 - smooth(r - 0.008, r + 0.008, np.hypot(X - x, (Y - y) / flat))
+
+
+def line(points, wide):
+    m = np.zeros((N, N), np.uint8)
+    cv2.polylines(m, [np.round((np.array(points, np.float32) + 1) * N / 2 * 16).astype(np.int32)], False, 255, int(wide * N / 2), cv2.LINE_AA, 4)
+    return m.astype(np.float32) / 255
+
+
+def small(picture, scale, x, y, turn=0.0):
+    rgb, a = picture
+    c, s = np.cos(turn) * scale, np.sin(turn) * scale
+    m = np.float32([[c, -s, N / 2 * (1 + x) - (c - s) * N / 2], [s, c, N / 2 * (1 + y) - (s + c) * N / 2]])
+    out = cv2.warpAffine(np.dstack([rgb * a[..., None], a]).astype(np.float32), m, (N, N), flags=cv2.INTER_AREA)
+    return out[..., :3] / np.maximum(out[..., 3:4], 1e-3), out[..., 3]
+
+
+def shop():
+    """A silk bag full of diamonds."""
+    p = Paint()
+    for x, y, k, turn in ((-0.30, -0.42, 0.42, -0.35), (0.32, -0.44, 0.42, 0.30), (0.0, -0.56, 0.52, 0.0)):
+        g = small(diamond(), k, x, y, turn)
+        p.rgb, p.a = over(p.rgb, p.a, g[0], g[1])
+    bag = shape([(-0.44, -0.20), (0.0, -0.13), (0.44, -0.20), (0.60, 0.10), (0.74, 0.46), (0.62, 0.80), (0.0, 0.90), (-0.62, 0.80), (-0.74, 0.46), (-0.60, 0.10)], curve=True)
+    folds = 0.018 * np.sin(np.arctan2(X, Y + 0.55) * 17) * smooth(0.75, -0.15, Y)
+    p.put(bag, VIOLET, 0.42, 0.95, folds)
+    neck = shape([(-0.52, -0.33), (-0.20, -0.25), (0.20, -0.25), (0.52, -0.33), (0.47, -0.12), (0.0, -0.04), (-0.47, -0.12)], curve=True)
+    p.put(neck, GOLD, 0.07, 1.0, 0.010 * np.sin(X * 46))
+    p.put(disc(0, 0.40, 0.27), GOLD, 0.07)
+    p.put(shape([(0, 0.17), (0.19, 0.38), (0, 0.63), (-0.19, 0.38)]), AZURE, 0.12, 1.2)
+    return p.glint(-0.42, 0.10, 0.34).glint(0.05, -0.74, 0.30).done()
+
+
+def lucky():
+    """A golden star on a wheel of fortune."""
+    p = Paint()
+    p.put(disc(0, 0, 0.90), GOLD, 0.07)
+    ang = np.arctan2(Y, X)
+    part = np.floor(np.mod(ang + np.pi / 8, 2 * np.pi) / (np.pi / 4)).astype(int) % 2
+    field = disc(0, 0, 0.76)
+    p.put(field * (part == 0), RED, 0.05, 0.6, line=0.004)
+    p.put(field * (part == 1), VIOLET, 0.05, 0.6, line=0.004)
+    for k in range(16):
+        a = k * np.pi / 8
+        p.put(disc(np.cos(a) * 0.83, np.sin(a) * 0.83, 0.042), [(0, 0xFFD060), (0.6, 0xFFF6C0), (1, 0xFFFFFF)], 0.04, line=0.004)
+    p.shade(blur(shape(star(5, 0.72, 0.31)), 0.05), 0.55)
+    s = shape(star(5, 0.70, 0.30))
+    a = np.mod(ang + np.pi / 2, 2 * np.pi / 5)
+    ridge = 0.16 * (1 - np.abs(a / (np.pi / 5) - 1)) * bevel(s, 0.3)
+    p.put(s, GOLD, 0.24, 0.8, ridge * 0.5, line=0.020, shine=0.9)
+    return p.glint(-0.20, -0.36, 0.46).glint(0.62, 0.40, 0.24).done()
+
+
+def events():
+    """A festival drum with a banner of silk."""
+    p = Paint()
+    for side in (-1, 1):
+        p.put(shape(np.array([(0.35, 0.05), (0.92, 0.16), (0.76, 0.48), (0.95, 0.80), (0.60, 0.74), (0.30, 0.55)]) * [side, 1]), ROSE, 0.10, 1.0, 0.014 * np.sin(X * 22 + 1))
+    body = shape([(-0.50, -0.42), (-0.62, 0.05), (-0.50, 0.52), (0.0, 0.70), (0.50, 0.52), (0.62, 0.05), (0.50, -0.42)], curve=True)
+    p.put(body, RED, 0.36, 1.0)
+    p.shade((np.mod(np.arctan2(X, 2.4) * 11, 1) < 0.10) * body * (Y > -0.25), 0.35)
+    for y, w in ((-0.10, 0.60), (0.40, 0.55)):
+        band = shape([(-w, y - 0.055), (0, y + 0.10), (w, y - 0.055), (w, y + 0.05), (0, y + 0.21), (-w, y + 0.05)], curve=True) * body
+        p.put(band, GOLD, 0.05, line=0.008)
+    p.put(disc(0, -0.42, 0.56, 0.46), GOLD, 0.06)
+    p.put(disc(0, -0.43, 0.45, 0.44), [(0, 0xB08050), (0.35, 0xE8C898), (0.7, 0xFFF2DC), (1, 0xFFFFFF)], 0.30, 0.25)
+    p.put(shape(np.array(star(8, 0.17, 0.10)) * [1, 0.45], (0, -0.43)), RED, 0.05, line=0.004)
+    for side in (-1, 1):
+        stick = line([(side * 0.16, -0.60), (side * 0.74, -0.90)], 0.085)
+        p.put(stick, GOLD, 0.04)
+        p.put(disc(side * 0.15, -0.60, 0.095), RED, 0.09)
+    return p.glint(-0.34, -0.10, 0.34).glint(0.44, -0.52, 0.28).done()
+
+
+def gift():
+    p = Paint()
+    p.put(shape([(-0.62, -0.10), (0.62, -0.10), (0.56, 0.84), (-0.56, 0.84)]), RED, 0.11, 0.8)
+    p.put(shape([(-0.14, -0.10), (0.14, -0.10), (0.13, 0.84), (-0.13, 0.84)]), GOLD, 0.05, line=0.008)
+    p.shade(np.exp(-((Y + 0.02) / 0.09) ** 2) * (np.abs(X) < 0.60) * (Y > -0.08), 0.5)
+    p.put(shape([(-0.76, -0.36), (0.76, -0.36), (0.72, -0.04), (-0.72, -0.04)]), RED, 0.09)
+    p.put(shape([(-0.17, -0.36), (0.17, -0.36), (0.16, -0.04), (-0.16, -0.04)]), GOLD, 0.05, line=0.008)
+    for side in (-1, 1):
+        loop = shape(np.array([(0.02, -0.38), (0.18, -0.78), (0.50, -0.94), (0.72, -0.76), (0.56, -0.48), (0.24, -0.36)]) * [side, 1], curve=True)
+        p.put(loop, GOLD, 0.12)
+        hole = shape(np.array([(0.18, -0.48), (0.30, -0.68), (0.49, -0.77), (0.55, -0.67), (0.42, -0.53)]) * [side, 1], curve=True)
+        p.shade(hole, 0.72, (0.36, 0.13, 0.02))
+    p.put(disc(0, -0.42, 0.15), GOLD, 0.12, 1.1)
+    return p.glint(-0.46, 0.16, 0.36).glint(0.50, -0.86, 0.28).done()
+
+
+def swords(p, size=1.0, low=0.0):
+    for side in (-1, 1):
+        turn = side * 0.80
+        put = lambda q, stops, wide: p.put(shape(q, (0, low), size, turn), stops, wide)
+        put([(-0.085, 0.55), (-0.085, -0.92), (0.0, -1.14), (0.085, -0.92), (0.085, 0.55)], STEEL, 0.085)
+        put([(-0.055, 0.56), (0.055, 0.56), (0.055, 0.90), (0.10, 0.98), (0.0, 1.07), (-0.10, 0.98), (-0.055, 0.90)], GOLD, 0.05)
+        put([(-0.27, 0.52), (-0.21, 0.41), (0.21, 0.41), (0.27, 0.52), (0.20, 0.60), (-0.20, 0.60)], GOLD, 0.06)
+
+
+def armory():
+    p = Paint()
+    swords(p, 0.98)
+    shield = [(0.0, -0.62), (0.26, -0.50), (0.54, -0.50), (0.56, 0.05), (0.38, 0.46), (0.0, 0.76), (-0.38, 0.46), (-0.56, 0.05), (-0.54, -0.50), (-0.26, -0.50)]
+    p.shade(blur(shape(shield), 0.05), 0.4)
+    p.put(shape(shield), GOLD, 0.09)
+    p.put(shape(shield, (0, 0.012), 0.80), JADE, 0.22, 0.8)
+    p.shade((np.abs(X) < 0.012) * shape(shield, (0, 0.012), 0.78), 0.4)
+    for k in range(-2, 3):  # a lotus
+        p.put(shape([(-0.07, 0.0), (0.0, 0.06), (0.07, 0.0), (0.10, -0.22), (0.0, -0.44), (-0.10, -0.22)], (0, 0.20), 1.0, k * 0.52), GOLD, 0.06, line=0.007)
+    return p.glint(-0.30, -0.32, 0.34).glint(0.76, -0.72, 0.26).done()
+
+
+def person(p, x, y, size, cloth):
+    q = lambda pts, curve=True: shape(np.array(pts) * size + [x, y], curve=curve)
+    p.put(q([(0.0, -0.02), (0.34, 0.06), (0.60, 0.30), (0.66, 0.74), (0.0, 0.86), (-0.66, 0.74), (-0.60, 0.30), (-0.34, 0.06)]), cloth, 0.26 * size)
+    p.put(q([(-0.20, 0.0), (0.0, 0.30), (0.20, 0.0), (0.30, 0.06), (0.0, 0.50), (-0.30, 0.06)], False), GOLD, 0.05 * size, line=0.008)
+    p.put(q([(0, -0.88), (0.30, -0.78), (0.38, -0.48), (0.30, -0.14), (0.0, 0.0), (-0.30, -0.14), (-0.38, -0.48), (-0.30, -0.78)]), SKIN, 0.30 * size)
+    hair = [(0.0, -0.98), (0.36, -0.86), (0.46, -0.48), (0.40, -0.20), (0.33, -0.46), (0.10, -0.62), (-0.18, -0.50), (-0.34, -0.42), (-0.40, -0.18), (-0.47, -0.50), (-0.36, -0.86)]
+    p.put(q(hair), [(0.0, 0x0C0A20), (0.4, 0x2C2650), (0.7, 0x6A5EA0), (1.0, 0xE8E0FF)], 0.12 * size)
+    p.put(q([(-0.20, -0.96), (-0.12, -1.10), (-0.05, -0.99), (0.0, -1.18), (0.05, -0.99), (0.12, -1.10), (0.20, -0.96), (0.0, -0.89)], False), GOLD, 0.05 * size, line=0.008)
+
+
+def friends():
+    p = Paint()
+    person(p, -0.42, 0.06, 0.66, ROSE)
+    person(p, 0.42, 0.06, 0.66, JADE)
+    p.shade(blur(disc(0, 0.25, 0.56), 0.08), 0.35)
+    person(p, 0.0, 0.20, 0.80, AZURE)
+    return p.glint(-0.62, -0.40, 0.26).glint(0.28, 0.44, 0.26).done()
+
+
+def wardrobe():
+    """A silk robe with golden shoulders."""
+    p = Paint()
+    for side in (-1, 1):
+        p.put(shape(np.array([(0.20, -0.56), (0.48, -0.44), (0.90, 0.24), (0.66, 0.44), (0.36, 0.02)]) * [side, 1], curve=True), VIOLET, 0.16, 1.0, 0.012 * np.sin((X * side + Y * 0.6) * 30))
+        p.put(shape(np.array([(0.92, 0.16), (0.96, 0.27), (0.68, 0.50), (0.60, 0.38)]) * [side, 1]), GOLD, 0.05)
+    robe = shape([(-0.26, -0.60), (0.26, -0.60), (0.44, -0.40), (0.36, 0.06), (0.62, 0.84), (0.22, 0.92), (-0.22, 0.92), (-0.62, 0.84), (-0.36, 0.06), (-0.44, -0.40)], curve=True)
+    p.put(robe, VIOLET, 0.24, 0.9, 0.016 * np.sin(np.arctan2(X, Y + 0.7) * 34) * smooth(0.05, 0.4, Y))
+    p.put(shape([(-0.10, 0.10), (0.10, 0.10), (0.20, 0.92), (-0.20, 0.92)]), RED, 0.08)
+    p.put(line([(-0.26, -0.60), (0.06, 0.06)], 0.10) * robe, GOLD, 0.05)
+    p.put(line([(0.26, -0.60), (-0.06, 0.06)], 0.10) * robe, GOLD, 0.05)
+    p.put(shape([(-0.38, 0.0), (0.38, 0.0), (0.40, 0.17), (-0.40, 0.17)]), GOLD, 0.05)
+    p.put(shape([(0, -0.06), (0.13, 0.085), (0, 0.23), (-0.13, 0.085)]), JADE, 0.09, 1.2)
+    for side in (-1, 1):
+        p.put(shape(np.array([(0.24, -0.60), (0.52, -0.72), (0.76, -0.50), (0.66, -0.20), (0.44, -0.30)]) * [side, 1], curve=True), GOLD, 0.13, 1.1)
+    return p.glint(-0.52, -0.50, 0.34).glint(0.30, 0.52, 0.24).done()
+
+
+def ship():
+    """The sailing ship that takes everybody to the island."""
+    p = Paint()
+    p.put(line([(-0.02, 0.44), (-0.02, -0.94)], 0.06), GOLD, 0.03)
+    p.put(shape([(0.03, -0.88), (0.34, -0.60), (0.50, -0.14), (0.44, 0.26), (0.03, 0.30)], curve=True), RED, 0.24, 0.9, 0.022 * np.sin(Y * 21))
+    p.put(shape([(-0.08, -0.72), (-0.08, 0.28), (-0.66, 0.24), (-0.46, -0.16)], curve=True), RED, 0.20, 0.9, 0.022 * np.sin(Y * 21))
+    p.put(disc(0.23, -0.16, 0.13), GOLD, 0.05, line=0.008)
+    p.put(shape([(-0.86, 0.26), (-0.60, 0.40), (0.50, 0.40), (0.74, 0.20), (0.94, -0.10), (0.92, 0.32), (0.60, 0.72), (0.0, 0.82), (-0.58, 0.70), (-0.82, 0.46)], curve=True), GOLD, 0.18, 1.0, 0.012 * np.sin(Y * 60))
+    p.put(shape([(-0.72, 0.50), (0.62, 0.50), (0.48, 0.66), (-0.52, 0.66)], curve=True), RED, 0.06, line=0.008)
+    return p.glint(0.30, -0.52, 0.34).glint(-0.56, 0.44, 0.22).done()
+
+
 def main(target):
-    sheet = np.zeros((CELL * 2, CELL * 2, 4), np.float32)
-    for i, (rgb, a) in enumerate((coin(), diamond(), skull(False), skull(True))):
+    sheet = np.zeros((CELL * 4, CELL * 4, 4), np.float32)
+    for i, (rgb, a) in enumerate((coin(), diamond(), skull(False), skull(True), shop(), lucky(), events(), gift(), armory(), friends(), wardrobe(), ship())):
         # Nothing may touch the border of a square.
         fade = smooth(1.0, 0.955, np.maximum(np.abs(X), np.abs(Y)))
         a = np.clip(a, 0, 1).astype(np.float32) * fade
@@ -270,7 +469,7 @@ def main(target):
         flat = cv2.resize(rgb, (CELL, CELL), interpolation=cv2.INTER_AREA)
         al = pre[..., 3:4]
         color = np.where(al > 0.02, pre[..., :3] / np.maximum(al, 1e-3), flat)
-        y, x = i // 2 * CELL, i % 2 * CELL
+        y, x = i // 4 * CELL, i % 4 * CELL
         sheet[y:y + CELL, x:x + CELL] = np.dstack([color, al])
     Image.fromarray((np.clip(sheet, 0, 1) * 255 + 0.5).astype(np.uint8), "RGBA").save(target)
 

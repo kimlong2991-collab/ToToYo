@@ -491,6 +491,7 @@ void Battle::start(const WorldMap& world, uint32_t seed, bool practice) {
     random_ = seed | 1u;
     broken_.assign(world.panes().size(), 0);
     loot_ = spreadLoot(world, seed);
+    firstLoot_ = loot_.size();
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         loot_[i].id = static_cast<int>(i);
     }
@@ -1275,6 +1276,30 @@ void Battle::setLoot(const LootItem& item) {
     }
 }
 
+// Only what came after the start of the match can be in a box.
+bool Battle::boxed(std::size_t item) const {
+    constexpr float kRoom = 1.5f;
+    const Vec3 at = loot_[item].place;
+    return item >= firstLoot_ && std::any_of(boxes_.begin(), boxes_.end(), [at](Vec3 b) { return std::hypot(b.x - at.x, b.z - at.z) < kRoom && std::fabs(b.y - at.y) < 2.0f; });
+}
+
+bool Battle::inBox(Vec3 box) const {
+    for (std::size_t i = firstLoot_; i < loot_.size(); ++i) {
+        const Vec3 at = loot_[i].place;
+        if (!loot_[i].taken && std::hypot(box.x - at.x, box.z - at.z) < 1.5f && std::fabs(box.y - at.y) < 2.0f) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Battle::removeBox(Vec3 place) {
+    const auto known = std::find_if(boxes_.begin(), boxes_.end(), [place](Vec3 b) { return length(b - place) < 0.01f; });
+    if (known != boxes_.end()) {
+        boxes_.erase(known);
+    }
+}
+
 void Battle::hurtBy(const Hit& hit, std::vector<SoundCue>& cues) {
     if (!practice_) {
         lastHurtBy_ = hit.by;
@@ -1796,7 +1821,7 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         const LootItem& item = loot_[i];
         const float distance = length(item.place - eye);
-        if (item.taken || distance > (renderer.drawingShadows() ? 22.0f : 60.0f) || !renderer.seesThing(item.place + Vec3{0.0f, 0.3f, 0.0f}, 0.6f)) {
+        if (item.taken || distance > (renderer.drawingShadows() ? 22.0f : 60.0f) || !renderer.seesThing(item.place + Vec3{0.0f, 0.3f, 0.0f}, 0.6f) || boxed(i)) {
             continue;
         }
         const auto kind = static_cast<std::size_t>(item.loot);
@@ -1913,7 +1938,7 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
     };
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         const LootItem& item = loot_[i];
-        if (item.taken || length(item.place - eye) > 60.0f || !renderer.seesThing(item.place + Vec3{0.0f, 0.1f, 0.0f}, 0.5f)) {
+        if (item.taken || length(item.place - eye) > 60.0f || !renderer.seesThing(item.place + Vec3{0.0f, 0.1f, 0.0f}, 0.5f) || boxed(i)) {
             continue;
         }
             const bool ammo = ammoOf(item.loot) != Ammo::kNone;

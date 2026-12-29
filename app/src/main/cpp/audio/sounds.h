@@ -21,6 +21,7 @@ enum class Sound {
     kForest,                 // birds and insects, repeats
     kDoorOpen, kDoorClose, kDoorBreak,
     kBoat, kRiver,           // these two repeat
+    kTeleport, kBoxLand,
     kCount
 };
 constexpr std::size_t kSoundCount = static_cast<std::size_t>(Sound::kCount);

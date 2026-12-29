@@ -5,4 +5,5 @@ characters/female.glb
 characters/mage.glb
 models/haunted.glb
 pictures/ranks.png
-pictures/icons.png
+pictures/home.png
+lobby/clear.png

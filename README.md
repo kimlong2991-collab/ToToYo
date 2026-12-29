@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.22.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.23.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -139,7 +139,7 @@ With the folder `content` beside `app` the tests also play the whole game. Witho
 `world_tests` walks into every house, climbs its stairs, tries to break through walls, drives
 every vehicle and checks the path finding and the safe zone.
 `battle_tests` checks weapons, loot, grenades and the sound mixer, and lets bots play whole matches.
-`play_tests` taps through every menu, jumps out of the plane, walks and saves a picture of each screen in `build-host/screens`.
+`play_tests` taps through every menu, jumps from the sky ship, walks and saves a picture of each screen in `build-host/screens`.
 
 ## Frames per second
 

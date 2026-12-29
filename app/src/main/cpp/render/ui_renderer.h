@@ -36,7 +36,7 @@ struct PanelStyle {
 };
 
 // Painted signs, all on one sheet (see tools/build_icons.py).
-enum class Art { kCoin, kDiamond, kKnockout, kHeadshot };
+enum class Art { kCoin, kDiamond, kKnockout, kHeadshot, kShop, kLucky, kEvents, kGift, kArmory, kFriends, kWardrobe, kShip };
 
 enum class Align { kLeft, kCenter, kRight };
 

@@ -14,7 +14,7 @@ struct PlayerInput {
     float lookYaw = 0.0f;    // where the camera looks: 0 north, growing to the east
     float lookPitch = 0.0f;  // up is positive
     bool sprint = false;
-    bool jump = false;    // also leaves the plane and opens the parachute
+    bool jump = false;    // also leaves the ship and calls the flying sword
     bool crouch = false;  // changes between crouching and standing
     bool prone = false;   // changes between lying and standing
     bool face = false;    // the body looks where the camera looks, for shooting
@@ -24,7 +24,7 @@ struct PlayerInput {
 enum class Travel { kPlane, kFalling, kGliding, kGround, kAir, kSwimming, kDriving };
 enum class Stance { kStand, kCrouch, kProne };
 
-// The cargo plane that crosses the island once.
+// The sailing ship that crosses the island once.
 struct Flight {
     Vec3 start;
     Vec3 direction;  // length 1, level
@@ -40,7 +40,7 @@ struct Flight {
     bool overIsland() const;
 };
 
-// Moves the player: plane, free fall, parachute, walking, jumping and swimming.
+// Moves the player: sky ship, free fall, flying sword, walking, jumping and swimming.
 class Player {
 public:
     void board(const Flight& flight);
@@ -53,12 +53,12 @@ public:
     void update(const WorldMap& world, const PlayerInput& input, float stepSeconds);
     // Shows somebody who is moved by another phone.
     void mirror(Vec3 place, Vec3 velocity, float heading, Travel travel, Stance stance, bool sprinting, float stepSeconds);
-    // The plane is this many seconds on its way already.
+    // The ship is this many seconds on its way already.
     void flyAhead(float seconds) { flight_.done += seconds * Flight::kSpeed * flight_.scale; position_ = flight_.position(); }
 
     Vec3 position() const { return position_; }  // at the feet
     Vec3 velocity() const { return velocity_; }
-    // Seconds since the parachute was opened, and since it fell down after the landing (large: long ago).
+    // Seconds since the flying sword came, and since it left after the landing (large: long ago).
     float sinceOpened() const { return sinceOpened_; }
     float sinceFolded() const { return sinceFolded_; }
     Vec3 foldedAt() const { return foldedAt_; }
@@ -103,7 +103,7 @@ private:
     float walked_ = 0.0f;
     float sinceLanding_ = 10.0f;
     float landingSpeed_ = 0.0f;
-    void stepParachute(float step);
+    void stepSword(float step);
 
     Travel travel_ = Travel::kGround;
     float sinceOpened_ = 0.0f;

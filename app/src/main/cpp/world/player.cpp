@@ -9,7 +9,7 @@ namespace {
 constexpr float kPi = 3.14159265f;
 constexpr float kGravity = 18.0f;
 constexpr float kStepHeight = 0.42f;
-constexpr float kParachuteHeight = 55.0f;  // it opens by itself this far above the ground
+constexpr float kSwordHeight = 48.0f;  // the flying sword comes by itself this far above the ground
 
 float turnTowards(float from, float to, float most) {
     const float difference = std::remainder(to - from, 2.0f * kPi);
@@ -90,10 +90,10 @@ void Player::mirror(Vec3 place, Vec3 velocity, float heading, Travel travel, Sta
     stance_ = stance;
     sprinting_ = sprinting;
     slide_ = 0.0f;
-    stepParachute(stepSeconds);
+    stepSword(stepSeconds);
 }
 
-void Player::stepParachute(float step) {
+void Player::stepSword(float step) {
     if (travel_ == Travel::kGliding) {
         sinceOpened_ += step;
         sinceFolded_ = 0.0f;
@@ -158,7 +158,7 @@ void Player::update(const WorldMap& world, const PlayerInput& input, float stepS
             const bool leaving = flight_.done > flight_.length * 0.5f && !flight_.overIsland();
             if ((now.jump && entered) || leaving) {
                 travel_ = Travel::kFalling;
-                position_ = position_ + Vec3{0.0f, -4.0f, 0.0f};
+                position_ = position_ + Vec3{0.0f, -9.0f, 0.0f};
             }
         } else if (travel_ == Travel::kDriving) {
             break;
@@ -169,21 +169,21 @@ void Player::update(const WorldMap& world, const PlayerInput& input, float stepS
         }
         now.jump = now.crouch = now.prone = false;
     }
-    stepParachute(stepSeconds);
+    stepSword(stepSeconds);
 }
 
 void Player::updateAir(const WorldMap& world, const PlayerInput& input, float step) {
     const Vec3 forward{std::sin(input.lookYaw), 0.0f, -std::cos(input.lookYaw)};
     const Vec3 right{std::cos(input.lookYaw), 0.0f, std::sin(input.lookYaw)};
     const bool falling = travel_ == Travel::kFalling;
-    if (falling && (input.jump || heightOverGround(world) < kParachuteHeight)) {
+    if (falling && (input.jump || heightOverGround(world) < kSwordHeight)) {
         travel_ = Travel::kGliding;
     }
     // Looking down dives, looking up slows the fall.
     const float dive = std::clamp(-input.lookPitch, -0.6f, 1.2f);
-    const float across = falling ? 17.0f : 11.0f;
+    const float across = falling ? 17.0f : 16.0f;
     const Vec3 wanted = (forward * input.moveY + right * input.moveX) * across +
-                        Vec3{0.0f, falling ? -(30.0f + 14.0f * dive) : -(6.0f + 3.0f * dive), 0.0f};
+                        Vec3{0.0f, falling ? -(30.0f + 14.0f * dive) : -(9.0f + 5.0f * dive), 0.0f};
     velocity_ = towards(velocity_, wanted, (falling ? 26.0f : 34.0f) * step);
     heading_ = turnTowards(heading_, input.lookYaw, 3.0f * step);
     position_ = position_ + velocity_ * step;

@@ -165,9 +165,9 @@ void Match::updateWatchCamera(float stepSeconds) {
     float reach = 3.5f;
     float height = bot.body.stance() == Stance::kProne ? 1.2f : bot.body.stance() == Stance::kCrouch ? 1.6f : 2.0f;
     switch (bot.body.travel()) {
-        case Travel::kPlane: reach = 34.0f; height = 2.0f; break;
+        case Travel::kPlane: reach = 38.0f; height = 7.0f; break;
         case Travel::kFalling: reach = 6.0f; height = 1.1f; break;
-        case Travel::kGliding: reach = 10.0f; height = 3.0f; break;
+        case Travel::kGliding: reach = 5.2f; height = 1.9f; break;
         case Travel::kDriving: reach = 5.6f; height = 2.3f; break;
         default: break;
     }

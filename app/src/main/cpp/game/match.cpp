@@ -102,15 +102,8 @@ std::size_t MatchModels::lookFor(const std::string& outfit) {
 }
 
 void MatchModels::build(const ModelOf& modelOf) {
-    MeshBuilder planeShape;
-    props::plane(planeShape);
-    plane.upload(planeShape);
-    constexpr uint32_t kWingColors[kWings] = {0xD8342E, 0x2E66C8, 0x2F9A5E, 0x7A3FB4, 0xE07A22};
-    for (std::size_t i = 0; i < kWings; ++i) {
-        MeshBuilder wing;
-        props::parachute(wing, rgb(kWingColors[i]));
-        parachutes[i].upload(wing);
-    }
+    ship.build();
+    magic.build();
     battle.build();
     vehicles.build();
     doors.build();
@@ -241,6 +234,8 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     ending_ = 0.0f;
     overForAll_ = false;
     motes_.clear();
+    farewells_.clear();
+    wasAlive_.clear();
     feed_.clear();
     motion_.reset();
     controls_.release();
@@ -309,6 +304,8 @@ void Match::beginFlight() {
     }
     botTravel_.assign(bots_.list().size(), Travel::kPlane);
     motes_.clear();
+    farewells_.clear();
+    wasAlive_.clear();
     motion_.reset();
     aim_ = lean_ = 0.0f;
     leanTo_ = 0;
@@ -317,8 +314,9 @@ void Match::beginFlight() {
     aimOn_ = throwing_ = bombOn_ = tired_ = sprintOn_ = false;
     shake_ = 0.0f;
     controls_.unlockRun();
-    yaw_ = player_.heading();
-    pitch_ = -0.22f;
+    // A little from the side, so that the whole ship is seen.
+    yaw_ = std::remainder(player_.heading() + 0.55f, 2.0f * kPi);
+    pitch_ = -0.16f;
     cameraNew_ = true;
     placeName_.clear();
     placeShown_ = 0.0f;
@@ -777,6 +775,9 @@ void Match::finish(bool won) {
     won_ = won;
     eliminated_ = !won;
     sinceFinished_ = 0.0f;
+    if (eliminated_ && phase_ == Phase::kPlaying && player_.travel() != Travel::kPlane) {
+        sayFarewell(0, player_.position(), player_.heading(), kDrops[dropStyle_ % kDrops.size()].accent);
+    }
     aimOn_ = sprintOn_ = throwing_ = bombOn_ = false;
     controls_.unlockRun();
     leanTo_ = 0;
@@ -1162,6 +1163,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         updateNoises(stepSeconds);
     }
     updateMotes(stepSeconds);
+    updateFarewells(stepSeconds);
     updateFighters(stepSeconds);
     for (std::size_t i = 0; i < bots_.list().size(); ++i) {
         const Bot& bot = bots_.list()[i];
@@ -1551,9 +1553,9 @@ void Match::updateCamera(float stepSeconds) {
     float height = 1.93f;
     float shoulder = 0.34f;
     switch (player_.travel()) {
-        case Travel::kPlane: reach = 34.0f; height = 2.0f; shoulder = 0.0f; break;
+        case Travel::kPlane: reach = 38.0f; height = 7.0f; shoulder = 0.0f; break;
         case Travel::kFalling: reach = 6.0f; height = 1.1f; shoulder = 0.0f; break;
-        case Travel::kGliding: reach = 10.0f; height = 3.0f; shoulder = 0.0f; break;
+        case Travel::kGliding: reach = 5.2f; height = 1.9f; shoulder = 0.0f; break;
         case Travel::kSwimming: reach = 3.0f; height = 1.70f; break;
         case Travel::kDriving:
             reach = onBoat() ? 5.4f : driving()->kind() == Vehicle::Kind::kCar ? 5.6f : 3.9f;
@@ -1672,12 +1674,13 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     const bool flying = player_.travel() == Travel::kPlane;
     const auto drawPlayer = [&] {
         if (flying) {
-            renderer.mesh(models.plane, Mat4::translation(at) * facing(player_.heading()) *
-                                            Mat4::rotationY(-kPi * 0.5f));
-        } else if (cameraReach_ > 0.75f || renderer.drawingShadows()) {
+            const Mat4 ship = Mat4::translation(at) * facing(player_.heading());
+            models.ship.draw(renderer, ship, seconds);
+            hero.draw(renderer, SkyShip::deck(ship, seconds), pose_, &models.battle.gear, &skins_);
+        } else if ((cameraReach_ > 0.75f || renderer.drawingShadows()) && !(eliminated_ && sinceFinished_ > MagicModels::kBodySeconds)) {
             hero.draw(renderer, playerPlace(), pose_, &models.battle.gear, &skins_);
         }
-        drawParachute(renderer, models, player_, 0, seconds);
+        drawSword(renderer, models, player_, 0, seconds, false);
     };
     const auto drawHouse = [&] {
         for (const Landmark& mark : here().models()) {
@@ -1693,6 +1696,12 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     const auto drawOthers = [&] {
         drawFighters(renderer, models, seconds);
         drawAirdrops(renderer, models, true);
+        if (const Flight& flight = player_.flight(); phase_ == Phase::kPlaying && !flying && flight.length > 0.0f && flight.done < flight.length && !renderer.drawingShadows()) {
+            const Vec3 ship = flight.position();
+            if (const float far = length(ship - camera_.eye); far < 900.0f && renderer.sees(ship, 24.0f)) {
+                models.ship.draw(renderer, Mat4::translation(ship) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds, far < 250.0f);
+            }
+        }
         for (const Vehicle& vehicle : vehicles_) {
             const float far = length(vehicle.position() - camera_.eye) / zoom();
             if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, vehicle.kind() == Vehicle::Kind::kBoat ? 5.0f : 2.6f)) {
@@ -1709,9 +1718,10 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
             }
         }
         if (phase_ == Phase::kWaiting) {
-            // The cargo plane that will take everybody.
-            renderer.mesh(models.plane, Mat4::translation({29.0f, waiting_.groundAt(29.0f, 24.0f) + 1.75f, 24.0f}));
+            // The ship that will take everybody waits in the air.
+            models.ship.draw(renderer, waitingShip(), seconds);
         }
+        drawFarewells(renderer, models, false);
     };
     // Shadows cover what is near in front of the camera. High up they cover much more.
     const float high = std::max(0.0f, seen().heightOverGround(here()));
@@ -1768,6 +1778,21 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     if (phase_ == Phase::kPlaying) {
         drawAirdrops(renderer, models, false);
         drawZone(renderer, models, seconds);
+        drawFarewells(renderer, models, true);
+    }
+    if (flying) {
+        models.ship.drawMagic(renderer, Mat4::translation(at) * facing(player_.heading()), seconds);
+    } else if (phase_ == Phase::kWaiting) {
+        models.ship.drawMagic(renderer, waitingShip(), seconds);
+    } else if (const Flight& flight = player_.flight(); flight.length > 0.0f && flight.done < flight.length && length(flight.position() - camera_.eye) < 700.0f) {
+        // Everybody who jumped sees it sail on.
+        models.ship.drawMagic(renderer, Mat4::translation(flight.position()) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds, false);
+    }
+    drawSword(renderer, models, player_, 0, seconds, true);
+    for (const Bot& bot : bots_.list()) {
+        if (bot.alive && bot.there && bot.body.travel() == Travel::kGliding && length(bot.body.position() - camera_.eye) < 120.0f) {
+            drawSword(renderer, models, bot.body, bot.look + 1, seconds + bot.skill * 9.0f, true);
+        }
     }
     // After the windows, so smoke covers them.
     battle_.drawFire(renderer);
@@ -1873,27 +1898,10 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
         }
         Mat4 place = Mat4::translation(at + Vec3{0.0f, travel == Travel::kDriving ? 0.80f : 0.0f, 0.0f}) * facing(bot.body.heading());
         if (!bot.alive) {
-            // Falls on the back and after a while sinks into the ground.
-            const float t = std::min(1.0f, bot.sinceDown / 0.55f);
-            const float sink = std::max(0.0f, bot.sinceDown - 3.8f) * 0.45f;
-            place = Mat4::translation(at + Vec3{0.0f, 0.16f * t - sink, 0.0f}) * facing(bot.body.heading()) *
-                    Mat4::rotationX(-1.5f * t * t);
-            // The spirit leaves in a cloud of golden light.
-            if (bot.sinceDown < 1.6f && far < 90.0f) {
-                const float v = bot.sinceDown / 1.6f;
-                for (int i = 0; i < 22; ++i) {
-                    const float a = static_cast<float>(i) * 2.399963f + v * 3.0f;
-                    const float r = 0.25f + 0.75f * v * (0.4f + 0.6f * std::fabs(std::sin(static_cast<float>(i) * 7.1f)));
-                    Spark s;
-                    s.at = at + Vec3{std::sin(a) * r, 0.25f + v * (0.8f + 1.8f * std::fabs(std::sin(static_cast<float>(i) * 3.3f))), std::cos(a) * r};
-                    s.color = i % 3 == 0 ? Vec3{1.0f, 1.0f, 0.9f} : Vec3{1.0f, 0.72f, 0.28f};
-                    s.shape = static_cast<float>(i % 2 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
-                    s.size = 0.07f + 0.05f * std::fabs(std::sin(static_cast<float>(i) * 5.7f));
-                    s.light = (1.0f - v) * std::fmin(1.0f, v * 8.0f);
-                    s.turn = a;
-                    renderer.spark(s);
-                }
+            if (bot.sinceDown > MagicModels::kBodySeconds) {
+                continue;  // only the box is still there
             }
+            place = place * MagicModels::leaving(bot.sinceDown);
         }
         // The nearest ones in full detail.
         constexpr float kFine[] = {13.0f, 24.0f, 34.0f};
@@ -1903,40 +1911,106 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
         const std::size_t look = bot.look % MatchModels::kLooks;
         (close ? models.fighters : models.farFighters)[look].draw(renderer, place, bot.pose,
                                                                   far < 110.0f ? &models.battle.gear : nullptr);
-        drawParachute(renderer, models, bot.body, bot.look + 1, seconds + bot.skill * 9.0f);
+        drawSword(renderer, models, bot.body, bot.look + 1, seconds + bot.skill * 9.0f, false);
     }
 }
 
-void Match::drawParachute(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t look, float seconds) const {
-    const Mesh& wing = models.parachutes[look % MatchModels::kWings];
-    constexpr float kScale = 1.45f;
-    constexpr float kFolds = 1.7f;
+// Between stars and island everybody stands on a sword of light.
+void Match::drawSword(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t look, float seconds, bool light) const {
+    constexpr float kLeaves = 1.1f;
+    const Vec3 side{std::cos(body.heading()), 0.0f, std::sin(body.heading())};
+    const Vec3 forward{std::sin(body.heading()), 0.0f, -std::cos(body.heading())};
     if (body.travel() == Travel::kGliding) {
-        // It streams out long and thin, then the cells fill from the middle and it springs open.
-        const float t = body.sinceOpened();
-        const float out = std::min(1.0f, t / 0.28f);
-        const float fill = std::clamp((t - 0.20f) / 1.05f, 0.0f, 1.0f);
-        const float spring = 1.0f - std::exp(-5.0f * fill) * std::cos(fill * 9.0f);
-        const float breath = 1.0f + 0.012f * std::sin(seconds * 5.1f);
-        const float wide = 0.10f + 0.90f * spring * std::min(1.0f, fill * 1.6f);
-        const float deep = 0.16f + 0.84f * std::min(1.0f, fill * 1.3f);
-        const float high = (0.35f + 0.65f * out) * (1.0f + 0.10f * (1.0f - fill));
-        // The body swings below the wing when it opens, and the wing leans into its curves.
-        const float swing = 0.42f * std::exp(-1.5f * t) * std::sin(t * 3.4f) + 0.035f * std::sin(seconds * 1.3f);
-        const Vec3 side{std::cos(body.heading()), 0.0f, std::sin(body.heading())};
-        const Vec3 forward{std::sin(body.heading()), 0.0f, -std::cos(body.heading())};
-        const float roll = std::clamp(-dot(side, body.velocity()) * 0.028f, -0.34f, 0.34f) + 0.03f * std::sin(seconds * 0.9f);
-        const float pitch = std::clamp(-dot(forward, body.velocity()) * 0.012f, -0.16f, 0.16f) + swing;
-        renderer.mesh(wing, Mat4::translation(body.position() + Vec3{0.0f, 1.42f, 0.0f}) * facing(body.heading()) * Mat4::rotationZ(roll) * Mat4::rotationX(pitch) *
-                                Mat4::scaling({kScale * wide * breath, kScale * high, kScale * deep}) * Mat4::translation({0.0f, -0.80f, 0.0f}));
-    } else if (body.sinceFolded() < kFolds && body.travel() != Travel::kPlane && !renderer.drawingShadows()) {
-        // After the landing the air goes out of it: it falls behind the jumper and is gone.
-        const float t = body.sinceFolded() / kFolds;
-        const float fall = std::min(1.0f, t * 1.5f);
-        const float gone = 1.0f - std::max(0.0f, t - 0.62f) / 0.38f;
-        renderer.mesh(wing, Mat4::translation(body.foldedAt() + Vec3{0.0f, 0.35f * (1.0f - fall), 0.0f}) * facing(body.foldedHeading()) * Mat4::rotationX(1.42f * fall * fall) *
-                                Mat4::scaling({kScale * (1.0f - 0.45f * fall) * gone, kScale * (1.0f - 0.30f * fall) * gone, kScale * (1.0f - 0.75f * fall) * gone}));
+        // It comes from behind, turns around its own axis and stops under the feet.
+        const float come = std::min(1.0f, body.sinceOpened() / 0.45f);
+        const float left = (1.0f - come) * (1.0f - come);
+        if (light) {
+            models.magic.drawSwordLight(renderer, body.position(), body.velocity(), look, seconds, come);
+            if (const float open = body.sinceOpened(); open < 0.9f) {
+                renderer.magicCircle(body.position() + Vec3{0.0f, -0.1f, 0.0f}, 0.6f + 3.2f * open, MagicModels::swordColor(look), 1.4f * (1.0f - open / 0.9f));
+            }
+            return;
+        }
+        const float roll = std::clamp(-dot(side, body.velocity()) * 0.030f, -0.40f, 0.40f) + 0.05f * std::sin(seconds * 1.7f);
+        const float pitch = std::clamp(0.10f + dot(forward, body.velocity()) * 0.006f, -0.10f, 0.30f);
+        models.magic.drawSword(renderer, Mat4::translation(body.position() - forward * (9.0f * left) + Vec3{0.0f, -1.6f * left, 0.0f}) * facing(body.heading()) * Mat4::rotationZ(roll + 9.0f * left) * Mat4::rotationX(pitch),
+                               look, 1.0f);
+    } else if (!light && body.sinceFolded() < kLeaves && body.travel() != Travel::kPlane && !renderer.drawingShadows()) {
+        // After the landing it flies on, up into the sky.
+        const float t = body.sinceFolded() / kLeaves;
+        const Vec3 way{std::sin(body.foldedHeading()), 0.0f, -std::cos(body.foldedHeading())};
+        const float size = 1.0f - std::max(0.0f, t - 0.6f) / 0.4f;
+        models.magic.drawSword(renderer, Mat4::translation(body.foldedAt() + way * (1.0f * t + 26.0f * t * t) + Vec3{0.0f, 0.25f + 22.0f * t * t * t, 0.0f}) * facing(body.foldedHeading()) *
+                                             Mat4::rotationX(-1.1f * std::min(1.0f, t * 1.6f)) * Mat4::rotationZ(10.0f * t * t), look, size);
     }
+}
+
+void Match::sayFarewell(int fighter, Vec3 place, float heading, Color color) {
+    Farewell f;
+    f.fighter = fighter;
+    // The box stands on the ground, or swims.
+    f.place = {place.x, std::max(-0.22f, here().floorAt(place.x, place.z, 0.25f, place.y + 0.6f)), place.z};
+    f.turn = heading + 0.5f;
+    f.color = color.toVec3();
+    farewells_.push_back(f);
+    cues_.push_back({Sound::kTeleport, 0.9f, true, place + Vec3{0.0f, 1.0f, 0.0f}, 16.0f});
+    battle_.addBox(f.place);
+}
+
+void Match::updateFarewells(float stepSeconds) {
+    if (phase_ != Phase::kPlaying) {
+        return;
+    }
+    const auto& list = bots_.list();
+    wasAlive_.resize(list.size(), 1);
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const Bot& bot = list[i];
+        if (wasAlive_[i] != 0 && !bot.alive && bot.body.travel() != Travel::kPlane) {
+            const bool own = sinceKill_ < 0.3f && lastVictim_ == bot.name;
+            sayFarewell(static_cast<int>(i) + 1, bot.body.position(), bot.body.heading(), kDrops[(own ? dropStyle_ : bot.dropStyle) % kDrops.size()].accent);
+        }
+        wasAlive_[i] = bot.alive ? 1 : 0;
+    }
+    boxesIn_ -= stepSeconds;
+    const bool look = boxesIn_ <= 0.0f;
+    boxesIn_ = look ? 0.4f : boxesIn_;
+    for (Farewell& f : farewells_) {
+        f.age += stepSeconds;
+        if (!f.landed && f.age > MagicModels::kBoxFrom + 0.26f) {
+            f.landed = true;
+            cues_.push_back({Sound::kBoxLand, 0.8f, true, f.place, 12.0f});
+        }
+        if (look && !f.empty && f.age > 4.0f) {
+            f.empty = !battle_.inBox(f.place);
+        }
+        f.gone += f.empty ? stepSeconds / 0.9f : 0.0f;
+    }
+    for (std::size_t i = 0; i < farewells_.size();) {
+        if (farewells_[i].gone >= 1.0f) {
+            battle_.removeBox(farewells_[i].place);
+            farewells_.erase(farewells_.begin() + static_cast<std::ptrdiff_t>(i));
+        } else {
+            ++i;
+        }
+    }
+}
+
+void Match::drawFarewells(SceneRenderer& renderer, const MatchModels& models, bool light) const {
+    for (const Farewell& f : farewells_) {
+        const float far = length(f.place - camera_.eye) / zoom();
+        if (light) {
+            if (far < 500.0f && renderer.sees(f.place + Vec3{0.0f, 20.0f, 0.0f}, 34.0f)) {
+                models.magic.drawLeaving(renderer, f.place, f.color, f.age, f.gone, far);
+            }
+        } else if (far < (renderer.drawingShadows() ? 30.0f : 140.0f) && renderer.seesThing(f.place + Vec3{0.0f, 0.6f, 0.0f}, 1.2f)) {
+            models.magic.drawBox(renderer, f.place, f.turn, f.age, f.gone);
+        }
+    }
+}
+
+// Over the grass, a little beside the middle.
+Mat4 Match::waitingShip() const {
+    return Mat4::translation({29.0f, waiting_.groundAt(29.0f, 24.0f) + 11.0f, 24.0f}) * Mat4::rotationY(-0.6f);
 }
 
 void Match::drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,
@@ -2078,10 +2152,8 @@ Mat4 Match::playerPlace() const {
         return vehicle->matrix() * Mat4::translation(vehicle->data().seat);
     }
     if (eliminated_) {
-        // Falls onto the back.
-        const float t = std::min(1.0f, sinceFinished_ / 0.55f);
-        return Mat4::translation(at + Vec3{0.0f, 0.16f * t, 0.0f}) * facing(player_.heading()) *
-               Mat4::rotationX(-1.5f * t * t);
+        // Flies away as light. What follows is only seen by the others.
+        return Mat4::translation(at) * facing(player_.heading()) * MagicModels::leaving(std::min(sinceFinished_, MagicModels::kBodySeconds));
     }
     if (player_.travel() != Travel::kGround || player_.stance() != Stance::kProne) {
         return Mat4::translation(at) * facing(player_.heading());
@@ -3224,7 +3296,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                 icon = Icon::kRun;
                 on = sprintOn_ || controls_.wantsSprint();
                 break;
-            case MatchButton::kAct: icon = Icon::kParachute; on = true; break;
+            case MatchButton::kAct: icon = player_.travel() == Travel::kPlane ? Icon::kStar : Icon::kSword; on = true; break;
             case MatchButton::kDrive:
                 icon = nearVehicle_ >= 0 ? vehicleIcon(vehicles_[static_cast<std::size_t>(nearVehicle_)].kind()) : Icon::kCar;
                 on = true;
@@ -3329,7 +3401,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             ui.title(std::to_string(static_cast<int>(Inventory::kZooms[bag.sight()])) + "x", button.x, button.y - r - 14.0f, 26.0f, colors::kGoldLight);
         }
         if (button.id == MatchButton::kAct) {
-            ui.title(player_.travel() == Travel::kPlane ? "JUMP" : "OPEN", button.x, button.y + r + 26.0f,
+            ui.title(player_.travel() == Travel::kPlane ? "JUMP" : "SWORD", button.x, button.y + r + 26.0f,
                      36.0f, colors::kGoldLight);
         }
     }
@@ -3338,13 +3410,13 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     drawBombPower(ui);
     const float middle = ui.width() * 0.5f;
     if (player_.travel() == Travel::kPlane) {
-        ui.title(canJumpOut() ? "Tap JUMP for your star drop" : "Flying to the island...", middle,
+        ui.title(canJumpOut() ? "Tap the star to jump from the ship" : "The ship sails to the island...", middle,
                  150.0f, 34.0f, colors::kWhite);
     } else if (player_.travel() == Travel::kFalling || player_.travel() == Travel::kGliding) {
         char text[48];
         std::snprintf(text, sizeof(text), "%d m", static_cast<int>(player_.heightOverGround(here()) + 0.5f));
         ui.title(text, middle, 150.0f, 50.0f, colors::kGoldLight);
-        ui.title(player_.travel() == Travel::kFalling ? "Steer with the stick. Look down to dive."
+        ui.title(player_.travel() == Travel::kFalling ? "Steer with the stick. Look down to dive. Tap for your flying sword."
                                                       : "Steer with the stick to choose where to land.",
                  middle, 200.0f, 26.0f, colors::kWhite);
     } else if (placeShown_ > 0.0f) {

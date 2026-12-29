@@ -141,13 +141,14 @@ void LobbyScene::build() {
                   {52.0f, 34.0f + 26.0f * props::chance(i * 19), 30.0f}, rgb(0x5F7F7A), i + 30);
         }
     });
-    make(airship_, [](MeshBuilder& b) { props::airship(b); });
+    ship_.build();
 }
 
 void LobbyScene::destroy() {
-    for (Mesh* mesh : {&plaza_, &rail_, &garden_, &farShore_, &airship_}) {
+    for (Mesh* mesh : {&plaza_, &rail_, &garden_, &farShore_}) {
         mesh->destroy();
     }
+    ship_.destroy();
 }
 
 void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, float seconds, const View& view) const {
@@ -160,6 +161,24 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     Environment environment = props::environmentFor(view.sky);
     environment.fogStart = 70.0f;
     environment.fogEnd = 520.0f;
+    if (view.plate != 0) {
+        environment.fogStart = 260.0f;
+        environment.fogEnd = 2600.0f;
+    }
+    if (view.plate != 0) {
+        // The same light as in the picture.
+        struct Light {
+            Vec3 sun, light, shadow;
+        };
+        constexpr Light kLights[] = {{{-0.80f, 0.52f, 0.62f}, {1.18f, 1.02f, 0.82f}, {0.50f, 0.50f, 0.62f}},
+                                     {{-0.52f, 0.72f, 0.56f}, {1.12f, 1.06f, 0.98f}, {0.50f, 0.55f, 0.68f}},
+                                     {{-0.86f, 0.42f, 0.34f}, {1.24f, 0.88f, 0.62f}, {0.56f, 0.44f, 0.52f}},
+                                     {{-0.62f, 0.60f, 0.56f}, {0.86f, 0.90f, 1.10f}, {0.42f, 0.42f, 0.62f}}};
+        const Light& own = kLights[std::min<std::size_t>(view.sky, 3)];
+        environment.sunDirection = own.sun;
+        environment.light = own.light;
+        environment.shadow = own.shadow;
+    }
     if (view.stage > 0.0f) {
         const auto dim = [&](Vec3* value, Vec3 to) { *value = mix(*value, to, view.stage); };
         dim(&environment.skyTop, {0.035f, 0.030f, 0.130f});
@@ -245,32 +264,59 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
             const Vehicle vehicle(view.ride == 0 ? Vehicle::Kind::kCar : Vehicle::Kind::kMotorcycle, 0, {}, 0.0f);
             view.vehicles->drawAt(renderer, vehicle, ridePlace, view.skins != nullptr ? view.skins->rides[static_cast<std::size_t>(view.ride)] : nullptr);
         }
-        renderer.mesh(garden_, Mat4::identity());
-        renderer.mesh(rail_, Mat4::identity());
+        if (view.plate == 0) {
+            renderer.mesh(garden_, Mat4::identity());
+            renderer.mesh(rail_, Mat4::identity());
+        }
     };
-    const float flight = std::fmod(seconds * 0.9f + 60.0f, 220.0f);
+    // The ship sails over the lake, from left to right.
+    const float flight = std::fmod(seconds * 1.6f + 60.0f, 260.0f);
+    const Mat4 shipPlace = Mat4::translation({-130.0f + flight, 24.0f, -150.0f}) * Mat4::rotationY(1.42f);
     const auto drawFar = [&] {
         renderer.mesh(farShore_, Mat4::identity());
-        renderer.mesh(airship_, Mat4::translation({-100.0f + flight, 29.0f + std::sin(seconds * 0.4f) * 0.8f, -120.0f}) *
-                                    Mat4::rotationY(-0.12f));
+        ship_.draw(renderer, shipPlace, seconds, false);
     };
-    renderer.shadows({0.0f, 0.5f, -1.5f}, 8.5f, drawNear);
-    renderer.startPicture();
-    if (renderer.quality() > 0) {
-        // The polished floor shows everything upside down, then the floor itself lies over it.
-        renderer.mirror(true);
+    const auto drawModels = [&] {
+        renderer.shadows({0.0f, 0.5f, -1.5f}, 8.5f, drawNear);
+        renderer.startPicture();
+        if (renderer.quality() > 0) {
+            // The polished floor shows everything upside down, then the floor itself lies over it.
+            renderer.mirror(true);
+            drawNear();
+            drawFar();
+            renderer.mirror(false);
+            renderer.clearMesh(plaza_, Mat4::identity(), 0.72f);
+        } else {
+            renderer.mesh(plaza_, Mat4::identity());
+        }
+        renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
         drawNear();
         drawFar();
-        renderer.mirror(false);
-        renderer.clearMesh(plaza_, Mat4::identity(), 0.72f);
+        renderer.water(kLake);
+        renderer.sky(view.stage < 0.02f ? view.skyTexture : 0);
+    };
+    if (view.plate != 0) {
+        // The hero stands in a rendered picture. This is faster than all the models, and looks like a photo.
+        renderer.shadows({0.0f, 0.6f, -0.4f}, 3.4f, drawNear);
+        renderer.startPicture();
+        renderer.plate(view.plate, SceneRenderer::Plate::kAll, view.stage);
+        if (view.stage < 0.5f) {
+            const float t = std::fmod(seconds * 0.010f + 0.31f, 1.0f);
+            const Mat4 far = Mat4::translation({-200.0f + 400.0f * t, 44.0f, -250.0f}) * Mat4::rotationY(1.38f);
+            ship_.draw(renderer, far, seconds, false);
+            renderer.plate(view.plate, SceneRenderer::Plate::kFront, view.stage);
+        }
+        if (renderer.quality() > 0) {
+            renderer.mirror(true);
+            drawNear();
+            renderer.mirror(false);
+        }
+        renderer.plate(view.plate, SceneRenderer::Plate::kFloor, view.stage);
+        renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
+        drawNear();
     } else {
-        renderer.mesh(plaza_, Mat4::identity());
+        drawModels();
     }
-    renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
-    drawNear();
-    drawFar();
-    renderer.water(kLake);
-    renderer.sky(view.stage < 0.02f ? view.skyTexture : 0);
     const bool dressed = view.skins != nullptr && view.skins->outfit != nullptr && view.skins->outfit->pattern != Pattern::kNone;
     const Vec3 light = dressed ? view.skins->outfit->light.toVec3() : hero.energy();
     renderer.magicCircle({0.0f, 0.022f, 0.0f}, 1.62f, light, 0.55f + 0.35f * view.stage + 0.6f * view.flash);

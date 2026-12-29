@@ -1,5 +1,24 @@
 # Changes
 
+## 0.23.0
+
+- New: a sailing ship with a dragon head flies everybody to the island instead of the airplane. Its sails fill with wind, flags beat, feathers of light row through the air, and it swims on a bed of clouds. It also flies over the lake of the home screen and waits above the starting island.
+- New: no parachute any more. A sword of light comes and the hero stands on it down to the ground. It is faster and flies farther than the parachute did.
+- New: who is knocked out leaves by magic: a circle opens, the body rises, turns and flies up in a pillar of light. A box stays there with everything he carried. A thin light shows it, and it is gone when it is empty. Real players see the same.
+- New: the home screen stands in a rendered picture: wet stone, lotus lake, forest, mountains and the temple, for each of the four skies. The floor stays under the feet when the camera moves, the lake moves, the hero has his shadow and reflection. It costs a phone less than the old 3D garden.
+- New design of the home screen: painted signs on the buttons, thinner glass, parts that fly in, lights, and a START button with rings of light.
+- Players online instead of "31 bots": the real number from the server, short like 950, 1.2K, 100K, 1M.
+- Ping, bars and FPS are in one line at the bottom, on the title, at home and in a match.
+- The loading picture shows the sailing ship and swords instead of the plane and parachutes.
+- Sounds: ship with wind, wood and bells; flying sword; teleport; box.
+- Real players meet only players with the same version.
+
+**New files:** `scenes/magic.*`, `tools/lobby_picture.cpp`, `tools/finish_lobby.py`; data: `lobby/*.png`, `pictures/home.png`.
+
+**Changed files:** `scenes/lobby_scene.*`, `scenes/hero_motion.cpp`, `scenes/props.*`, `render/effects.*`, `render/scene_renderer.*`, `render/ui_renderer.*`, `world/player.*`, `world/world_map.cpp`, `game/match.*`, `game/match_watch.cpp`, `game/battle.*`, `game/bots.cpp`,
+`game/game.*`, `game/lobby_screen.cpp`, `game/online_screens.cpp`, `game/screens.cpp`, `game/skins_screen.cpp`, `game/play_online.cpp`, `core/number_text.h`, `audio/sounds.h`, `ui/control_layout.cpp`, `assets/needed.txt`, `assets/pictures/loading.png`, `CMakeLists.txt`, `tests/core_tests.cpp`,
+`tools/build_icons.py`, `tools/build_sounds.py`, `server/src/content.rs`, `server/CONTENT.md`; data: `sounds.bin`, `pictures/loading.png`.
+
 ## 0.22.0
 
 - New: the Mekong River cuts every map right down the middle, with beaches, lotus and its own sound. Three bridges for each map. Roads and some places moved for it.

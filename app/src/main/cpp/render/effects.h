@@ -63,6 +63,9 @@ public:
     // Two ribbons of light that rise around a body.
     void swirl(Vec3 foot, float height, float radius, Vec3 color, float seconds, float light);
 
+    // A pillar of light that stands on the foot and always looks at the camera.
+    void beam(Vec3 foot, float height, float radius, Vec3 color, float seconds, float light);
+
     // alpha: also covers the alpha of the picture, for pictures with a clear ground.
     void dragon(const DragonLight& dragon, float seconds, bool alpha);
 
@@ -79,6 +82,7 @@ private:
     GLuint cloudArray_ = 0;
     GLuint cloudBuffer_ = 0;
     ShaderProgram swirlProgram_;
+    ShaderProgram beamProgram_;
     GLuint array_ = 0;
     GLuint buffer_ = 0;
     GLuint empty_ = 0;

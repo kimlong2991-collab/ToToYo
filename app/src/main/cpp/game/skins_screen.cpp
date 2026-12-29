@@ -14,7 +14,7 @@ struct Page {
     Icon icon;
 };
 constexpr Page kPages[] = {{"", Icon::kClose}, {"CLOTHES", Icon::kShirt}, {"HAIR", Icon::kPerson}, {"WEAPON", Icon::kPistol}, {"BLADE", Icon::kSword},
-                           {"RIDE", Icon::kCar}, {"BACKPACK", Icon::kBag}, {"DROP", Icon::kParachute}, {"SKY", Icon::kSky}};
+                           {"RIDE", Icon::kCar}, {"BACKPACK", Icon::kBag}, {"DROP", Icon::kStar}, {"SKY", Icon::kSky}};
 constexpr const char* kRides[] = {"Car", "Motorcycle"};
 constexpr const char* kFilters[] = {"All qualities", "Rare", "Epic", "Legendary", "Mythic"};
 constexpr float kFinger = 16.0f;  // a finger that moved more than this scrolls and does not tap
@@ -616,7 +616,7 @@ void Game::drawSlides(Ui& ui) {
     constexpr int kCount = 5;
     // The last clothes that came with an update, or else the Fire Mage.
     const std::size_t newest = kOutfits.size() - 1;
-    const Rect box{ui.right() - 400.0f, 120.0f, 392.0f, 270.0f};
+    const Rect box{ui.right() - 400.0f + (1.0f - arrival(3)) * 480.0f, 120.0f, 392.0f, 270.0f};
     const Ui::Touch touch = ui.touch("event slide", box);
     if (touch.held) {
         slideDrag_ += ui.fingerMove().x;

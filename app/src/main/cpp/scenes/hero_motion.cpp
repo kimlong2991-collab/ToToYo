@@ -325,19 +325,31 @@ HeroPose freeFall(float seconds) {
     return p;
 }
 
-HeroPose hanging(float seconds) {
+// On the flying sword: one foot ahead, low and calm, the arms keep the balance.
+HeroPose riding(float seconds) {
     HeroPose p;
-    const float swing = std::sin(seconds * 1.6f) * 0.10f;
-    p.headNod = 0.22f;
+    const float sway = std::sin(seconds * 1.7f);
+    p.spineLean = 0.10f;
+    p.spineTurn = -0.42f;
+    p.hipTurn = 0.50f;
+    p.headTurn = 0.36f;
+    p.headNod = 0.10f;
+    p.roll = 0.05f * sway;
+    p.legSwing[0] = 0.62f;
+    p.legSwing[1] = -0.34f;
+    p.knee[0] = 0.72f;
+    p.knee[1] = 0.44f;
     for (int i = 0; i < 2; ++i) {
-        p.armSwing[i] = 2.75f;
-        p.armOut[i] = 0.16f;
-        p.elbow[i] = 0.42f;
-        p.legSwing[i] = swing + (i == 0 ? 0.20f : 0.02f);
-        p.legOut[i] = 0.10f;
-        p.knee[i] = 0.32f - swing;
-        p.ankle[i] = -0.35f;
+        p.legOut[i] = 0.08f;
+        p.ankle[i] = p.knee[i] - p.legSwing[i];
     }
+    p.armSwing[0] = 0.55f + 0.05f * sway;
+    p.armOut[0] = 0.55f;
+    p.elbow[0] = 0.55f;
+    p.armSwing[1] = -0.75f;
+    p.armOut[1] = 0.62f - 0.05f * sway;
+    p.elbow[1] = 0.35f;
+    p.hips.y = standOn(p);
     return p;
 }
 
@@ -474,13 +486,16 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     HeroPose target;
     switch (player.travel()) {
         case Travel::kPlane:
+            state = 10;
+            target = standing(seconds_);
+            break;
         case Travel::kFalling:
             state = 1;
             target = freeFall(seconds_);
             break;
         case Travel::kGliding:
             state = 2;
-            target = hanging(seconds_);
+            target = riding(seconds_);
             break;
         case Travel::kSwimming:
             state = 3;
@@ -806,7 +821,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         action = Action::kHit;
     } else if (punch_ > 0.0f || throw_ > 0.0f) {
         action = Action::kAttack;
-    } else if (state_ == 1 || state_ == 2) {
+    } else if (state_ == 1) {
         action = Action::kFall;
     } else if (state_ == 3) {
         action = Action::kSwim;

@@ -74,6 +74,7 @@ private:
         LobbyScene lobby;
         MatchModels match;
         GLuint sky = 0;
+        GLuint plate = 0;         // the rendered background of the home screen
         Backdrop backdrop;
         Backdrop icons;           // coin, diamond and the signs for a knockout
         Backdrop badges;          // all ranks and titles on one sheet
@@ -148,10 +149,13 @@ private:
     // In lobby_screen.cpp.
     void drawProfile(Ui& ui);
     void drawMoney(Ui& ui);
-    void drawConnection(Ui& ui, float x, float y);
+    // How many players are online right now. x is the right end.
+    void drawCrowd(Ui& ui, float x, float y, float size);
+    // From 0 to 1, a little over it and back: how far a part of the home screen has come in. Parts follow each other.
+    float arrival(int order) const;
     void drawNetLine(Ui& ui);
     void drawParty(Ui& ui);
-    bool homeTile(Ui& ui, std::string_view text, Icon icon, Rect rect, Color light, bool dot);
+    bool homeTile(Ui& ui, std::string_view text, Art art, Rect rect, Color light, bool dot, int order);
     void drawModeCard(Ui& ui);
     void drawMapPicture(Ui& ui, const MapPlan& map, Rect rect);
     void drawSearch(Ui& ui);
@@ -271,6 +275,7 @@ private:
     bool backPressed_ = false;
 
     float seconds_ = 0.0f;
+    float homeTime_ = 0.0f;  // since the home screen came
     float stepSeconds_ = 0.0f;
     float loadShown_ = 0.0f;
     int loadStep_ = 0;

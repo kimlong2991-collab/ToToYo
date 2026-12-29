@@ -13,13 +13,13 @@ namespace {
 
 using namespace shine;
 
-// Dark glass with a bright upper edge: the ground of everything on the home screen.
+// Thin dark glass that takes a breath of color from below, with a bright upper edge.
 void glass(UiRenderer& draw, Rect r, Color light, float radius, bool held = false) {
-    draw.glow(r, Color{2, 6, 24, 110}, 12.0f, radius);
-    draw.panel(r, {held ? mix(rgb(0x2C468E), light, 0.35f).withAlpha(0.92f) : mix(rgb(0x20305F), light, 0.10f).withAlpha(0.80f), rgb(0x0A1130).withAlpha(0.84f), light.withAlpha(held ? 0.95f : 0.50f), 2.0f, radius, 0.0f});
+    draw.glow(r, Color{2, 6, 24, 90}, 16.0f, radius);
+    draw.panel(r, {rgb(0x0C1538).withAlpha(held ? 0.80f : 0.58f), mix(rgb(0x0B1434), light, held ? 0.55f : 0.30f).withAlpha(0.78f), light.withAlpha(held ? 1.0f : 0.62f), 2.0f, radius, 0.0f});
     draw.setLight(true);
-    draw.panel({r.x + radius, r.y + 2.0f, r.w - radius * 2.0f, 2.0f}, {colors::kWhite.withAlpha(0.28f), colors::kWhite.withAlpha(0.28f)});
-    draw.panel({r.x + 3.0f, r.y + 3.0f, r.w - 6.0f, r.h * 0.42f}, {colors::kWhite.withAlpha(0.07f), colors::kWhite.withAlpha(0.0f), {}, 0.0f, radius - 2.0f, 0.0f});
+    draw.panel({r.x + radius, r.y + 1.0f, r.w - radius * 2.0f, 2.0f}, {colors::kWhite.withAlpha(0.45f), colors::kWhite.withAlpha(0.45f)});
+    draw.panel({r.x + 3.0f, r.y + 3.0f, r.w - 6.0f, r.h * 0.40f}, {colors::kWhite.withAlpha(0.11f), colors::kWhite.withAlpha(0.0f), {}, 0.0f, std::max(0.0f, radius - 2.0f), 0.0f});
     draw.setLight(false);
 }
 
@@ -49,24 +49,38 @@ void Game::redDot(UiRenderer& draw, float x, float y, float seconds) {
     draw.panel({x - 10.0f, y - 10.0f, 20.0f, 20.0f}, {rgb(0xFF5A5A), rgb(0xD0142A), colors::kWhite, 2.5f, 10.0f, 0.0f});
 }
 
-bool Game::homeTile(Ui& ui, std::string_view text, Icon icon, Rect rect, Color light, bool dot) {
+float Game::arrival(int order) const {
+    const float t = std::clamp((homeTime_ - 0.05f * static_cast<float>(order)) / 0.50f, 0.0f, 1.0f) - 1.0f;
+    return 1.0f + 2.2f * t * t * t + 1.2f * t * t;
+}
+
+// A painted sign that swims over a piece of glass.
+bool Game::homeTile(Ui& ui, std::string_view text, Art art, Rect rect, Color light, bool dot, int order) {
     UiRenderer& draw = ui.draw();
     const Ui::Touch t = ui.touch(text, rect);
-    const Rect r = t.held ? rect.grown(-4.0f) : rect;
-    glass(draw, r, light, 16.0f, t.held);
+    Rect r = t.held ? rect.grown(-5.0f) : rect;
+    r.x -= (1.0f - arrival(order)) * 420.0f;
+    glass(draw, r, light, 26.0f, t.held);
     const float phase = props::chance(static_cast<int>(text.size() * 7 + static_cast<unsigned char>(text[0]))) * 5.0f;
-    const float y = r.y + r.h * 0.40f + 2.0f * std::sin(seconds_ * 1.6f + phase);
-    draw.setLight(true);
-    draw.glow({r.centerX() - 12.0f, y - 12.0f, 24.0f, 24.0f}, light.withAlpha(0.42f), 34.0f, 12.0f);
-    draw.setLight(false);
-    if (icon == Icon::kGem) {
-        gem(draw, r.centerX(), y, 48.0f);
-    } else {
-        draw.icon(icon, r.centerX() + 1.5f, y + 2.5f, 50.0f, colors::kInk.withAlpha(0.7f));
-        draw.icon(icon, r.centerX(), y, 50.0f, mix(light, colors::kWhite, 0.55f));
+    const float x = r.centerX();
+    const float y = r.y + 47.0f + 3.0f * std::sin(seconds_ * 1.7f + phase);
+    draw.clip(r);
+    if (art == Art::kLucky || dot) {
+        rays(draw, x, y, 18.0f, 100.0f, 14, seconds_ * 0.35f, light.withAlpha(0.40f));
     }
-    const float size = 21.0f * std::min(1.0f, (r.w - 12.0f) / font_.measure(Face::kTitle, 21.0f, text));
-    ui.label(text, r.centerX(), r.bottom() - 21.0f, size, colors::kWhite, Align::kCenter, Face::kTitle);
+    draw.setLight(true);
+    draw.glow({x - 16.0f, y - 12.0f, 32.0f, 24.0f}, light.withAlpha(0.50f), 40.0f, 14.0f);
+    // Little lights rise from the bottom.
+    for (int i = 0; i < 4; ++i) {
+        const float k = std::fmod(seconds_ * 0.32f + props::chance(i * 7 + static_cast<int>(text.size())) + static_cast<float>(i) * 0.25f, 1.0f);
+        sparkle(draw, r.x + 14.0f + (r.w - 28.0f) * props::chance(i * 13 + static_cast<int>(text[1])), r.bottom() - 20.0f - 84.0f * k, 7.0f * std::sin(k * 3.14159f), mix(light, colors::kWhite, 0.5f).withAlpha(0.8f * std::sin(k * 3.14159f)));
+    }
+    draw.setLight(false);
+    draw.unclip();
+    draw.glow({x - 24.0f, r.y + 84.0f, 48.0f, 4.0f}, Color{2, 4, 20, 110}, 14.0f, 2.0f);
+    draw.art(art, x, y, t.held ? 112.0f : 100.0f + 2.0f * std::sin(seconds_ * 1.7f + phase));
+    const float size = 21.0f * std::min(1.0f, (r.w - 14.0f) / font_.measure(Face::kTitle, 21.0f, text));
+    ui.title(text, x, r.bottom() - 18.0f, size, colors::kWhite);
     sweep(draw, r, seconds_ + phase, 6.5f, 0.16f);
     if (dot) {
         redDot(draw, r.right() - 8.0f, r.y + 8.0f, seconds_);
@@ -77,7 +91,7 @@ bool Game::homeTile(Ui& ui, std::string_view text, Icon icon, Rect rect, Color l
 // Who plays, and the rank with its light.
 void Game::drawProfile(Ui& ui) {
     UiRenderer& draw = ui.draw();
-    const Rect card{ui.left(), 18.0f, 440.0f, 112.0f};
+    const Rect card{ui.left(), 18.0f - (1.0f - arrival(0)) * 180.0f, 440.0f, 112.0f};
     const int level = levelFor(save_.points);
     const int rank = rankOf(level);
     const Color light = kRankLooks[static_cast<std::size_t>(rank)].light;
@@ -108,44 +122,38 @@ void Game::drawProfile(Ui& ui) {
     }
 }
 
-// Ping and how many play right now. x is the right end.
-void Game::drawConnection(Ui& ui, float x, float y) {
+void Game::drawCrowd(Ui& ui, float x, float y, float size) {
     if (!online_.exists()) {
         return;
     }
     UiRenderer& draw = ui.draw();
     const bool good = online_.connected();
-    const int ping = online_.ping();
-    const Color light = !good ? rgb(0xFF7A6A) : ping <= 80 ? colors::kGreen : ping <= 180 ? colors::kGoldLight : rgb(0xFF9A50);
-    const std::string text = !good ? "Connecting..." : (ping > 0 ? std::to_string(ping) + " ms" : "Online") + "     " + withCommas(online_.people()) + " online";
-    const float w = font_.measure(Face::kBody, 21.0f, text);
-    draw.panel({x - w - 54.0f, y - 17.0f, w + 70.0f, 34.0f}, {rgb(0x0A1130).withAlpha(0.62f), rgb(0x0A1130).withAlpha(0.62f), {}, 0.0f, 17.0f, 0.0f});
-    ui.label(text, x, y, 21.0f, colors::kWhite, Align::kRight);
-    // Bars like those of a phone.
-    const int bars = !good ? 0 : ping <= 60 ? 4 : ping <= 120 ? 3 : ping <= 220 ? 2 : 1;
-    for (int i = 0; i < 4; ++i) {
-        const float h = 6.0f + 4.0f * static_cast<float>(i);
-        const Color c = i < bars ? light : colors::kSoft.withAlpha(0.3f);
-        draw.panel({x - w - 38.0f + 7.0f * static_cast<float>(i), y + 9.0f - h, 5.0f, h}, {c, c, {}, 0.0f, 1.5f, 0.0f});
-    }
+    const std::string text = good ? crowdText(online_.people()) + " online" : "connecting";
+    size = good ? size : size * 0.8f;
+    const Color color = good ? rgb(0x6CF08E) : rgb(0xFFB45A);
+    ui.label(text, x, y, size, good ? colors::kWhite : color, Align::kRight, Face::kTitle);
+    // A dot that sends out rings.
+    const float at = x - font_.measure(Face::kTitle, size, text) - size * 0.72f;
+    const float k = std::fmod(seconds_ * 0.8f, 1.0f);
+    ring(draw, at, y, size * (0.25f + 0.40f * k), 2.0f, color.withAlpha(1.0f - k));
+    draw.panel({at - size * 0.24f, y - size * 0.24f, size * 0.48f, size * 0.48f}, {color, color, {}, 0.0f, size * 0.24f, 0.0f});
 }
 
-// Below everything else, left: ping with bars and how many pictures there are in a second.
+// Below everything else: ping with bars and how many pictures there are in a second. Left in a match, else in the middle.
 void Game::drawNetLine(Ui& ui) {
-    if (screen_ != Screen::kLobby && screen_ != Screen::kMatch) {
+    if (screen_ != Screen::kLobby && screen_ != Screen::kMatch && screen_ != Screen::kTitle) {
         return;
     }
     UiRenderer& draw = ui.draw();
     const bool match = screen_ == Screen::kMatch;
     const float y = ui.height() - 13.0f;
-    float x = match ? ui.left() + 26.0f : ui.width() * 0.5f - 36.0f;
+    float x = match ? ui.left() + 26.0f : ui.width() * 0.5f - (online_.exists() ? 98.0f : 36.0f);
     const auto text = [&](const std::string& words, Color color) {
         TextStyle style{Face::kBody, 22.0f, color, Align::kLeft, Color{4, 8, 24, 190}, 2.0f};
         draw.text(words, x, y, style);
         x += font_.measure(Face::kBody, 22.0f, words);
     };
-    // The home screen shows the ping beside the money already.
-    if (match && online_.exists()) {
+    if (online_.exists()) {
         const bool good = online_.connected();
         const int ping = online_.ping();
         const Color light = !good ? rgb(0xFF6A5A) : ping <= 80 ? rgb(0x6CF08E) : ping <= 180 ? rgb(0xFFDC5A) : rgb(0xFF9A50);
@@ -168,11 +176,12 @@ void Game::drawNetLine(Ui& ui) {
 void Game::drawMoney(Ui& ui) {
     UiRenderer& draw = ui.draw();
     const float x = ui.left() + 460.0f;
-    const Rect money{x, 18.0f, 206.0f, 54.0f};
+    const float top = 18.0f - (1.0f - arrival(1)) * 140.0f;
+    const Rect money{x, top, 206.0f, 54.0f};
     glass(draw, money, colors::kGold, 27.0f);
     shine::coin(draw, money.x + 32.0f, money.centerY(), 42.0f);
     ui.label(moneyText(save_.coins), money.right() - 22.0f, money.centerY(), 29.0f, colors::kWhite, Align::kRight, Face::kTitle);
-    const Rect gems{money.right() + 12.0f, 18.0f, 226.0f, 54.0f};
+    const Rect gems{money.right() + 12.0f, top, 226.0f, 54.0f};
     const Ui::Touch t = ui.touch("top diamonds", gems);
     glass(draw, gems, rgb(0x58BCFF), 27.0f, t.held);
     gem(draw, gems.x + 32.0f, gems.centerY(), 36.0f);
@@ -188,12 +197,11 @@ void Game::drawMoney(Ui& ui) {
         shopScroll_ = 0.0f;
         openPopup(Popup::kShop);
     }
-    drawConnection(ui, gems.right() - 6.0f, 98.0f);
 }
 
 void Game::drawModeCard(Ui& ui) {
     UiRenderer& draw = ui.draw();
-    const Rect card{ui.right() - 400.0f, 410.0f, 392.0f, 238.0f};
+    const Rect card{ui.right() - 400.0f + (1.0f - arrival(4)) * 480.0f, 410.0f, 392.0f, 238.0f};
     glass(draw, card, colors::kLine, 18.0f);
     // The island of the next match. A touch goes on to the next one.
     const Rect picture{card.x + 12.0f, card.y + 12.0f, card.w - 24.0f, 124.0f};
@@ -203,6 +211,7 @@ void Game::drawModeCard(Ui& ui) {
     draw.panel(picture, {Color{4, 10, 34, 165}, Color{4, 10, 34, 0}, colors::kWhite.withAlpha(0.35f), 2.0f, 4.0f, 0.0f});
     ui.title("BATTLE ROYALE", picture.x + 18.0f, picture.y + 30.0f, 27.0f, colors::kWhite, Align::kLeft);
     ui.title(map.name, picture.x + 18.0f, picture.y + 64.0f, 23.0f, colors::kGoldLight, Align::kLeft);
+    drawCrowd(ui, picture.right() - 12.0f, picture.y + 62.0f, 20.0f);
     if (maps.size() > 1) {
         const auto at = static_cast<std::size_t>(&map - maps.data());
         for (std::size_t i = 0; i < std::min<std::size_t>(maps.size(), 8); ++i) {
@@ -319,7 +328,7 @@ void Game::drawLobby(Ui& ui) {
     // Small round buttons at the right end.
     float x = ui.right() - 70.0f;
     const auto round = [&](std::string_view name, Icon icon, bool dot) {
-        const Rect r{x, 18.0f, 62.0f, 62.0f};
+        const Rect r{x, 18.0f - (1.0f - arrival(2)) * 140.0f, 62.0f, 62.0f};
         x -= 74.0f;
         const Ui::Touch t = ui.touch(name, r);
         glass(draw, r, colors::kLine, 31.0f, t.held);
@@ -358,18 +367,18 @@ void Game::drawLobby(Ui& ui) {
     });
     struct Tile {
         const char* name;
-        Icon icon;
+        Art art;
         Color light;
         bool dot;
         Popup popup;
     };
-    const Tile tiles[] = {{"SHOP", Icon::kGem, rgb(0x58BCFF), isNew("shop/"), Popup::kShop}, {"LUCKY DRAW", Icon::kStar, colors::kGold, isNew("lucky/") || (today() > save_.lastFreeDraw && rules(false).on), Popup::kLucky},
-                          {"EVENTS", Icon::kHorn, rgb(0xFF7AB0), present || isNew("event/"), Popup::kEvents}, {"DAILY GIFT", Icon::kGift, rgb(0xFF8A5A), save_.giftReady(today()), Popup::kGift},
-                          {"ARMORY", Icon::kRifle, rgb(0x9AE07A), false, Popup::kArmory}, {"FRIENDS", Icon::kTeam, rgb(0xB48CFF), !online_.asks().empty(), Popup::kFriends}};
+    const Tile tiles[] = {{"SHOP", Art::kShop, rgb(0x58BCFF), isNew("shop/"), Popup::kShop}, {"LUCKY DRAW", Art::kLucky, colors::kGold, isNew("lucky/") || (today() > save_.lastFreeDraw && rules(false).on), Popup::kLucky},
+                          {"EVENTS", Art::kEvents, rgb(0xFF7AB0), present || isNew("event/"), Popup::kEvents}, {"DAILY GIFT", Art::kGift, rgb(0xFF8A5A), save_.giftReady(today()), Popup::kGift},
+                          {"ARMORY", Art::kArmory, rgb(0x9AE07A), false, Popup::kArmory}, {"FRIENDS", Art::kFriends, rgb(0xB48CFF), !online_.asks().empty(), Popup::kFriends}};
     for (std::size_t i = 0; i < std::size(tiles); ++i) {
         const Tile& tile = tiles[i];
         const Rect r{ui.left() + static_cast<float>(i % 2) * 140.0f, 156.0f + static_cast<float>(i / 2) * 134.0f, 130.0f, 124.0f};
-        if (homeTile(ui, tile.name, tile.icon, r, tile.light, tile.dot)) {
+        if (homeTile(ui, tile.name, tile.art, r, tile.light, tile.dot, static_cast<int>(i))) {
             if (tile.popup == Popup::kFriends && !account()) {
                 if (online_.exists()) {
                     openAccount();
@@ -395,7 +404,7 @@ void Game::drawLobby(Ui& ui) {
     }
     if (account()) {
         // How many friends are here right now.
-        const Rect r{ui.left(), 566.0f, 270.0f, 46.0f};
+        const Rect r{ui.left() - (1.0f - arrival(6)) * 420.0f, 566.0f, 270.0f, 46.0f};
         glass(draw, r, rgb(0xB48CFF), 23.0f);
         draw.panel({r.x + 18.0f, r.centerY() - 7.0f, 14.0f, 14.0f}, {colors::kGreen, colors::kGreen, {}, 0.0f, 7.0f, 0.0f});
         ui.label(std::to_string(online_.friendsOnline()) + (online_.friendsOnline() == 1 ? " friend online" : " friends online"), r.x + 44.0f, r.centerY(), 22.0f);
@@ -403,20 +412,24 @@ void Game::drawLobby(Ui& ui) {
     drawParty(ui);
 
     // Everything to wear and carry behind one button.
-    const Rect all{ui.left(), 762.0f, 470.0f, 116.0f};
+    const Rect all{ui.left(), 770.0f, 400.0f, 104.0f};
     const Ui::Touch t = ui.touch("WARDROBE", all);
-    const Rect r = t.held ? all.grown(-4.0f) : all;
-    glass(draw, r, rgb(0xC48CFF), 22.0f, t.held);
-    constexpr Icon kInside[] = {Icon::kShirt, Icon::kRifle, Icon::kBag, Icon::kParachute};
-    for (std::size_t i = 0; i < std::size(kInside); ++i) {
-        const float px = r.x + 48.0f + 52.0f * static_cast<float>(i);
-        draw.setLight(true);
-        draw.glow({px - 8.0f, r.centerY() - 8.0f, 16.0f, 16.0f}, rgb(0xC48CFF).withAlpha(0.30f), 22.0f, 8.0f);
-        draw.setLight(false);
-        draw.icon(kInside[i], px, r.centerY() + 2.0f * std::sin(seconds_ * 1.8f + static_cast<float>(i)), 40.0f, mix(rgb(0xC48CFF), colors::kWhite, 0.6f));
+    Rect r = t.held ? all.grown(-4.0f) : all;
+    r.x -= (1.0f - arrival(7)) * 560.0f;
+    const Color silk = rgb(0xC48CFF);
+    glass(draw, r, silk, 30.0f, t.held);
+    draw.setLight(true);
+    draw.glow({r.x + 62.0f, r.centerY() - 16.0f, 32.0f, 32.0f}, silk.withAlpha(0.50f), 46.0f, 16.0f);
+    draw.setLight(false);
+    draw.art(Art::kWardrobe, r.x + 78.0f, r.centerY() - 12.0f + 3.0f * std::sin(seconds_ * 1.6f), t.held ? 148.0f : 136.0f);
+    ui.title("WARDROBE", r.x + 152.0f, r.centerY() - 14.0f, 33.0f, colors::kWhite, Align::kLeft);
+    ui.label("clothes, weapons, skins", r.x + 152.0f, r.centerY() + 22.0f, 18.0f, colors::kSoft);
+    for (int i = 0; i < 2; ++i) {
+        // Arrows that point the way.
+        const float cx = r.right() - 40.0f + 13.0f * static_cast<float>(i), shine = 0.35f + 0.65f * std::max(0.0f, std::sin(seconds_ * 4.0f - static_cast<float>(i) * 0.9f));
+        draw.polygon({{cx - 6.0f, r.centerY() - 14.0f}, {cx - 1.0f, r.centerY() - 14.0f}, {cx + 7.0f, r.centerY()}, {cx + 2.0f, r.centerY()}}, colors::kWhite.withAlpha(shine));
+        draw.polygon({{cx + 2.0f, r.centerY()}, {cx + 7.0f, r.centerY()}, {cx - 1.0f, r.centerY() + 14.0f}, {cx - 6.0f, r.centerY() + 14.0f}}, colors::kWhite.withAlpha(shine));
     }
-    ui.label("WARDROBE", r.x + 252.0f, r.centerY() - 14.0f, 34.0f, colors::kWhite, Align::kLeft, Face::kTitle);
-    ui.label("clothes, weapons, skins", r.x + 252.0f, r.centerY() + 20.0f, 18.0f, colors::kSoft);
     sweep(draw, r, seconds_ + 1.0f, 5.5f, 0.18f);
     bool fresh = false;
     for (const char* key : {"outfit/", "hair/", "finish/", "charm/", "blade/", "pack/", "drop/", "sky/"}) {
@@ -443,10 +456,17 @@ void Game::drawLobby(Ui& ui) {
         return;
     }
     drawModeCard(ui);
-    const Rect start{ui.right() - 420.0f, 706.0f, 400.0f, 138.0f};
+    const Rect start{ui.right() - 420.0f + (1.0f - arrival(5)) * 520.0f, 706.0f, 400.0f, 138.0f};
+    for (int i = 0; i < 2; ++i) {
+        // Rings of light leave the button.
+        const float k = std::fmod(seconds_ * 0.55f + 0.5f * static_cast<float>(i), 1.0f);
+        const Color ringLight = colors::kGoldLight.withAlpha(0.55f * (1.0f - k) * (1.0f - k));
+        draw.panel(start.grown(4.0f + 30.0f * k), {ringLight.withAlpha(0.0f), ringLight.withAlpha(0.0f), ringLight, 3.0f, 8.0f, start.h * 0.28f});
+    }
     if (ui.goldButton("start", "START", start, Icon::kPlay, 84.0f)) {
         startSearch();
     }
+    draw.art(Art::kShip, start.x + 16.0f + 4.0f * std::sin(seconds_ * 0.9f), start.y - 12.0f + 5.0f * std::sin(seconds_ * 1.8f), 104.0f);
     sweep(draw, {start.x + 24.0f, start.y, start.w - 48.0f, start.h}, seconds_, 3.2f, 0.45f);
 }
 

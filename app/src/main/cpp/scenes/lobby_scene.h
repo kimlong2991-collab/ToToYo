@@ -3,6 +3,7 @@
 #include "render/mesh.h"
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
+#include "scenes/magic.h"
 #include "scenes/vehicles.h"
 
 namespace totoyo {
@@ -21,6 +22,7 @@ public:
         float rideTurn = 0.0f;
         std::size_t sky = 0;
         GLuint skyTexture = 0;
+        GLuint plate = 0;  // the rendered background. 0: everything is drawn from models
         const GearModels* gear = nullptr;
         const VehicleModels* vehicles = nullptr;
         const Skins* skins = nullptr;
@@ -40,7 +42,7 @@ private:
     Mesh rail_;
     Mesh garden_;
     Mesh farShore_;
-    Mesh airship_;
+    SkyShip ship_;
 };
 
 }  // namespace totoyo

@@ -147,6 +147,10 @@ public:
     LootItem& lootAt(std::size_t place) { return loot_[place]; }
     // Something on the ground is now like this, says another phone.
     void setLoot(const LootItem& item);
+    // Boxes of players who were knocked out. Things beside them are inside: seen in the list, not on the ground.
+    void addBox(Vec3 place) { boxes_.push_back(place); }
+    void removeBox(Vec3 place);
+    bool inBox(Vec3 box) const;
     // Damage that another phone tells.
     void hurtBy(const Hit& hit, std::vector<SoundCue>& cues);
     // Results that the match needs are in the functions below.
@@ -401,6 +405,9 @@ private:
     std::vector<std::size_t> lootChanges_;
     Inventory bag_;
     std::vector<LootItem> loot_;
+    std::size_t firstLoot_ = 0;  // how many things there were at the start
+    std::vector<Vec3> boxes_;
+    bool boxed(std::size_t item) const;
     std::vector<std::size_t> nearby_;
     std::vector<Target> targets_;
     std::vector<Body> bodies_;

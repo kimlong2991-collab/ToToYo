@@ -2035,11 +2035,6 @@ void WorldMap::buildWaitingIsland(const Place& place) {
         addBlock({x - 3.0f, base - 0.6f, 42.75f}, {x + 3.0f, base + 2.5f, 45.25f}, colors[i]);
         reserve(x, 44.0f, 3.2f, 1.5f);
     }
-    // The cargo plane stands here. Its model is drawn by the match.
-    for (int i = 0; i < 7; ++i) {
-        addPillar({22.0f + 2.2f * static_cast<float>(i), 24.0f, 1.5f, ground - 1.0f, ground + 3.4f});
-    }
-    reserve(29.0f, 24.0f, 11.0f, 13.0f);
     crateStack(-14.0f, 6.0f, 3);
     crateStack(12.0f, 6.0f, 2);
     crateStack(20.0f, -20.0f, 3);
