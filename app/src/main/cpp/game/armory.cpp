@@ -136,8 +136,10 @@ void Game::drawArmory(Ui& ui) {
     stat(heals ? "Healing in a second" : "Damage", std::sqrt(gun.damage * static_cast<float>(gun.pellets) / 190.0f), text);
     std::snprintf(text, sizeof(text), "%d", static_cast<int>(heals ? gun.damage : damagePerSecond(gun)));
     stat("Power in a second", damagePerSecond(gun) / 420.0f, text);
-    std::snprintf(text, sizeof(text), "%d m", static_cast<int>(gun.range + 0.5f));
-    stat("Distance", std::sqrt(gun.range / 700.0f), text);
+    // Where it is really strong. Behind that it still hits, with less damage.
+    const float strong = std::min(gun.range, reachOfGun(gun).full);
+    std::snprintf(text, sizeof(text), strong < gun.range ? "%d m  (up to %d m)" : "%d m", static_cast<int>(strong + 0.5f), static_cast<int>(gun.range + 0.5f));
+    stat("Full damage", std::sqrt(strong / 700.0f), text);
     std::snprintf(text, sizeof(text), "%d%%", static_cast<int>(gun.walk * 100.0f + 0.5f));
     stat("Walking speed", gun.walk / 1.12f, text);
     if (gun.magazine > 0) {

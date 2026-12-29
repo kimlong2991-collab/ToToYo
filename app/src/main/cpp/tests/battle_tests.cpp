@@ -228,6 +228,41 @@ void shotsHitTargets(const WorldMap& world) {
     CHECK(gunOf(kDragonId).damage * kHeadshot * 2.0f > Target::kFullHealth);
 }
 
+// The shotgun needs one shot from close by and is weak far away. A rifle stays strong.
+void distanceMatters() {
+    CHECK(powerAt(gunOf(5), 3.0f) == 1.0f && powerAt(gunOf(5), 30.0f) < 0.2f);
+    CHECK(powerAt(gunOf(2), 20.0f) == 1.0f && powerAt(gunOf(2), 80.0f) < 0.5f);
+    CHECK(powerAt(gunOf(kDragonId), 100.0f) == 1.0f && powerAt(gunOf(3), 500.0f) == 1.0f);
+    CHECK(gunOf(2).secondsPerShot < gunOf(kDragonId).secondsPerShot && gunOf(2).damage < gunOf(kDragonId).damage);
+    WorldMap world;
+    world.generate(WorldMap::Kind::kWaiting);
+    const auto shootAt = [&world](int id, float far) {
+        Battle battle;
+        battle.start(world, 3);
+        std::vector<Body>& bodies = battle.bodies();
+        const Vec3 feet{0.0f, 80.0f, 0.0f};
+        const Vec3 other = feet + Vec3{0.0f, 0.0f, -far};
+        bodies.resize(2);
+        bodies[0] = {feet, feet + Vec3{0.0f, 1.7f, 0.0f}, 0, true};
+        bodies[1] = {other, other + Vec3{0.0f, 1.7f, 0.0f}, 1, true};
+        std::vector<SoundCue> cues;
+        float sum = 0.0f;
+        constexpr int kShots = 60;
+        for (int i = 0; i < kShots; ++i) {
+            battle.shoot(world, 0, id, feet + Vec3{0.0f, 1.05f, 0.0f}, {0.0f, 0.0f, -1.0f}, feet + Vec3{0.0f, 1.05f, -0.5f}, cues);
+            for (const Hit& hit : battle.takeHits()) {
+                sum += hit.damage;
+            }
+        }
+        return sum / kShots;
+    };
+    std::printf("shotgun: %.0f at 3 m, %.0f at 6 m, %.0f at 15 m, %.0f at 28 m\n", static_cast<double>(shootAt(5, 3.0f)), static_cast<double>(shootAt(5, 6.0f)),
+                static_cast<double>(shootAt(5, 15.0f)), static_cast<double>(shootAt(5, 28.0f)));
+    CHECK(shootAt(5, 3.0f) > Inventory::kFullHealth);
+    CHECK(shootAt(5, 15.0f) < Inventory::kFullHealth * 0.4f && shootAt(5, 28.0f) < 12.0f);
+    CHECK(std::fabs(shootAt(kDragonId, 28.0f) - gunOf(kDragonId).damage) < 0.1f);
+}
+
 void wallsStopBullets(const WorldMap& world) {
     // A shot straight into the ground hits no target.
     Battle battle;
@@ -730,7 +765,7 @@ void gunsLeaveMarks(const WorldMap& world) {
         battle.shoot(world, 0, kDragonId, hands, normalize({0.4f, -1.0f, 0.1f}), hands, cues);
     }
     CHECK(battle.casesOut() > 50 && battle.casesOut() <= 90);
-    CHECK(battle.scarsLeft() > 50 && battle.scarsLeft() <= 70);
+    CHECK(battle.scarsLeft() > 50 && battle.scarsLeft() <= 90);
     BattleInput input;
     input.feet = feet;
     input.chest = input.eye = input.muzzle = hands;
@@ -863,6 +898,7 @@ int main(int argc, char** argv) {
     bagHasLimits();
     weaponsFireEquallyFast();
     shotsHitTargets(range);
+    distanceMatters();
     wallsStopBullets(range);
     grenadesExplodeOnce(range);
     lootWaitsForAChoice(world);

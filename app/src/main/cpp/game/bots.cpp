@@ -66,7 +66,7 @@ float worthOf(int id) {
 // How far away it wants to fight with it.
 float reachOf(int id) {
     const Gun& gun = gunOf(id);
-    return gun.fire == Fire::kMelee ? 2.0f : std::clamp(gun.range * (gun.pellets > 5 ? 0.45f : 0.17f), 14.0f, 75.0f);
+    return gun.fire == Fire::kMelee ? 2.0f : gun.section == Section::kSG ? 7.0f : gun.section == Section::kSMG ? 18.0f : std::clamp(gun.range * 0.17f, 14.0f, 75.0f);
 }
 
 }  // namespace

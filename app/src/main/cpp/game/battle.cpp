@@ -13,8 +13,28 @@ constexpr float kFuse = 2.6f;
 constexpr float kFlySeconds = 0.42f;
 constexpr float kBlast = 7.5f;
 constexpr float kBlastDamage = 130.0f;
-constexpr float kStreakSpeed = 420.0f;
-constexpr float kStreakLength = 9.0f;
+constexpr float kWakeSeconds = 0.45f;
+constexpr float kLineSeconds = 0.09f;
+
+// How the bullets of a gun look on their way.
+struct Trail {
+    float speed;
+    float tail;
+    float thick;
+    float bullet;
+    bool wake;
+};
+Trail trailOf(const Gun& gun) {
+    switch (gun.section) {
+        case Section::kSG: return {170.0f, 2.4f, 0.9f, 1.15f, false};
+        case Section::kSMG: return {270.0f, 4.0f, 0.85f, 0.95f, false};
+        case Section::kPistol: return {240.0f, 4.5f, 0.95f, 1.0f, false};
+        case Section::kLMG: return {290.0f, 8.0f, 1.45f, 1.25f, false};
+        case Section::kDMR: return {400.0f, 11.0f, 1.3f, 1.4f, true};
+        case Section::kSR: return {520.0f, 16.0f, 1.6f, 1.8f, true};
+        default: return {310.0f, 7.0f, 1.2f, 1.2f, false};
+    }
+}
 
 // Turns +z to the direction.
 Mat4 along(Vec3 direction) {
@@ -366,8 +386,31 @@ void BattleModels::build() {
         b.cylinder({0.0f, 0.0115f, 0.0f}, 0.010f, 0.0044f, 0.0040f, 9);
         b.cylinder({0.0f, -0.0250f, 0.0f}, 0.004f, 0.0068f, 0.0068f, 9);
     });
+    make(round, [](MeshBuilder& b) {
+        // Points along z. Radius 1, so the size can be chosen.
+        b.material(Material::kMetal);
+        b.sheet([](float u, float v) {
+            const float a = u * 2.0f * kPi;
+            const float r = v < 0.45f ? 1.0f : std::sqrt(std::max(0.0f, 1.0f - std::pow((v - 0.45f) / 0.55f, 2.0f)));
+            return Vec3{std::cos(a) * r, std::sin(a) * r, -2.0f + 5.0f * v};
+        }, [](float, float v) { return v < 0.10f ? rgb(0xC9843C) : mix(rgb(0xB9C6DA), rgb(0xFFFFFF), v); }, 12, 10, 0.0f, 0.45f);
+        b.paint(rgb(0xFFD890), 1.0f);
+        b.ball({0.0f, 0.0f, -2.0f}, {0.85f, 0.85f, 0.25f}, 10, 6);
+    });
+    make(shock, [](MeshBuilder& b) {
+        constexpr int kSides = 26;
+        b.paintGlowing(rgb(0xFFF4E0));
+        const auto at = [](int i, float r) {
+            const float a = static_cast<float>(i) / kSides * 2.0f * kPi;
+            return Vec3{std::cos(a) * r, std::sin(a) * r, 0.0f};
+        };
+        for (int i = 0; i < kSides; ++i) {
+            b.quad(at(i, 0.88f), at(i, 1.0f), at(i + 1, 1.0f), at(i + 1, 0.88f));
+            b.quad(at(i + 1, 0.88f), at(i + 1, 1.0f), at(i, 1.0f), at(i, 0.88f));
+        }
+    });
     make(scar, [](MeshBuilder& b) {
-        // Broken plaster around a dark hole.
+        // Broken plaster around a ring of chrome, a dark hole, and the bullet in it.
         const auto disc = [&](float radius, float z, Color color, float rough) {
             std::vector<Point2> round;
             for (int i = 0; i < 11; ++i) {
@@ -380,8 +423,10 @@ void BattleModels::build() {
             b.plate(round, 0.0016f);
         };
         disc(0.044f, 0.0f, rgb(0xB9B2A6), 0.16f);
-        disc(0.028f, 0.0012f, rgb(0x6E675E), 0.20f);
-        disc(0.015f, 0.0022f, rgb(0x15120F), 0.08f);
+        disc(0.031f, 0.0012f, rgb(0x5E6470), 0.14f);
+        disc(0.026f, 0.0020f, rgb(0xE9EFF8), 0.03f);
+        disc(0.019f, 0.0028f, rgb(0x0E0D10), 0.05f);
+        disc(0.0085f, 0.0036f, rgb(0xDCE5F2), 0.02f);
         b.place(Mat4::identity());
     });
     const auto ball = [&](Mesh& mesh, Color color, float glow, float lumps) {
@@ -715,8 +760,26 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
                     by != 0, from});
     if (!melee && gun.section != Section::kThrow) {
         const bool powder = gun.shot == Shot::kBullet || gun.shot == Shot::kPierce || gun.shot == Shot::kShell || gun.shot == Shot::kRocket || gun.shot == Shot::kLob;
-        const float strong = gun.shot == Shot::kBeam ? 0.35f : gun.pellets > 5 ? 1.7f : gun.damage > 60.0f ? 1.5f : gun.slot == Slot::kSide ? 0.75f : 1.0f;
-        puffs_.push_back({Puff::Kind::kFlash, muzzle, way, strong * (0.75f + 0.5f * random()), 0.0f, 0.050f, random() * 6.0f});
+        const bool scatter = gun.section == Section::kSG;
+        const bool heavy = scatter || gun.section == Section::kSR || gun.section == Section::kDMR || gun.damage > 60.0f;
+        const bool quick = gun.section == Section::kSMG;
+        const float strong = gun.shot == Shot::kBeam ? 0.35f : scatter ? 2.1f : heavy ? 1.7f : quick ? 1.05f : gun.slot == Slot::kSide ? 0.95f : 1.45f;
+        // A fast gun flickers, a strong one burns for a moment longer.
+        puffs_.push_back({Puff::Kind::kFlash, muzzle, way, strong * (0.75f + 0.5f * random()), 0.0f, quick ? 0.028f : heavy ? 0.075f : 0.040f, random() * 6.0f});
+        if (gun.shot == Shot::kBullet) {
+            // A star of light, seen past the shoulder of the hero.
+            glow(muzzle + way * 0.22f, way * 0.5f, (quick ? 0.060f : heavy ? 0.13f : 0.085f) * (0.8f + 0.4f * random()), quick ? 0.030f : 0.045f, gun.tint);
+        }
+        if (scatter) {
+            // Fire spreads to all sides.
+            for (int i = 0; i < 4; ++i) {
+                const Vec3 wild{random() - 0.5f, random() - 0.5f, random() - 0.5f};
+                puffs_.push_back({Puff::Kind::kFlash, muzzle, normalize(way + wild * 0.75f), 1.1f + 0.5f * random(), 0.0f, 0.055f, random() * 6.0f});
+            }
+        }
+        if (heavy && powder) {
+            puffs_.push_back({Puff::Kind::kShock, muzzle + way * 0.18f, way * 3.0f, scatter ? 0.62f : 0.42f, 0.0f, 0.13f, 0.0f});
+        }
         if (powder) {
             // Hot gas slows down quickly, then the smoke rises.
             const int clouds = gun.pellets > 5 || gun.damage > 60.0f ? 4 : 1;
@@ -725,7 +788,7 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
                 puffs_.push_back({Puff::Kind::kHaze, muzzle + way * (0.10f + 0.16f * static_cast<float>(i)), way * (3.0f + 2.5f * random()) + drift * 0.9f,
                                   (0.045f + 0.030f * random()) * std::min(1.4f, strong), 0.0f, 0.40f + 0.35f * random(), random() * 6.0f});
             }
-            for (int i = 0; i < 3; ++i) {
+            for (int i = 0; i < (scatter ? 16 : heavy ? 8 : 3); ++i) {
                 const Vec3 wild{random() - 0.5f, random() - 0.4f, random() - 0.5f};
                 puffs_.push_back({Puff::Kind::kSpark, muzzle + way * 0.12f, way * (7.0f + 9.0f * random()) + wild * 4.0f, 0.007f, 0.0f, 0.06f + 0.08f * random(), 0.0f});
             }
@@ -762,7 +825,9 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
             // Snakes and petals leave like a fan, pellets like a cone.
             const bool fan = gun.shot == Shot::kSpirit;
             const float angle = random() * 2.0f * kPi;
-            const float off = std::sqrt(random()) * gun.spread;
+            // One in the middle, some around it, the rest near the edge: the ring that the crosshair shows.
+            const float ring = i == 0 ? 0.0f : i < gun.pellets / 3 + 1 ? 0.25f + 0.30f * random() : 0.60f + 0.40f * random();
+            const float off = ring * gun.spread;
             const float turn = (static_cast<float>(i) / static_cast<float>(gun.pellets - 1) - 0.5f) * 2.0f * gun.spread;
             go = normalize(way + (fan ? side * turn + up * (0.05f + 0.06f * random())
                                       : side * (std::cos(angle) * off) + up * (std::sin(angle) * off)));
@@ -787,7 +852,8 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
         for (int through = 0; through < (gun.shot == Shot::kPierce ? 6 : 1) && left > 0.1f; ++through) {
             const Touch touch = firstTouch(world, by, at, go, left);
             const Vec3 place = at + go * touch.ray.distance;
-            const float damage = gun.damage * power * (touch.head && !melee ? kHeadshot : 1.0f);
+            const float damage = gun.damage * power * powerAt(gun, gun.range - left + touch.ray.distance) *
+                                 (touch.head && !melee ? (gun.pellets > 1 ? kPelletHeadshot : kHeadshot) : 1.0f);
             const bool hit = touch.body >= 0 || touch.target >= 0;
             if (hit) {
                 const auto same = std::find_if(sums.begin(), sums.end(), [&](const Sum& s) {
@@ -809,6 +875,13 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
                 streak.length = length(place - seen);
                 streak.tint = gun.tint;
                 streak.beam = gun.shot != Shot::kBullet;
+                const Trail trail = trailOf(gun);
+                streak.speed = trail.speed;
+                streak.tail = trail.tail;
+                streak.thick = trail.thick;
+                streak.bullet = trail.bullet;
+                streak.wake = trail.wake;
+                streak.flown = 0.6f;
                 streaks_.push_back(streak);
                 sparks(touch, place, go);
             } else if (touch.ray.hit || hit) {
@@ -1200,7 +1273,7 @@ void Battle::sparks(const Touch& touch, Vec3 place, Vec3 way) {
             const Vec3 fly{random() - 0.5f, random() * 0.9f, random() - 0.5f};
             puffs_.push_back({Puff::Kind::kChip, place + out * 0.04f, out * (1.2f + 1.8f * random()) + fly * 3.2f, 0.010f + 0.012f * random(), 0.0f, 0.45f + 0.35f * random(), random() * 6.0f});
         }
-        if (scars_.size() >= 70) {
+        if (scars_.size() >= 90) {
             scars_.erase(scars_.begin());
         }
         scars_.push_back({place + out * 0.004f, out, random() * 6.0f, 0.75f + 0.5f * random(), 0.0f});
@@ -1361,7 +1434,7 @@ void Battle::age(const WorldMap& world, float step) {
         }
     }
     for (Streak& streak : streaks_) {
-        streak.flown += kStreakSpeed * step;
+        streak.flown += streak.speed * step;
         streak.age += step;
     }
     for (Puff& puff : puffs_) {
@@ -1407,7 +1480,7 @@ void Battle::age(const WorldMap& world, float step) {
     const auto drop = [](auto& list, const auto& over) {
         list.erase(std::remove_if(list.begin(), list.end(), over), list.end());
     };
-    drop(streaks_, [](const Streak& s) { return s.beam ? s.age > 0.09f : s.flown > s.length + kStreakLength; });
+    drop(streaks_, [](const Streak& s) { return s.beam ? s.age > 0.09f : s.flown > s.length + s.tail && s.age > (s.wake ? kWakeSeconds : kLineSeconds); });
     drop(cases_, [](const Case& c) { return c.age > 6.0f; });
     drop(scars_, [](const Scar& c) { return c.age > 16.0f; });
     drop(puffs_, [](const Puff& p) { return p.age >= p.life; });
@@ -1462,6 +1535,13 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
         lookAround(world, input.feet);
     } else {
         nearby_.clear();
+    }
+    aimsAt_ = 0.0f;
+    if (input.handsFree && bag_.data().fire != Fire::kMelee) {
+        const Touch seen = firstTouch(world, 0, input.eye + input.look * input.reach, input.look, bag_.data().range);
+        if (seen.body >= 0 || seen.target >= 0) {
+            aimsAt_ = powerAt(bag_.data(), seen.ray.distance);
+        }
     }
     useGun(world, input, stepSeconds, cues);
     moveProjectiles(world, input, stepSeconds, cues);
@@ -1610,6 +1690,11 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
     }
     for (const Scar& mark : scars_) {
         if (length(mark.place - eye) < 60.0f) {
+            if (mark.age < 0.7f) {
+                // The metal is still hot.
+                const float hot = 1.0f - mark.age / 0.7f;
+                clear(models.glows[static_cast<std::size_t>(Tint::kOrange)], Mat4::translation(mark.place) * along(mark.normal) * Mat4::scaling({0.040f, 0.040f, 0.010f}), 0.75f * hot * hot);
+            }
             clear(models.scar, Mat4::translation(mark.place) * along(mark.normal) * Mat4::rotationZ(mark.turn) * evenly(mark.size), std::min(0.95f, (16.0f - mark.age) * 0.5f));
         }
     }
@@ -1621,14 +1706,34 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
                                                                               Mat4::scaling({thick, thick, streak.length}), 0.9f);
             continue;
         }
-        const float start = std::max(0.0f, streak.flown - kStreakLength);
+        if (streak.wake) {
+            // Air that was pushed aside. It gets wider and is gone.
+            const float t = std::min(1.0f, streak.age / kWakeSeconds);
+            const float wide = (0.010f + 0.0012f * length(streak.from - eye)) * (1.0f + 2.2f * t);
+            clear(models.streaks[static_cast<std::size_t>(Tint::kWhite)], Mat4::translation(streak.from) * along(streak.direction) *
+                                              Mat4::scaling({wide, wide, std::min(streak.length, streak.flown)}), 0.60f * (1.0f - t) * (1.0f - t));
+        } else if (streak.age < kLineSeconds) {
+            // The eye keeps the whole way of a bullet for a moment.
+            const float t = streak.age / kLineSeconds;
+            const float wide = streak.thick * (0.008f + 0.0014f * length(streak.from - eye)) * (1.0f - 0.5f * t);
+            clear(models.streaks[static_cast<std::size_t>(streak.tint)], Mat4::translation(streak.from) * along(streak.direction) *
+                                              Mat4::scaling({wide, wide, std::min(streak.length, streak.flown)}), 0.85f * (1.0f - t));
+        }
+        if (streak.flown < streak.length) {
+            // The bullet itself shines like chrome. Larger far away, so that it can be seen.
+            const Vec3 head = streak.from + streak.direction * streak.flown;
+            const float size = streak.bullet * (0.022f + 0.0025f * length(head - eye));
+            renderer.mesh(models.round, Mat4::translation(head) * along(streak.direction) * evenly(size));
+            clear(models.glows[static_cast<std::size_t>(streak.tint)], Mat4::translation(head) * along(streak.direction) * Mat4::scaling({size * 1.9f, size * 1.9f, size * 4.0f}), 0.30f);
+        }
+        const float start = std::max(0.0f, streak.flown - streak.tail);
         const float end = std::min(streak.length, streak.flown);
         if (end - start < 0.05f) {
             continue;
         }
         const Vec3 at = streak.from + streak.direction * start;
         // Stays visible far away.
-        const float thick = 0.007f + 0.0008f * length(at - eye);
+        const float thick = streak.thick * (0.016f + 0.0019f * length(at - eye));
         clear(models.streaks[static_cast<std::size_t>(streak.tint)], Mat4::translation(at) * along(streak.direction) *
                                               Mat4::scaling({thick, thick, end - start}), 0.85f);
     }
@@ -1695,6 +1800,9 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
                 break;
             case Puff::Kind::kHaze:
                 clear(models.haze, turned * evenly(puff.size * (0.6f + 2.2f * std::sqrt(t))), 0.075f * (1.0f - t) * std::min(1.0f, t * 8.0f + 0.4f));
+                break;
+            case Puff::Kind::kShock:
+                clear(models.shock, at * along(normalize(puff.velocity, {0.0f, 0.0f, 1.0f})) * evenly(puff.size * (0.15f + 0.85f * std::sqrt(t))), 0.42f * (1.0f - t));
                 break;
             case Puff::Kind::kChip:
                 renderer.mesh(models.smoke, turned * Mat4::scaling({puff.size, puff.size * 0.5f, puff.size * 0.8f}));

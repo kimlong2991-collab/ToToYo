@@ -254,6 +254,7 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     aim_ = lean_ = 0.0f;
     leanTo_ = 0;
     sinceShot_ = sinceGain_ = 10.0f;
+    climbed_ = jolt_ = 0.0f;
     shownHealth_ = Inventory::kFullHealth;
     stepsHeard_ = 0;
     lastTravel_ = Travel::kGround;
@@ -1292,6 +1293,18 @@ void Match::updateBattle(float stepSeconds) {
 
     sinceShot_ = battle_.shot() || battle_.punched() || battle_.thrown() ? 0.0f : sinceShot_ + stepSeconds;
     pitch_ = std::clamp(pitch_ + battle_.kickUp(), -1.25f, 0.95f);
+    // After the last shot the view comes back most of the way, quickly.
+    const Gun& held = battle_.bag().data();
+    climbed_ = std::min(climbed_ + battle_.kickUp() * 0.65f, 0.16f);
+    if (sinceShot_ > std::min(0.12f, held.secondsPerShot * 1.3f)) {
+        const float back = climbed_ * (1.0f - std::exp(-stepSeconds * 9.0f));
+        pitch_ = std::clamp(pitch_ - back, -1.25f, 0.95f);
+        climbed_ -= back;
+    }
+    jolt_ *= std::exp(-stepSeconds * 13.0f);
+    if (battle_.shot()) {
+        jolt_ = held.section == Section::kSG ? 1.0f : held.section == Section::kSR ? 0.9f : held.section == Section::kDMR ? 0.45f : held.section == Section::kSMG ? 0.10f : 0.16f;
+    }
     yaw_ = std::remainder(yaw_ + battle_.kickSide(), 2.0f * kPi);
 }
 
@@ -1344,7 +1357,7 @@ void Match::updateCamera(float stepSeconds) {
     const float zoomed = through ? 2.0f * std::atan(std::tan(27.0f * kPi / 180.0f) / zoom()) * 180.0f / kPi
                          : isLarge(battle_.bag().current()) ? 32.0f
                                                                      : 40.0f;
-    camera_.verticalDegrees += (wide + (zoomed - wide) * aim_ - camera_.verticalDegrees) *
+    camera_.verticalDegrees += (wide + (zoomed - wide) * aim_ + 3.2f * jolt_ - camera_.verticalDegrees) *
                                (through ? 1.0f - std::exp(-stepSeconds * 22.0f) : aimOn_ ? ease : ease * 0.6f);
 
     // Behind a vehicle the camera turns by itself when no finger moves it.
@@ -2172,30 +2185,143 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
     arrow(ui.draw(), p.x, p.y, yaw_, 17.0f, rgb(0xFF5A4A));
 }
 
+// Every kind of gun has its own cross. It opens with every shot and shows how far shots can miss.
+void Match::drawGunCross(Ui& ui, float x, float y) const {
+    UiRenderer& draw = ui.draw();
+    const Gun& gun = battle_.bag().data();
+    const float perRadian = ui.height() * 0.5f / std::tan(camera_.verticalDegrees * kPi / 360.0f);
+    const float jump = std::exp(-sinceShot_ * (gun.section == Section::kSMG ? 26.0f : 15.0f));
+    // Red: an enemy, and the gun is strong there. Orange: an enemy, but too far for this gun.
+    const float power = battle_.aimsAt();
+    const Color color = power <= 0.0f ? colors::kWhite : power > 0.75f ? rgb(0xFF4636) : rgb(0xFFB03A);
+    const Color ink = colors::kInk.withAlpha(0.55f);
+    const Color dot = power > 0.75f ? color : rgb(0xFF5A4A);
+    const auto line = [&](Rect rect) {
+        draw.panel(rect.grown(1.4f), {ink, ink, {}, 0.0f, 1.5f, 0.0f});
+        draw.panel(rect, {color, color, {}, 0.0f, 1.0f, 0.0f});
+    };
+    const auto point = [&](float size, Color c) {
+        draw.panel({x - size * 0.5f - 1.3f, y - size * 0.5f - 1.3f, size + 2.6f, size + 2.6f}, {ink, ink, {}, 0.0f, size * 0.5f + 1.3f, 0.0f});
+        draw.panel({x - size * 0.5f, y - size * 0.5f, size, size}, {c, c, {}, 0.0f, size * 0.5f, 0.0f});
+    };
+    // Part of a ring. Angles from the right, down is positive.
+    const auto arc = [&](float radius, float width, float middle, float half) {
+        const auto piece = [&](float inner, float outer, float reach, Color c) {
+            constexpr int kParts = 10;
+            for (int i = 0; i < kParts; ++i) {
+                const float a = middle - reach + 2.0f * reach * static_cast<float>(i) / kParts;
+                const float b = middle - reach + 2.0f * reach * static_cast<float>(i + 1) / kParts;
+                draw.polygon({{x + std::cos(a) * inner, y + std::sin(a) * inner}, {x + std::cos(a) * outer, y + std::sin(a) * outer},
+                              {x + std::cos(b) * outer, y + std::sin(b) * outer}, {x + std::cos(b) * inner, y + std::sin(b) * inner}}, c);
+            }
+        };
+        piece(radius - 1.4f, radius + width + 1.4f, half + 1.4f / radius, ink);
+        piece(radius, radius + width, half, color);
+    };
+    const float gap = 7.0f + battle_.spread() * perRadian;
+    const auto sides = [&](float from, float longer, float thick, bool top) {
+        line({x - from - longer, y - thick * 0.5f, longer, thick});
+        line({x + from, y - thick * 0.5f, longer, thick});
+        line({x - thick * 0.5f, y + from, thick, longer});
+        if (top) {
+            line({x - thick * 0.5f, y - from - longer, thick, longer});
+        }
+    };
+    if (gun.section == Section::kSG) {
+        // Large brackets around the place that the pellets cover: ( . )
+        const float radius = gun.spread * perRadian + 6.0f + 26.0f * jump;
+        arc(radius, 4.5f, 0.0f, 0.88f);
+        arc(radius, 4.5f, kPi, 0.88f);
+        line({x - 1.5f, y - radius - 4.0f, 3.0f, 9.0f});
+        line({x - 1.5f, y + radius - 5.0f, 3.0f, 9.0f});
+        point(6.0f, dot);
+        return;
+    }
+    switch (gun.shot) {
+        case Shot::kBullet:
+        case Shot::kPierce: break;
+        case Shot::kBeam:
+        case Shot::kChain:
+            for (int i = 0; i < 3; ++i) {
+                arc(gap + 9.0f + 5.0f * jump, 3.0f, -kPi * 0.5f + static_cast<float>(i) * kPi * 2.0f / 3.0f, 0.62f);
+            }
+            point(5.0f, dot);
+            return;
+        case Shot::kArrow:
+        case Shot::kKnife: {
+            // An arrow head, with marks below for far enemies.
+            const float from = 5.0f + 8.0f * jump;
+            for (const float side : {-1.0f, 1.0f}) {
+                draw.polygon({{x, y}, {x + side * 13.0f, y + 15.0f}, {x + side * 13.0f, y + 21.0f}, {x, y + 6.0f}}, ink);
+                draw.polygon({{x, y + 1.0f}, {x + side * 11.5f, y + 15.0f}, {x + side * 11.5f, y + 19.0f}, {x, y + 5.0f}}, color);
+                line({x + (side > 0.0f ? 20.0f + from : -36.0f - from), y - 1.5f, 16.0f, 3.0f});
+            }
+            for (int i = 0; i < 2; ++i) {
+                const float half = 7.0f - 2.5f * static_cast<float>(i);
+                line({x - half, y + 32.0f + 14.0f * static_cast<float>(i), half * 2.0f, 2.5f});
+            }
+            return;
+        }
+        default:
+            // Things that explode or spread light: a ring as large as the danger.
+            for (int i = 0; i < 4; ++i) {
+                arc(26.0f + 10.0f * jump, 3.0f, kPi * (0.25f + 0.5f * static_cast<float>(i)), 0.48f);
+            }
+            line({x - 1.5f, y + 36.0f, 3.0f, 14.0f});
+            line({x - 7.0f, y + 56.0f, 14.0f, 2.5f});
+            point(5.0f, dot);
+            return;
+    }
+    switch (gun.section) {
+        case Section::kSMG:
+            // Small and round, it trembles with the fast shots.
+            for (int i = 0; i < 4; ++i) {
+                arc(gap + 4.0f + 7.0f * jump, 3.5f, kPi * 0.5f * static_cast<float>(i), 0.42f);
+            }
+            point(4.0f, dot);
+            break;
+        case Section::kSR:
+            // Without the scope only a hint: this gun wants to be aimed.
+            sides(gap + 14.0f + 30.0f * jump, 26.0f, 2.0f, false);
+            point(5.0f, dot);
+            break;
+        case Section::kDMR:
+            sides(gap + 5.0f + 18.0f * jump, 12.0f, 2.2f, true);
+            for (const float side : {-1.0f, 1.0f}) {
+                line({x + side * (gap + 21.0f + 18.0f * jump) - 1.1f, y - 5.0f, 2.2f, 10.0f});
+            }
+            point(4.0f, dot);
+            break;
+        case Section::kLMG:
+            // Thick, open above.
+            sides(gap + 5.0f + 10.0f * jump, 20.0f, 4.5f, false);
+            arc(gap + 14.0f + 10.0f * jump, 3.0f, kPi * 0.25f, 0.28f);
+            arc(gap + 14.0f + 10.0f * jump, 3.0f, kPi * 0.75f, 0.28f);
+            point(5.0f, dot);
+            break;
+        case Section::kPistol:
+            sides(gap + 1.0f + 9.0f * jump, 9.0f, 3.5f, false);
+            point(5.0f, dot);
+            break;
+        default:
+            sides(gap + 9.0f * jump, 17.0f, 3.0f, true);
+            point(4.0f, dot);
+            break;
+    }
+}
+
 void Match::drawCrosshair(Ui& ui) const {
     const float x = ui.width() * 0.5f;
     const float y = ui.height() * 0.5f;
     const Inventory& bag = battle_.bag();
     UiRenderer& draw = ui.draw();
-    const auto line = [&draw](Rect rect, Color color) {
-        draw.panel(rect.grown(1.5f), {colors::kInk.withAlpha(0.55f), colors::kInk.withAlpha(0.55f)});
-        draw.panel(rect, {color, color});
-    };
     if (scoped()) {
         // The scope has its own cross.
     } else if (bag.current() == Slot::kMelee) {
         draw.panel({x - 4.0f, y - 4.0f, 8.0f, 8.0f},
                    {colors::kWhite, colors::kWhite, colors::kInk.withAlpha(0.6f), 1.5f, 4.0f, 0.0f});
     } else {
-        // The gap shows how far shots can miss.
-        const float perRadian = ui.height() * 0.5f / std::tan(camera_.verticalDegrees * kPi / 360.0f);
-        const float gap = 7.0f + battle_.spread() * perRadian;
-        const Color color = colors::kWhite;
-        line({x - gap - 16.0f, y - 1.5f, 16.0f, 3.0f}, color);
-        line({x + gap, y - 1.5f, 16.0f, 3.0f}, color);
-        line({x - 1.5f, y - gap - 16.0f, 3.0f, 16.0f}, color);
-        line({x - 1.5f, y + gap, 3.0f, 16.0f}, color);
-        line({x - 1.5f, y - 1.5f, 3.0f, 3.0f}, rgb(0xFF5A4A));
+        drawGunCross(ui, x, y);
     }
     if (const float charge = battle_.charge(); charge > 0.0f) {
         const Color color = charge >= 1.0f ? colors::kGold : colors::kWhite;
@@ -2217,7 +2343,9 @@ void Match::drawCrosshair(Ui& ui) const {
             const auto at = [&](float along, float across) {
                 return Point2{x + sx * (along + across), y + sy * (along - across)};
             };
-            draw.polygon({at(13.0f, -1.6f), at(13.0f, 1.6f), at(29.0f, 1.6f), at(29.0f, -1.6f)}, color);
+            // Strong hits have strong marks.
+            const float big = battle_.numbers().empty() || battle_.numbers().back().damage < 100.0f ? 1.0f : 1.7f;
+            draw.polygon({at(13.0f * big, -1.6f * big), at(13.0f * big, 1.6f * big), at(29.0f * big, 1.6f * big), at(29.0f * big, -1.6f * big)}, color);
         }
     }
     const bool heals = bag.healing();
@@ -2241,9 +2369,10 @@ void Match::drawHits(Ui& ui, const SceneRenderer& renderer) const {
         const float alpha = std::min(1.0f, (0.8f - number.age) * 4.0f);
         TextStyle style;
         style.face = Face::kTitle;
-        style.size = (number.head ? 46.0f : 36.0f) * (1.0f + 0.5f * std::max(0.0f, 1.0f - number.age * 9.0f));
+        const bool strong = number.damage >= 100.0f;
+        style.size = (strong ? 64.0f : number.head ? 46.0f : 36.0f) * (1.0f + 0.5f * std::max(0.0f, 1.0f - number.age * 9.0f));
         style.align = Align::kCenter;
-        style.color = (number.head ? colors::kGoldLight : colors::kWhite).withAlpha(alpha);
+        style.color = (strong ? rgb(0xFF6A3A) : number.head ? colors::kGoldLight : colors::kWhite).withAlpha(alpha);
         style.outline = colors::kInk.withAlpha(alpha);
         style.outlineWidth = 3.5f;
         ui.draw().text(std::to_string(static_cast<int>(number.damage + 0.5f)), x * ui.width() + 34.0f,

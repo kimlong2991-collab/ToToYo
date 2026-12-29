@@ -279,7 +279,7 @@ Mat4 weaponPlace(const Mat4& place, const Joints& joints, const HeroPose& pose) 
                                                          : Vec3{-0.055f, 0.390f, 0.400f});
     const Mat4 body = turnOnly(place);
     const Vec3 back = body.transformDirection({0.0f, std::sin(pose.aimPitch), std::cos(pose.aimPitch)}) *
-                      (-0.045f * pose.kick);
+                      (-0.045f * pose.kick * pose.push - 0.050f * pose.pump);
     // Changing the magazine lifts and turns the weapon.
     const Reload reload = reloadAt(pose);
     const float busy = reload.lift;
@@ -296,8 +296,8 @@ Mat4 weaponPlace(const Mat4& place, const Joints& joints, const HeroPose& pose) 
     const Vec3 sway = body.transformDirection({0.042f * beat, -0.018f + 0.024f * std::cos(pose.gait * 2.0f - 0.8f), 0.018f * std::cos(pose.gait * 2.0f)}) * swinging;
     return Mat4::translation(mix(mix(carried, aimed, r), raised, busy) + back + forward + lower + sway) * body *
            Mat4::rotationY(across + pose.spineTurn * (1.0f - r) + 0.17f * beat * swinging) *
-           Mat4::rotationX(0.75f * pose.lower + down - pose.aimPitch * r - pose.kick * 0.07f - reload.tip + reload.spin) *
-           Mat4::rotationZ(reload.twist + 0.09f * beat * swinging);
+           Mat4::rotationX(0.75f * pose.lower + down - pose.aimPitch * r - pose.kick * 0.07f * pose.push + 0.16f * pose.pump - reload.tip + reload.spin) *
+           Mat4::rotationZ(reload.twist + 0.42f * pose.pump + 0.09f * beat * swinging);
 }
 
 // Bends an arm so that the hand reaches the target. pole says where the elbow points.

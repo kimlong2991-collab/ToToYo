@@ -242,6 +242,7 @@ private:
     Mat4 playerPlace() const;
     bool canJumpOut() const;
     void drawCrosshair(Ui& ui) const;
+    void drawGunCross(Ui& ui, float x, float y) const;
     void drawHits(Ui& ui, const SceneRenderer& renderer) const;
     void drawWeapons(Ui& ui, const Thumbnails& pictures) const;
     void drawNearby(Ui& ui, const Thumbnails& pictures) const;
@@ -337,6 +338,8 @@ private:
     float pivotHeight_ = 1.5f;
     float aim_ = 0.0f;        // 0 to 1 while the camera moves to the weapon
     float sinceShot_ = 10.0f;
+    float climbed_ = 0.0f;  // how far shots have lifted the view
+    float jolt_ = 0.0f;     // the picture after a strong shot
     int stepsHeard_ = 0;
     std::size_t packDesign_ = 0;
     Skins skins_;

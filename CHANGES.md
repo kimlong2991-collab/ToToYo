@@ -1,5 +1,18 @@
 # Changes
 
+## 0.19.0
+
+- Every kind of gun has its own crosshair. The shotgun has large brackets as wide as its shot: `( . )`. It opens with every shot. Red: an enemy where the gun is strong. Orange: an enemy, but too far for this gun.
+- Damage depends on the distance. Shotgun: one hit from very close (up to 7 m), weak behind 22 m. SMG: fastest shots, best below 25 m. AR: more damage, full up to 110 m. Sniper rifles and DMRs: full everywhere.
+- Faster and different recoil for each kind, a pump after shotgun and sniper shots, and the view comes back after shooting.
+- New effects: bullets of chrome with a line of light, white air behind sniper bullets, a wide flash and a ring of air for strong guns, chrome rings around bullet holes that glow at first.
+- Large orange numbers for hits of 100 and more.
+- The armory shows how far a gun has its full damage.
+- Real players meet only players with the same version. The server needs this version, or it refuses strong hits.
+
+**Changed files:** `game/weapons.h`, `game/battle.*`, `game/match.*`, `game/bots.cpp`, `game/armory.cpp`, `game/play_online.cpp`, `scenes/hero.*`,
+`scenes/hero_motion.*`, `tests/battle_tests.cpp`, `tests/catalog_export.cpp`, `server/src/guns.json`.
+
 ## 0.18.0
 
 - No button to begin a match any more. All wait on the island for 25 seconds: a clock, the number of players, and a large count for the last five seconds with sound.

@@ -581,7 +581,27 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     pose_.pack = player.travel() == Travel::kPlane ? 0 : hands.pack;
     pose_.packDesign = hands.packDesign;
     ready_ += ((hands.aiming ? 1.0f : 0.0f) - ready_) * std::min(1.0f, stepSeconds * 14.0f);
-    kick_ = hands.shot ? 1.0f : kick_ * std::exp(-stepSeconds * 16.0f);
+    // Fast guns shake quickly and a little, strong ones hit the shoulder once.
+    const Gun& held = gunOf(hands.gun);
+    float calm = 22.0f;
+    pose_.push = 1.0f;
+    switch (held.section) {
+        case Section::kSMG: calm = 38.0f; pose_.push = 0.60f; break;
+        case Section::kPistol: calm = 26.0f; pose_.push = 0.95f; break;
+        case Section::kAR: calm = 26.0f; pose_.push = 1.10f; break;
+        case Section::kLMG: calm = 24.0f; pose_.push = 1.25f; break;
+        case Section::kDMR: calm = 17.0f; pose_.push = 1.80f; break;
+        case Section::kSR: calm = 11.0f; pose_.push = 2.70f; break;
+        case Section::kSG: calm = 12.0f; pose_.push = 3.00f; break;
+        default: calm = held.damage > 60.0f ? 13.0f : 20.0f; pose_.push = held.damage > 60.0f ? 2.0f : 1.0f; break;
+    }
+    kick_ = hands.shot ? 1.0f : kick_ * std::exp(-stepSeconds * calm);
+    sinceShot_ = hands.shot ? 0.0f : sinceShot_ + stepSeconds;
+    pose_.pump = 0.0f;
+    if ((held.section == Section::kSG || held.section == Section::kSR) && hands.reload <= 0.0f) {
+        const float t = (sinceShot_ / held.secondsPerShot - 0.22f) / 0.48f;
+        pose_.pump = t > 0.0f && t < 1.0f ? std::sin(t * kPi) : 0.0f;
+    }
     pose_.ready = ready_;
     pose_.kick = kick_;
     pose_.reload = hands.reload;

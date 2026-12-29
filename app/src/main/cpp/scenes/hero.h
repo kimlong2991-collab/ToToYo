@@ -56,6 +56,8 @@ struct HeroPose {
     float ready = 0.0f;     // 0 carried in front of the body, 1 aimed
     float aimPitch = 0.0f;  // up is positive
     float kick = 0.0f;      // recoil, 0 to 1
+    float push = 1.0f;      // how strong this gun kicks
+    float pump = 0.0f;      // 0 to 1 and back while the next shell or cartridge is brought in
     float reload = 0.0f;    // 0 to 1 while the other hand changes the magazine
     int reloadStyle = 0;    // a place in kReloadNames
     int sight = 0;          // on the rifle: 0 red dot, 1 to 3 a scope

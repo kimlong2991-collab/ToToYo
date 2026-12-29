@@ -19,7 +19,7 @@ static std::string guns() {
     out << "[";
     for (std::size_t i = 0; i < kGunCount; ++i) {
         const Gun& gun = kGuns[i];
-        const float hit = gun.damage * static_cast<float>(gun.pellets) * 1.1f * 2.2f + (gun.blast > 0.0f ? gun.damage : 0.0f);
+        const float hit = gun.damage * static_cast<float>(gun.pellets) * 1.1f * (gun.pellets > 1 && gun.shot == Shot::kBullet ? kPelletHeadshot : kHeadshot) + (gun.blast > 0.0f ? gun.damage : 0.0f);
         const float second = hit * (1.0f + 1.0f / gun.secondsPerShot);
         out << (i == 0 ? "\n" : ",\n") << R"({"h":)" << static_cast<int>(hit) + 1 << R"(,"m":)" << static_cast<int>(second) + 1 << R"(,"r":)" << static_cast<int>(gun.range + gun.blast) + 1 << "}";
     }

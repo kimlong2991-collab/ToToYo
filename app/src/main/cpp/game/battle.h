@@ -85,7 +85,9 @@ struct BattleModels {
     std::array<Mesh, 3> flames;  // fire at the end of a barrel, never twice the same
     Mesh haze;                   // thin smoke of powder
     Mesh brass;                  // an empty case
-    Mesh scar;                   // the mark of a bullet
+    Mesh scar;                   // the mark of a bullet: a chrome ring around the hole
+    Mesh round;                  // a bullet of chrome
+    Mesh shock;                  // ring of air in front of a strong gun
     Mesh spark;
     Mesh fire;
     Mesh smoke;
@@ -221,6 +223,8 @@ public:
     // Half the width of the crosshair gap, as an angle.
     float spread() const { return spread_; }
     int knockedDown() const { return knockedDown_; }
+    // Part of the damage that would arrive where the player aims, 0 when there is no enemy.
+    float aimsAt() const { return aimsAt_; }
     int headshots() const { return headshots_; }
     void hurtPlayer(float damage, std::vector<SoundCue>& cues);
     float sinceHurt() const { return sinceHurt_; }
@@ -260,6 +264,11 @@ private:
         Tint tint = Tint::kGold;
         bool beam = false;  // all of it at once, for a moment
         float age = 0.0f;
+        float speed = 560.0f;
+        float tail = 9.0f;  // meters of light behind the bullet
+        float thick = 1.0f;
+        float bullet = 0.0f;  // size of the bullet itself
+        bool wake = false;    // leaves a line of thin smoke
     };
     // Something that flies from the ground to the player.
     struct Flying {
@@ -294,7 +303,7 @@ private:
     void sparks(const Touch& touch, Vec3 place, Vec3 way);
 
     struct Puff {
-        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow, kHaze, kChip };
+        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow, kHaze, kChip, kShock };
         Kind kind = Kind::kDust;
         Vec3 place;
         Vec3 velocity;
@@ -324,6 +333,7 @@ private:
         float age = 0.0f;
     };
 
+    float aimsAt_ = 0.0f;
     static Vec3 throwVelocity(Vec3 look);
     // Moves one step. Returns true if it touched something hard.
     static bool fly(const WorldMap& world, Vec3* place, Vec3* velocity, float step);

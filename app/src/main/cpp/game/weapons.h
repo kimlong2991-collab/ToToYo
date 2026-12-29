@@ -79,17 +79,17 @@ constexpr std::size_t kGunCount = 41;
 constexpr std::array<Gun, kGunCount> kGuns{{
     {"Fists", "Fists", Section::kMelee, Slot::kMelee, Ammo::kNone, 18, 0.48f, 0, 0, 1.9f, 0, 0, 0,
      Fire::kMelee, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kSwing, 1, 0, 0, 0, 0, 1.0f, 0.2f, "Always with you."},
-    {"Dragon AR", "Assault Rifle", Section::kAR, Slot::kMain, Ammo::kRifle, 27, 0.105f, 30, 2.1f, 320, 0.0035f, 0.0125f, 0.0060f,
-     Fire::kAuto, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kRifle, 1, 0, 0, 0, 0, 1.0f, 0.66f, "Good at every distance."},
-    {"Hornet SMG", "Submachine Gun", Section::kSMG, Slot::kMain, Ammo::kLight, 19, 0.068f, 35, 1.7f, 120, 0.0080f, 0.0085f, 0.0060f,
-     Fire::kAuto, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kSmg, 1, 0, 0, 0, 0, 1.06f, 0.46f, "Very fast. Best in houses."},
+    {"Dragon AR", "Assault Rifle", Section::kAR, Slot::kMain, Ammo::kRifle, 34, 0.105f, 30, 2.1f, 340, 0.0035f, 0.0135f, 0.0060f,
+     Fire::kAuto, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kRifle, 1, 0, 0, 0, 0, 1.0f, 0.66f, "Strong and far. Good at every distance."},
+    {"Hornet SMG", "Submachine Gun", Section::kSMG, Slot::kMain, Ammo::kLight, 19, 0.056f, 40, 1.5f, 110, 0.0090f, 0.0070f, 0.0055f,
+     Fire::kAuto, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kSmg, 1, 0, 0, 0, 0, 1.06f, 0.46f, "Fastest shots. Best below 25 m."},
     {"Snow Eagle", "Sniper Rifle", Section::kSR, Slot::kMain, Ammo::kHeavy, 128, 1.45f, 5, 2.9f, 600, 0.0004f, 0.0600f, 0.0100f,
      Fire::kSingle, Shot::kBullet, Grade::kEpic, Tint::kWhite, GunSound::kSniper, 1, 0, 0, 0, 2, 0.94f, 0.98f, "Scope 4x is already on it."},
     {"Falcon DMR", "Designated Marksman Rifle", Section::kDMR, Slot::kMain, Ammo::kHeavy, 58, 0.30f, 12, 2.3f, 450, 0.0011f, 0.0260f, 0.0070f,
      Fire::kSingle, Shot::kBullet, Grade::kRare, Tint::kGold, GunSound::kSniper, 1, 0, 0, 0, 1, 1.0f, 0.82f, "One tap, one exact shot."},
-    {"Thunder Shotgun", "Shotgun", Section::kSG, Slot::kMain, Ammo::kShell, 17, 0.85f, 6, 2.6f, 45, 0.0480f, 0.0550f, 0.0120f,
-     Fire::kSingle, Shot::kBullet, Grade::kCommon, Tint::kOrange, GunSound::kShotgun, 9, 0, 0, 0, 0, 1.0f, 0.62f, "9 pellets. Go very close."},
-    {"Bear LMG", "Light Machine Gun", Section::kLMG, Slot::kMain, Ammo::kRifle, 26, 0.088f, 80, 4.4f, 320, 0.0065f, 0.0110f, 0.0085f,
+    {"Thunder Shotgun", "Shotgun", Section::kSG, Slot::kMain, Ammo::kShell, 30, 0.80f, 6, 2.4f, 32, 0.0750f, 0.0600f, 0.0120f,
+     Fire::kSingle, Shot::kBullet, Grade::kCommon, Tint::kOrange, GunSound::kShotgun, 9, 0, 0, 0, 0, 1.0f, 0.62f, "One hit from very close. Weak far away."},
+    {"Bear LMG", "Light Machine Gun", Section::kLMG, Slot::kMain, Ammo::kRifle, 29, 0.088f, 80, 4.4f, 320, 0.0065f, 0.0110f, 0.0085f,
      Fire::kAuto, Shot::kBullet, Grade::kRare, Tint::kGold, GunSound::kRifle, 1, 0, 0, 0, 0, 0.88f, 0.78f, "80 rounds before a reload."},
     {"Iron Storm", "Machine Gun", Section::kLMG, Slot::kMain, Ammo::kRifle, 21, 0.050f, 150, 5.6f, 260, 0.0130f, 0.0065f, 0.0070f,
      Fire::kAuto, Shot::kBullet, Grade::kEpic, Tint::kOrange, GunSound::kSmg, 1, 0, 0, 0, 0, 0.70f, 0.74f, "Six barrels. Heavy to carry."},
@@ -103,11 +103,11 @@ constexpr std::array<Gun, kGunCount> kGuns{{
      Fire::kSingle, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kSniper, 1, 0, 0, 0, 0, 1.0f, 0.92f, "Old wood, strong shot."},
     {"Ranger S", "Semi-Automatic Rifle", Section::kDMR, Slot::kMain, Ammo::kRifle, 42, 0.20f, 15, 2.0f, 360, 0.0018f, 0.0190f, 0.0060f,
      Fire::kSingle, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kRifle, 1, 0, 0, 0, 0, 1.0f, 0.76f, "Fast tapping, exact shots."},
-    {"Tiger BR", "Battle Rifle", Section::kAR, Slot::kMain, Ammo::kRifle, 37, 0.135f, 20, 2.3f, 380, 0.0030f, 0.0185f, 0.0080f,
-     Fire::kAuto, Shot::kBullet, Grade::kRare, Tint::kOrange, GunSound::kHeavy, 1, 0, 0, 0, 0, 0.97f, 0.76f, "Hits harder than an AR."},
-    {"Swift Carbine", "Carbine", Section::kAR, Slot::kMain, Ammo::kRifle, 23, 0.085f, 30, 1.7f, 220, 0.0050f, 0.0100f, 0.0055f,
+    {"Tiger BR", "Battle Rifle", Section::kAR, Slot::kMain, Ammo::kRifle, 45, 0.135f, 20, 2.3f, 380, 0.0030f, 0.0185f, 0.0080f,
+     Fire::kAuto, Shot::kBullet, Grade::kRare, Tint::kOrange, GunSound::kHeavy, 1, 0, 0, 0, 0, 0.97f, 0.76f, "Slower, but the hardest AR."},
+    {"Swift Carbine", "Carbine", Section::kAR, Slot::kMain, Ammo::kRifle, 26, 0.085f, 30, 1.7f, 220, 0.0050f, 0.0100f, 0.0055f,
      Fire::kAuto, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kRifle, 1, 0, 0, 0, 0, 1.06f, 0.52f, "Short, light and quick."},
-    {"Shadow TR", "Tactical Rifle", Section::kAR, Slot::kMain, Ammo::kRifle, 29, 0.062f, 30, 2.0f, 340, 0.0022f, 0.0105f, 0.0040f,
+    {"Shadow TR", "Tactical Rifle", Section::kAR, Slot::kMain, Ammo::kRifle, 33, 0.062f, 30, 2.0f, 340, 0.0022f, 0.0105f, 0.0040f,
      Fire::kBurst, Shot::kBullet, Grade::kRare, Tint::kViolet, GunSound::kSmg, 1, 0, 0, 0, 0, 1.0f, 0.68f, "Three shots for every tap."},
     {"Elephant Cannon", "Heavy Weapon", Section::kSpecial, Slot::kMain, Ammo::kRocket, 120, 1.30f, 4, 3.4f, 300, 0.0060f, 0.0700f, 0.0100f,
      Fire::kSingle, Shot::kShell, Grade::kEpic, Tint::kOrange, GunSound::kHeavy, 1, 95, 3.6f, 0, 0, 0.78f, 0.72f, "Big shells that explode."},
@@ -145,7 +145,7 @@ constexpr std::array<Gun, kGunCount> kGuns{{
      Fire::kAuto, Shot::kSpirit, Grade::kLegendary, Tint::kPink, GunSound::kEnergy, 6, 30, 0, 0, 0, 1.02f, 0.50f, "Petals that follow enemies."},
     {"Naga Staff", "Mythical Weapon", Section::kSpecial, Slot::kMain, Ammo::kCell, 48, 0.95f, 8, 2.4f, 160, 0.1300f, 0.0140f, 0,
      Fire::kAuto, Shot::kSpirit, Grade::kLegendary, Tint::kGreen, GunSound::kPlasma, 3, 26, 1.8f, 0, 0, 1.0f, 0.85f, "Three water snakes hunt enemies."},
-    {"Golden Dragon", "Legendary Weapon", Section::kAR, Slot::kMain, Ammo::kRifle, 33, 0.092f, 45, 1.8f, 360, 0.0024f, 0.0090f, 0.0040f,
+    {"Golden Dragon", "Legendary Weapon", Section::kAR, Slot::kMain, Ammo::kRifle, 37, 0.092f, 45, 1.8f, 360, 0.0024f, 0.0090f, 0.0040f,
      Fire::kAuto, Shot::kBullet, Grade::kLegendary, Tint::kGold, GunSound::kRifle, 1, 0, 0, 0, 1, 1.03f, 0.70f, "The best rifle on the island."},
     {"New Year Firework", "Event Exclusive Weapon", Section::kSpecial, Slot::kMain, Ammo::kRocket, 105, 0.80f, 5, 2.8f, 250, 0.0060f, 0.0250f, 0.0060f,
      Fire::kSingle, Shot::kFirework, Grade::kEpic, Tint::kPink, GunSound::kLauncher, 1, 38, 5.0f, 0, 0, 0.98f, 0.56f, "A party for you, not for them."},
@@ -168,7 +168,32 @@ constexpr bool takesScope(int id) {
     const bool special = id == 27 || id == 28 || id == 29 || id == 30 || id == 25;
     return gun.slot == Slot::kMain && id != 7 && (special || (gun.section != Section::kSpecial && gun.section != Section::kSG));
 }
+// How much of its damage a bullet still has after so many meters. Full up to the first number, then less and less
+// until the second one. Close weapons are only strong when they are close.
+struct Reach {
+    float full;
+    float weak;
+    float least;  // part that is left
+};
+constexpr Reach reachOfGun(const Gun& gun) {
+    if (gun.shot != Shot::kBullet) {
+        return {10000.0f, 10001.0f, 1.0f};
+    }
+    switch (gun.section) {
+        case Section::kSG: return {7.0f, 22.0f, 0.12f};
+        case Section::kSMG: return {25.0f, 70.0f, 0.45f};
+        case Section::kPistol: return {28.0f, 90.0f, 0.55f};
+        case Section::kLMG: return {80.0f, 240.0f, 0.70f};
+        case Section::kAR: return {110.0f, 300.0f, 0.78f};
+        default: return {10000.0f, 10001.0f, 1.0f};
+    }
+}
+constexpr float powerAt(const Gun& gun, float meters) {
+    const Reach r = reachOfGun(gun);
+    return meters <= r.full ? 1.0f : meters >= r.weak ? r.least : 1.0f + (r.least - 1.0f) * (meters - r.full) / (r.weak - r.full);
+}
 constexpr float kHeadshot = 2.2f;
+constexpr float kPelletHeadshot = 1.25f;  // so many at once are strong enough
 constexpr float kChargeSeconds = 0.65f;
 
 }  // namespace totoyo

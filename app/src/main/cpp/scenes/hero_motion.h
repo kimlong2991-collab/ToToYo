@@ -48,6 +48,7 @@ private:
     float seconds_ = 0.0f;
     float ready_ = 0.0f;
     float kick_ = 0.0f;
+    float sinceShot_ = 100.0f;
     float punch_ = 0.0f;
     float throw_ = 0.0f;
     float hipTurn_ = 0.0f;
