@@ -21,6 +21,16 @@ struct Spark {
     float shape = 0.0f;   // a Shape as a number, as the shader wants it
 };
 
+// A ball of fire or smoke: a flat picture that always looks at the camera and is painted by the shader.
+struct Cloud {
+    Vec3 at;
+    float size = 1.0f;    // half the width, in meters
+    float heat = 0.0f;    // 1 white hot, 0.4 dark red, 0 only smoke
+    float cover = 1.0f;   // how much it hides
+    float seed = 0.0f;
+    float shade = 0.3f;   // brightness of the smoke: 0 black, 1 light dust
+};
+
 // A dragon of light that winds around something long, like a gun.
 struct DragonLight {
     Mat4 place;            // of the gun. The dragon flies along its z axis
@@ -46,6 +56,8 @@ public:
 
     // All sparks together are one draw.
     void sparks(const std::vector<Spark>& list);
+    // Sorted from far to near by itself.
+    void clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Vec3 light);
     // A turning ring of signs on the ground.
     void circle(Vec3 center, float radius, Vec3 color, float seconds, float light);
     // Two ribbons of light that rise around a body.
@@ -63,6 +75,9 @@ private:
     GLsizei dragonIndices_ = 0;
     ShaderProgram sparkProgram_;
     ShaderProgram circleProgram_;
+    ShaderProgram cloudProgram_;
+    GLuint cloudArray_ = 0;
+    GLuint cloudBuffer_ = 0;
     ShaderProgram swirlProgram_;
     GLuint array_ = 0;
     GLuint buffer_ = 0;

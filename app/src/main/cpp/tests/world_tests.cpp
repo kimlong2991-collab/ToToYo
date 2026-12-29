@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <deque>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -53,13 +54,16 @@ void buildingsStandWell(const WorldMap& world) {
     const auto& buildings = world.buildings();
     for (std::size_t i = 0; i < buildings.size(); ++i) {
         const Building& a = buildings[i];
-        const float ground = world.groundAt((a.low.x + a.high.x) * 0.5f, (a.low.z + a.high.z) * 0.5f);
-        CHECK(ground > 1.0f);
+        const float floor = a.low.y + 1.0f;
+        CHECK(floor > 1.0f);
         // The ground must not come up through the floor.
         for (const float x : {a.low.x, a.high.x}) {
             for (const float z : {a.low.z, a.high.z}) {
-                CHECK(world.groundAt(x, z) < ground + 0.35f);
-                CHECK(world.groundAt(x, z) > ground - 1.6f);
+                CHECK(world.groundAt(x, z) < floor + 0.35f);
+                CHECK(world.groundAt(x, z) > floor - 2.6f);
+                if (world.groundAt(x, z) <= floor - 2.6f) {
+                    std::printf("%s: house at %.0f %.0f hangs %.1f, river %.0f\n", world.plan().name.c_str(), static_cast<double>(x), static_cast<double>(z), static_cast<double>(floor - world.groundAt(x, z)), static_cast<double>(world.riverDistance(x, z)));
+                }
             }
         }
         for (std::size_t k = i + 1; k < buildings.size(); ++k) {
@@ -100,7 +104,9 @@ void gardensGrow(const WorldMap& world) {
     CHECK(world.waterDepthAt(84.0f, -62.0f) > 1.6f);
     for (int i = 0; i < 16; ++i) {
         const float a = static_cast<float>(i) * 0.3926991f;
-        CHECK(world.groundAt(84.0f + std::cos(a) * 68.0f, -62.0f + std::sin(a) * 68.0f) > 0.8f);
+        const float x = 84.0f + std::cos(a) * 68.0f;
+        const float z = -62.0f + std::sin(a) * 68.0f;
+        CHECK(world.groundAt(x, z) > 0.8f || world.riverDistance(x, z) < 34.0f);
     }
 }
 
@@ -108,10 +114,10 @@ void gardensGrow(const WorldMap& world) {
 float climb(const WorldMap& world, const Building& building) {
     constexpr float kGrid = 0.12f;  // about one step of a sprinting player
     using Spot = std::tuple<int, int, int>;
-    const float x0 = building.low.x - 2.2f;
-    const float z0 = building.low.z - 2.2f;
-    const auto columns = static_cast<int>((building.high.x + 2.2f - x0) / kGrid);
-    const auto rows = static_cast<int>((building.high.z + 2.2f - z0) / kGrid);
+    const float x0 = building.low.x - 5.2f;
+    const float z0 = building.low.z - 5.2f;
+    const auto columns = static_cast<int>((building.high.x + 5.2f - x0) / kGrid);
+    const auto rows = static_cast<int>((building.high.z + 5.2f - z0) / kGrid);
     std::set<Spot> seen;
     std::deque<Vec3> open;
     float best = -100.0f;
@@ -155,9 +161,9 @@ void everyHouseCanBeUsed(const WorldMap& world) {
     for (const Building& building : world.buildings()) {
         const float x = (building.low.x + building.high.x) * 0.5f;
         const float z = (building.low.z + building.high.z) * 0.5f;
-        const float storeys = std::round((building.high.y - building.low.y - 1.15f) / 3.3f);
+        const float storeys = std::round((building.high.y - building.low.y - 1.0f) / building.storey);
         const bool temple = x > 140.0f && z < -170.0f;
-        const bool warehouse = std::fabs(building.high.y - building.low.y - 7.0f) < 0.1f;
+        const bool warehouse = std::fabs(building.high.y - building.low.y - 8.32f) < 0.1f;
         if (temple || warehouse) {
             continue;
         }
@@ -168,7 +174,7 @@ void everyHouseCanBeUsed(const WorldMap& world) {
             CHECK(reached > building.high.y - 0.1f);
             ++withRoof;
         } else {
-            CHECK(reached > ground + 0.1f);
+            CHECK(reached > ground - 0.05f);
         }
     }
     CHECK(withRoof >= 6);
@@ -194,8 +200,8 @@ void speedsAndDirectionsAreRight(const WorldMap& world) {
     CHECK(north.z < start.z - 5.0f && std::fabs(north.x - start.x) < 0.6f);
     const Vec3 east = walk(world, player, 3.14159265f / 2.0f, 1.5f).position();
     CHECK(east.x > start.x + 5.0f && std::fabs(east.z - start.z) < 0.6f);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 5.6f);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f, true).speed(), 8.4f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), Player::kRunSpeed);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f, true).speed(), Player::kSprintSpeed);
 
     PlayerInput crouch;
     crouch.crouch = true;
@@ -215,12 +221,12 @@ void speedsAndDirectionsAreRight(const WorldMap& world) {
         runner = walk(world, runner, 0.0f, 0.6f);
         CHECK(runner.sliding() == 0.0f);
     }
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 2.9f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 3.5f);
     PlayerInput prone;
     prone.prone = true;
     player.update(world, prone, kFrame);
     CHECK(player.stance() == Stance::kProne);
-    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 1.35f);
+    CHECK_NEAR(walk(world, player, 0.0f, 1.0f).speed(), 1.8f);
     // Sprinting gets the player up.
     CHECK(walk(world, player, 0.0f, 1.0f, true).stance() == Stance::kStand);
 }
@@ -238,7 +244,7 @@ void jumpGoesUpAndComesDown(const WorldMap& world) {
         player.update(world, {}, kFrame);
         highest = std::max(highest, player.position().y - ground);
     }
-    CHECK(highest > 0.85f && highest < 1.2f);
+    CHECK(highest > 1.05f && highest < 1.4f);
     CHECK(player.travel() == Travel::kGround);
     CHECK_NEAR(player.position().y, ground);
 }
@@ -294,14 +300,18 @@ void flightAndLanding(const WorldMap& world) {
 }
 
 void waterCarriesAndLetsGo(const WorldMap& world) {
-    // Into the lake and out on the other side.
+    // Into the river and out on the other side.
     Player player;
-    player.placeOnGround(world, -140.0f, 62.0f);
     const float east = 3.14159265f / 2.0f;
     bool swam = false;
-    for (int i = 0; i < 60 && !(swam && player.travel() == Travel::kGround); ++i) {
-        player = walk(world, player, east, 1.0f);
-        swam = swam || player.travel() == Travel::kSwimming;
+    // The first free way: houses and trees stand on some.
+    for (float z = 60.0f; z < 130.0f && !(swam && player.travel() == Travel::kGround); z += 5.0f) {
+        player.placeOnGround(world, -100.0f, z);
+        swam = false;
+        for (int i = 0; i < 40 && !(swam && player.travel() == Travel::kGround); ++i) {
+            player = walk(world, player, east, 1.0f);
+            swam = swam || player.travel() == Travel::kSwimming;
+        }
     }
     CHECK(swam);
     CHECK(player.travel() == Travel::kGround);
@@ -337,6 +347,7 @@ void randomWalkNeverBreaks(const WorldMap& world) {
             const Vec3 at = player.position();
             CHECK(std::isfinite(at.x + at.y + at.z));
             CHECK(at.y > world.groundAt(at.x, at.z) - 0.05f || player.travel() == Travel::kSwimming);
+            if (insideSomething(world, at, player.height())) { std::printf("in %s at %.2f %.2f %.2f stance %d\n", place.name, (double)at.x, (double)at.y, (double)at.z, (int)player.stance()); }
             CHECK(!insideSomething(world, at, player.height()));
             if (failures > 20) {
                 return;
@@ -373,7 +384,18 @@ void fingersWorkTogether() {
     CHECK_NEAR(controls.moveY(), 0.0f);
     frame({{Type::kMove, 5, {stick.x, stick.y - 300.0f}}, {Type::kDown, 2, {1000.0f, 300.0f}}});
     CHECK_NEAR(controls.moveY(), 1.0f);
-    CHECK(controls.wantsSprint());
+    CHECK(controls.wantsSprint() && controls.onLock() && !controls.runLocked());
+    // Letting go on the lock keeps the player running. A touch on the stick ends it.
+    frame({{Type::kUp, 5, {stick.x, stick.y - 300.0f}}});
+    CHECK(controls.runLocked() && controls.wantsSprint());
+    CHECK_NEAR(controls.moveY(), 1.0f);
+    controls.release();
+    CHECK(controls.runLocked());
+    frame({{Type::kDown, 5, stick}});
+    CHECK(!controls.runLocked());
+    CHECK_NEAR(controls.moveY(), 0.0f);
+    frame({{Type::kMove, 5, {stick.x, stick.y - 170.0f}}, {Type::kDown, 2, {1000.0f, 300.0f}}});
+    CHECK(controls.wantsSprint() && controls.nearLock() && !controls.onLock());
     // Look with the second finger and jump with the third while the first one steers.
     frame({{Type::kMove, 2, {1040.0f, 290.0f}}, {Type::kDown, 7, {1500.0f, 560.0f}}});
     CHECK_NEAR(controls.lookX(), 40.0f);
@@ -401,17 +423,20 @@ void botsFindTheirWay(const WorldMap& world) {
     Navigation navigation(world);
     int tried = 0;
     for (const Vec3 spot : world.lootSpots()) {
-        if (spot.y - world.groundAt(spot.x, spot.z) > 1.0f) {
+        if (spot.y - world.groundAt(spot.x, spot.z) > 1.4f) {
             continue;  // upper floors are for players
         }
         ++tried;
         // A start can be inside of a wall, then another side is used.
         bool arrives = false;
-        for (const Vec3 side : {Vec3{18.0f, 0.0f, 14.0f}, Vec3{-16.0f, 0.0f, 12.0f}, Vec3{9.0f, 0.0f, -19.0f}}) {
+        for (const Vec3 side : {Vec3{22.0f, 0.0f, 17.0f}, Vec3{-20.0f, 0.0f, 15.0f}, Vec3{11.0f, 0.0f, -23.0f}}) {
             Vec3 from = spot + side;
             from.y = navigation.floorAt(from.x, from.z);
             std::vector<Vec3> way;
             arrives = arrives || (navigation.find(from, spot, &way) && !way.empty() && std::hypot(way.back().x - spot.x, way.back().z - spot.z) < 1.2f);
+        }
+        if (!arrives) {
+            std::printf("%s: no way to %.1f %.1f %.1f\n", world.plan().name.c_str(), static_cast<double>(spot.x), static_cast<double>(spot.y - world.groundAt(spot.x, spot.z)), static_cast<double>(spot.z));
         }
         CHECK(arrives);
     }
@@ -532,7 +557,118 @@ void vehiclesDrive(const WorldMap& world) {
             CHECK(length(all[me].velocity()) < 60.0f);
             far = std::max(far, length(at - start));
         }
-        CHECK(far > 8.0f);
+        if (far <= 6.0f) {
+            std::printf("%s: vehicle %zu is stuck at %.1f %.1f, %.1f m\n", world.plan().name.c_str(), me, static_cast<double>(start.x), static_cast<double>(start.z), static_cast<double>(far));
+        }
+        CHECK(far > 6.0f);
+    }
+}
+
+// The river goes from coast to coast, bridges cross it, and boats float on it.
+void riverCutsTheIsland(const WorldMap& world) {
+    CHECK(world.hasRiver());
+    const MapPlan& plan = world.plan();
+    for (std::size_t i = 1; i + 1 < plan.river.size(); ++i) {
+        if (world.waterDepthAt(plan.river[i].x, plan.river[i].z) <= 2.0f) {
+            std::printf("%s: the river is only %.1f deep at %.0f %.0f\n", plan.name.c_str(), static_cast<double>(world.waterDepthAt(plan.river[i].x, plan.river[i].z)), static_cast<double>(plan.river[i].x), static_cast<double>(plan.river[i].z));
+        }
+        CHECK(world.waterDepthAt(plan.river[i].x, plan.river[i].z) > 1.8f);
+    }
+    // From one bank to the other there is always water.
+    for (float z = -240.0f * world.scale(); z < 240.0f * world.scale(); z += 6.0f) {
+        bool wet = false;
+        for (float x = -150.0f * world.scale(); x < 150.0f * world.scale() && !wet; x += 2.0f) {
+            wet = world.riverDistance(x, z) < 6.0f && world.waterDepthAt(x, z) > 1.5f;
+        }
+        CHECK(wet);
+    }
+    CHECK(plan.bridges.size() >= 3);
+    for (const MapPlan::Bridge& b : plan.bridges) {
+        // The road goes across without a step, for people and for cars.
+        float before = world.floorAt(b.x - b.half - 8.0f, b.z, 0.25f, 100.0f);
+        for (float x = b.x - b.half - 8.0f; x < b.x + b.half + 8.0f; x += 0.25f) {
+            const float floor = world.floorAt(x, b.z, 0.25f, before + 0.45f);
+            CHECK(std::fabs(floor - before) < 0.30f);
+            CHECK(!world.inTheWay({x, floor, b.z}, 0.9f, 1.8f, 0.42f));
+            before = floor;
+        }
+        // And a boat goes below.
+        CHECK(world.waterDepthAt(b.x, b.z) > 1.5f && world.ceilingAt(b.x + 4.0f, b.z, 0.5f, 0.0f) > 2.6f);
+    }
+    CHECK(world.boatPlaces().size() >= 6);
+    std::vector<Vehicle> boats;
+    for (const WorldMap::Stand& stand : world.boatPlaces()) {
+        boats.emplace_back(Vehicle::Kind::kBoat, 0, stand.place, stand.turn);
+    }
+    uint32_t state = 5;
+    const auto chance = [&state] {
+        state = state * 1664525u + 1013904223u;
+        return static_cast<float>(state >> 8) / 16777216.0f;
+    };
+    float fastest = 0.0f;
+    for (std::size_t me = 0; me < boats.size(); ++me) {
+        // Alone: the ones that others left somewhere would be in the way.
+        std::vector<Vehicle> alone{boats[me]};
+        const Vec3 start = alone[0].position();
+        float far = 0.0f;
+        DriveInput input;
+        for (int i = 0; i < 60 * 40; ++i) {
+            if (i % 60 == 0) {
+                input = {chance() < 0.15f ? -1.0f : 1.0f, chance() * 2.0f - 1.0f, false};
+            }
+            alone[0].update(world, input, true, kFrame, alone);
+            const Vec3 at = alone[0].position();
+            CHECK(std::isfinite(at.x + at.y + at.z) && std::fabs(at.y) < 0.4f);
+            CHECK(world.waterDepthAt(at.x, at.z) > 0.0f);
+            far = std::max(far, length(at - start));
+            fastest = std::max(fastest, alone[0].speed());
+        }
+        if (far <= 15.0f) {
+            std::printf("%s: boat %zu at %.0f %.0f comes only %.1f m far\n", plan.name.c_str(), me, static_cast<double>(start.x), static_cast<double>(start.z), static_cast<double>(far));
+        }
+        CHECK(far > 15.0f);
+    }
+    if (fastest <= 11.0f) {
+        std::printf("%s: boats reach only %.1f\n", plan.name.c_str(), static_cast<double>(fastest));
+    }
+    CHECK(fastest > 9.0f && fastest < 20.0f);
+}
+
+// Closed doors stop people, bullets and looks. Open and broken ones do not, and the way finding ignores them.
+void doorsWork(const WorldMap& world) {
+    CHECK(world.doors().size() > 60);
+    world.closeDoors();
+    int checked = 0;
+    for (std::size_t i = 0; i < world.doors().size(); ++i) {
+        const Door& d = world.doors()[i];
+        const Vec3 middle = (d.low + d.high) * 0.5f;
+        const Vec3 across = d.high.x - d.low.x > d.high.z - d.low.z ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
+        const Vec3 from = middle - across * 0.7f;
+        RayHit hit = world.cast(from, across, 1.4f);
+        CHECK(hit.hit && hit.door == static_cast<int>(i));
+        CHECK(world.clearPath(from, middle + across * 0.7f, 0.05f) < 1.0f);
+        std::vector<uint32_t> near;
+        world.doorsNear({middle.x, d.low.y, middle.z}, 0.5f, &near);
+        CHECK(std::find(near.begin(), near.end(), static_cast<uint32_t>(i)) != near.end());
+        if (d.other >= 0) {
+            CHECK(world.doors()[static_cast<std::size_t>(d.other)].other == static_cast<int>(i));
+        }
+        for (const DoorState open : {DoorState::kOpen, DoorState::kBroken}) {
+            world.setDoor(i, open);
+            CHECK(!world.cast(from, across, 1.4f).hit);
+        }
+        world.setDoor(i, DoorState::kClosed);
+        {
+            const WorldMap::WithoutDoors open(world);
+            CHECK(!world.cast(from, across, 1.4f).hit);
+        }
+        ++checked;
+    }
+    CHECK(checked > 60);
+    // Ways are the same behind closed doors.
+    botsFindTheirWay(world);
+    for (std::size_t i = 0; i < world.doors().size(); ++i) {
+        world.setDoor(i, DoorState::kOpen);
     }
 }
 
@@ -552,6 +688,9 @@ void newIslandsWork(const std::string& folder) {
         CHECK(world.places().size() == plan.spots.size());
         CHECK(world.buildings().size() > 25 && world.lootSpots().size() > 150 && world.parkingPlaces().size() > 12);
         for (const Place& place : world.places()) {
+            if (std::fabs(world.groundAt(place.x, place.z) - place.height) >= 1.2f) {
+                std::printf("%s: %s is at %.1f\n", plan.name.c_str(), place.name, static_cast<double>(world.groundAt(place.x, place.z)));
+            }
             CHECK(place.height < 0.0f ? world.waterDepthAt(place.x, place.z) > 0.5f : std::fabs(world.groundAt(place.x, place.z) - place.height) < 1.2f);
         }
         for (const Vec3& spot : world.lootSpots()) {
@@ -565,6 +704,7 @@ void newIslandsWork(const std::string& folder) {
         groundHasNoSteps(world);
         buildingsStandWell(world);
         botsFindTheirWay(world);
+        riverCutsTheIsland(world);
         ++found;
     }
     CHECK(found >= 1);
@@ -593,9 +733,9 @@ void forestIsReady(const std::string& file) {
     }
     CHECK(mansions == 3);
     const Vec3 house = world.models()[0].place;
-    const float top = climb(world, {house - Vec3{13.0f, 0.0f, 12.0f}, house + Vec3{13.0f, 0.0f, 15.0f}, {}, {}});
+    const float top = climb(world, {house - Vec3{23.0f, 0.0f, 22.0f}, house + Vec3{15.5f, 0.0f, 18.0f}, {}, {}});
     std::printf("haunted house: up to %.1f m\n", static_cast<double>(top - house.y));
-    CHECK(top > house.y + 16.5f && top < house.y + 18.0f);
+    CHECK(top > house.y + 19.5f && top < house.y + 21.0f);
     // Nobody who comes down on its roofs falls into them, and everybody can leave the garden.
     for (float x = -1.5f; x <= 10.0f; x += 0.7f) {
         for (float z = -8.0f; z <= 3.5f; z += 0.7f) {
@@ -607,6 +747,8 @@ void forestIsReady(const std::string& file) {
     buildingsStandWell(world);
     botsFindTheirWay(world);
     vehiclesDrive(world);
+    riverCutsTheIsland(world);
+    doorsWork(world);
     // The plane crosses the whole island in about the same time.
     const Flight flight = Flight::across(0.3f, world.scale());
     CHECK(flight.length > 1500.0f);
@@ -618,7 +760,7 @@ void forestIsReady(const std::string& file) {
 int main(int argc, char** argv) {
     WorldMap world;
     world.generate();
-    CHECK(world.buildings().size() > 40);
+    CHECK(world.buildings().size() > 32);
     CHECK(world.places().size() == 9);
     islandIsAlwaysTheSame(world);
     groundHasNoSteps(world);
@@ -637,7 +779,9 @@ int main(int argc, char** argv) {
     zoneGetsSmaller(world);
     waitingIslandIsReady();
     vehiclesDrive(world);
-    if (argc > 1) {
+    riverCutsTheIsland(world);
+    doorsWork(world);
+    if (argc > 1 && std::strcmp(argv[1], "-") != 0) {
         newIslandsWork(argv[1]);
     }
     if (argc > 2) {

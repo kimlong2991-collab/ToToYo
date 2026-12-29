@@ -3,7 +3,7 @@
 #   bash scripts/make_content.sh OUTPUT [REVISION]
 # OUTPUT/content-1.txt is the list, OUTPUT/files/ has one file for each different content, named by its sum.
 # OUTPUT/phone/ is the same as on a phone after the download, for tests and for the PC version.
-# push-totoyo.sh does the same work on Android, so this script is only for a computer.
+# The server does the same work, so this script is only for tests on a computer. "content" comes with ToToYo-server.zip.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 OUT="${1:?folder for the result}"; REVISION="${2:-1}"

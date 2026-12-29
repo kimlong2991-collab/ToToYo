@@ -25,6 +25,7 @@ const Vehicle::Data& Vehicle::dataOf(Kind kind) {
     static constexpr Data kAll[] = {
         {"Car", 23.0f, 9.5f, 0.98f, 2.05f, 0.98f, 0.42f, 1.30f, 0.20f, {0.42f, 0.86f, -0.28f}},
         {"Motorcycle", 28.0f, 13.0f, 0.36f, 1.05f, 0.62f, 0.34f, 0.72f, 0.30f, {0.0f, 0.90f, -0.26f}},
+        {"Mekong Boat", 17.0f, 7.0f, 0.78f, 3.55f, 0.55f, 0.30f, 2.60f, 0.0f, {0.0f, 0.62f, -2.05f}},
     };
     return kAll[static_cast<int>(kind)];
 }
@@ -45,6 +46,17 @@ float Vehicle::takeBump() {
 
 void Vehicle::update(const WorldMap& world, const DriveInput& input, bool driven, float stepSeconds,
                      std::vector<Vehicle>& all) {
+    if (kind_ == Kind::kBoat) {
+        wave_ += stepSeconds;
+        if (!driven && std::hypot(velocity_.x, velocity_.z) < 0.05f) {
+            // Only the waves move it.
+            velocity_ = {};
+            position_.y = 0.035f * std::sin(wave_ * 1.5f + position_.x);
+            pitch_ = 0.012f * std::sin(wave_ * 1.1f + position_.z);
+            roll_ = 0.030f * std::sin(wave_ * 1.7f + position_.x);
+            return;
+        }
+    }
     // Parked ones cost nothing.
     if (!driven && settled_ && !moving()) {
         return;
@@ -69,6 +81,7 @@ void Vehicle::mirror(const WorldMap& world, Vec3 place, float heading, float spe
     DriveInput input;
     input.steer = steer;
     settled_ = false;
+    wave_ += stepSeconds;
     step(world, input, true, std::min(stepSeconds, 0.05f), nobody);
     position_.x += (place.x - position_.x) * ease(9.0f, stepSeconds);
     position_.z += (place.z - position_.z) * ease(9.0f, stepSeconds);
@@ -76,6 +89,10 @@ void Vehicle::mirror(const WorldMap& world, Vec3 place, float heading, float spe
 }
 
 void Vehicle::step(const WorldMap& world, const DriveInput& input, bool driven, float dt, std::vector<Vehicle>& all) {
+    if (kind_ == Kind::kBoat) {
+        stepBoat(world, input, driven, dt, all);
+        return;
+    }
     const Data& d = data();
     const float depth = world.floorAt(position_.x, position_.z, 0.3f, position_.y + 0.5f) < 0.0f
                             ? world.waterDepthAt(position_.x, position_.z) : 0.0f;
@@ -189,6 +206,74 @@ void Vehicle::step(const WorldMap& world, const DriveInput& input, bool driven, 
     }
 }
 
+// A long wooden boat with its engine at the back. It slides sideways in curves, and stops at the banks.
+void Vehicle::stepBoat(const WorldMap& world, const DriveInput& input, bool driven, float dt, std::vector<Vehicle>& all) {
+    const Data& d = data();
+    const float gas = driven ? std::clamp(input.gas, -1.0f, 1.0f) : 0.0f;
+    steer_ += ((driven ? std::clamp(input.steer, -1.0f, 1.0f) : 0.0f) - steer_) * ease(6.0f, dt);
+    const Vec3 ahead = forward();
+    const Vec3 right{-ahead.z, 0.0f, ahead.x};
+    float along = dot(velocity_, ahead);
+    float across = dot(velocity_, right);
+    if (gas > 0.02f) {
+        along += d.push * gas * std::max(0.0f, 1.0f - along / d.topSpeed) * dt;
+    } else if (gas < -0.02f) {
+        along += d.push * 0.8f * gas * std::max(0.0f, 1.0f + along / 5.0f) * dt;
+    }
+    // Water slows it down softly.
+    along -= along * (input.brake && driven ? 1.6f : gas == 0.0f ? 0.55f : 0.04f) * dt;
+    across *= 1.0f - ease(1.9f, dt);
+    velocity_ = ahead * along + right * across;
+    const float before = heading_;
+    // The screw pushes the back to the side, so it also turns slowly from standing.
+    const float push = std::clamp(std::fabs(along) / 6.0f, std::fabs(gas) > 0.1f ? 0.35f : 0.0f, 1.0f);
+    const float turn = steer_ * 0.95f * push * (along < -0.4f ? -1.0f : 1.0f);
+    heading_ = std::remainder(heading_ + turn * dt, 2.0f * kPi);
+    const Vec3 from = position_;
+    position_.x += velocity_.x * dt;
+    position_.z += velocity_.z * dt;
+    collide(world, all);
+    // It needs some water below. The bank pushes it back to the deep and turns it along the shore.
+    constexpr float kDraft = 0.50f;
+    for (const float at : {d.halfLength * 0.92f, 0.0f, -d.halfLength * 0.85f}) {
+        const Vec3 now = position_ + forward() * at;
+        const float depth = world.waterDepthAt(now.x, now.z);
+        if (depth >= kDraft) {
+            continue;
+        }
+        const Vec3 slope = world.groundNormalAt(now.x, now.z);
+        const Vec3 out = normalize({slope.x, 0.0f, slope.z}, forward() * (at > 0.0f ? -1.0f : 1.0f));
+        const float into = -dot(velocity_, out);
+        if (into > 0.0f) {
+            bump_ = std::max(bump_, into * 0.6f);
+            velocity_ = velocity_ + out * (into * 1.15f);
+        }
+        const float back = std::min(kDraft - depth, 0.6f) * 5.0f * dt;
+        position_ = position_ + Vec3{out.x * back, 0.0f, out.z * back};
+        const Vec3 bow = forward();
+        const float side = out.z * bow.x - out.x * bow.z;
+        heading_ = std::remainder(heading_ + std::clamp(side * at * 0.30f, -0.8f, 0.8f) * dt, 2.0f * kPi);
+    }
+    if (world.waterDepthAt(position_.x, position_.z) < 0.15f && world.waterDepthAt(from.x, from.z) > world.waterDepthAt(position_.x, position_.z)) {
+        position_.x = from.x;
+        position_.z = from.z;
+        heading_ = before;
+        velocity_ = velocity_ * -0.2f;
+    }
+    if (std::hypot(position_.x, position_.z) > world.swimRadius() + 25.0f) {
+        position_.x = from.x;
+        position_.z = from.z;
+        velocity_ = velocity_ * -0.2f;
+    }
+    const float fast = std::clamp(along / d.topSpeed, -0.3f, 1.0f);
+    position_.y = 0.035f * std::sin(wave_ * 1.5f + position_.x * 0.2f) + 0.10f * std::max(0.0f, fast);
+    pitch_ += (0.075f * fast + 0.012f * std::sin(wave_ * 3.1f) * (1.0f + fast) - pitch_) * ease(4.0f, dt);
+    roll_ += (-turn * along * 0.016f + 0.030f * std::sin(wave_ * 1.7f) - roll_) * ease(5.0f, dt);
+    wheelTurn_ = std::remainder(wheelTurn_ + (std::fabs(gas) > 0.02f ? 34.0f : 9.0f) * dt, 2.0f * kPi);
+    onGround_ = true;
+    settled_ = false;
+}
+
 bool Vehicle::collide(const WorldMap& world, std::vector<Vehicle>& all) {
     const Data& d = data();
     const float radius = d.halfWidth * (kind_ == Kind::kCar ? 1.0f : 1.15f);
@@ -232,7 +317,8 @@ bool Vehicle::collide(const WorldMap& world, std::vector<Vehicle>& all) {
                     const Vec3 way = normalize(gap, {1.0f, 0.0f, 0.0f});
                     const float into = -dot(velocity_, way);
                     if (into > 0.5f) {
-                        other.velocity_ = other.velocity_ - way * (into * 0.55f);
+                        // It never gets faster than what pushes it.
+                        other.velocity_ = other.velocity_ - way * std::max(0.0f, into * 0.55f + dot(other.velocity_, way));
                         other.settled_ = false;
                     }
                     shove(way * inside, offset, 0.8f);

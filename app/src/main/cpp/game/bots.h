@@ -40,7 +40,7 @@ struct Bot {
     float pitch = 0.0f;
     bool human = false;      // a real player somewhere else
     bool remote = false;     // another phone moves it
-    int driving = 0;         // 1 a car, 2 a motorcycle
+    int driving = 0;         // 1 a car, 2 a motorcycle, 3 a boat
 
     Vec3 eye() const { return body.position() + Vec3{0.0f, body.height() - 0.18f, 0.0f}; }
     Vec3 chest() const {

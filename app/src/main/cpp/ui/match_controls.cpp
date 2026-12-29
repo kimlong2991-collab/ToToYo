@@ -20,7 +20,7 @@ void MatchControls::release() {
     fingers_.clear();
     pressed_.clear();
     moveX_ = moveY_ = lookX_ = lookY_ = 0.0f;
-    farPush_ = false;
+    farPush_ = nearLock_ = onLock_ = false;
     stickCenter_ = stickHome_;
 }
 
@@ -32,7 +32,9 @@ void MatchControls::steer(Point2 at) {
     // A small dead zone, so a resting thumb does not move the player.
     moveX_ = push > 0.12f ? x * scale : 0.0f;
     moveY_ = push > 0.12f ? y * scale : 0.0f;
-    farPush_ = y > 1.45f && std::fabs(x) < y;
+    farPush_ = y > 1.30f && std::fabs(x) < y;
+    nearLock_ = farPush_;
+    onLock_ = y > kLockAt - 0.55f && std::fabs(x) < 0.85f;
 }
 
 void MatchControls::touchDown(int id, Point2 at) {
@@ -59,6 +61,7 @@ void MatchControls::touchDown(int id, Point2 at) {
     if (!steering && std::fabs(at.x - stickHome_.x) < stickRadius_ * 2.6f &&
         std::fabs(at.y - stickHome_.y) < stickRadius_ * 2.4f) {
         finger.job = Job::kStick;
+        locked_ = false;
         // The stick comes to the thumb, unless the thumb is already on it.
         if (std::hypot(at.x - stickHome_.x, at.y - stickHome_.y) > stickRadius_) {
             stickCenter_ = at;
@@ -75,6 +78,8 @@ void MatchControls::lift(int id) {
         return;
     }
     if (finger->job == Job::kStick) {
+        locked_ = onLock_;
+        nearLock_ = onLock_ = false;
         moveX_ = moveY_ = 0.0f;
         farPush_ = false;
         stickCenter_ = stickHome_;
@@ -127,8 +132,8 @@ bool MatchControls::held(MatchButton id) const {
 }
 
 Point2 MatchControls::stickKnob() const {
-    return {stickCenter_.x + moveX_ * stickRadius_ * 0.72f,
-            stickCenter_.y - moveY_ * stickRadius_ * 0.72f};
+    return {stickCenter_.x + moveX() * stickRadius_ * 0.72f,
+            stickCenter_.y - moveY() * stickRadius_ * 0.72f};
 }
 
 }  // namespace totoyo

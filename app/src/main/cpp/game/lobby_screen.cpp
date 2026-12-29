@@ -231,8 +231,7 @@ void Game::drawModeCard(Ui& ui) {
     }
 }
 
-// The party stands above the wardrobe.
-// The team of the next match: everybody who is in it, and places for friends.
+// The own name over the head of the hero, friends of the team beside him, and one button in front of him.
 void Game::drawParty(Ui& ui) {
     const auto& party = online_.party();
     const bool together = party.size() >= 2;
@@ -240,57 +239,71 @@ void Game::drawParty(Ui& ui) {
         save_.teamSize = party.size() > 2 ? 4 : 2;  // everybody has to fit in
         store();
     }
-    if (save_.teamSize < 2) {
-        return;
-    }
     UiRenderer& draw = ui.draw();
     const int places = save_.teamSize;
     const int here = together ? static_cast<int>(party.size()) : 1;
-    const float w = places == 2 ? 232.0f : 196.0f;
-    const float head = 128.0f;
-    const float all = head + w * static_cast<float>(places) + (together ? 118.0f : 0.0f);
-    float x = (ui.left() + 270.0f + ui.right() - 400.0f) * 0.5f - all * 0.5f;
-    const float y = 122.0f;
-    const bool full = here == places;
-    const Color light = full ? colors::kGreen : colors::kGoldLight;
-    const Rect sign{x, y, head - 10.0f, 62.0f};
-    glass(draw, sign, light, 14.0f);
-    ui.label(places == 2 ? "DUO" : "SQUAD", sign.centerX(), sign.y + 18.0f, 19.0f, colors::kWhite, Align::kCenter, Face::kTitle);
-    ui.label(std::to_string(here) + "/" + std::to_string(places), sign.centerX(), sign.y + 43.0f, 28.0f, light, Align::kCenter, Face::kTitle);
-    x += head;
-    for (int i = 0; i < places; ++i, x += w) {
-        const Rect r{x, y, w - 10.0f, 62.0f};
-        if (i < here) {
-            const Online::Person* p = together ? &party[static_cast<std::size_t>(i)] : nullptr;
-            const bool me = p == nullptr || p->id == online_.id();
-            const std::string name = p != nullptr ? p->name : account() ? online_.name() : "You";
-            const Color color = p != nullptr && p->on == 2 ? colors::kGoldLight : colors::kGreen;
-            glass(draw, r, color, 31.0f);
-            drawBadgePicture(ui, rankOf(levelFor(p != nullptr ? p->points : save_.points)), r.x + 32.0f, r.centerY(), 52.0f, 52.0f, 1.0f);
-            ui.label(name, r.x + 62.0f, r.centerY() - 10.0f, 23.0f * std::min(1.0f, (w - 86.0f) / std::max(1.0f, font_.measure(Face::kTitle, 23.0f, name))), colors::kWhite, Align::kLeft, Face::kTitle);
-            const char* state = p != nullptr && p->on == 2 ? "in a match" : p != nullptr && p->id == online_.partyLeader() ? (me ? "you, leader" : "leader") : me ? "you" : "ready";
-            ui.label(state, r.x + 62.0f, r.centerY() + 15.0f, 16.0f, color);
+    const float middle = ui.width() * 0.5f;
+    const auto stateOf = [&](const Online::Person& p) { return p.on == 2 ? "in a match" : p.id == online_.partyLeader() ? "leader" : "ready"; };
+    {
+        // Name and rank, just above the crown.
+        const std::string name = account() ? online_.name() : "Guest " + std::to_string(save_.playerNumber);
+        const float size = 30.0f * std::min(1.0f, 250.0f / std::max(1.0f, font_.measure(Face::kTitle, 30.0f, name)));
+        const float wide = font_.measure(Face::kTitle, size, name) + 86.0f;
+        const Rect tag{middle - wide * 0.5f, 118.0f, wide, 48.0f};
+        draw.panel(tag, {Color{6, 12, 40, 165}, Color{6, 12, 40, 120}, colors::kGold.withAlpha(0.65f), 2.0f, 24.0f, 0.0f});
+        draw.polygon({{middle - 9.0f, tag.bottom()}, {middle + 9.0f, tag.bottom()}, {middle, tag.bottom() + 10.0f}}, colors::kGold.withAlpha(0.65f));
+        drawBadgePicture(ui, rankOf(levelFor(save_.points)), tag.x + 34.0f, tag.centerY(), 46.0f, 46.0f, 1.0f);
+        ui.title(name, tag.x + 62.0f, tag.centerY(), size, colors::kWhite, Align::kLeft);
+    }
+    int other = 0;
+    for (int i = 0; together && i < here; ++i) {
+        const Online::Person& p = party[static_cast<std::size_t>(i)];
+        if (p.id == online_.id()) {
             continue;
         }
-        const Ui::Touch t = ui.touch("party place " + std::to_string(i), r);
-        const float beat = 0.55f + 0.25f * std::sin(seconds_ * 2.4f + static_cast<float>(i));
-        glass(draw, t.held ? r.grown(-3.0f) : r, colors::kWhite.withAlpha(beat), 31.0f, t.held);
-        draw.icon(Icon::kPlus, r.x + 32.0f, r.centerY(), 34.0f, colors::kGoldLight);
-        ui.label("INVITE", r.x + 60.0f, r.centerY() - 9.0f, 22.0f, colors::kWhite, Align::kLeft, Face::kTitle);
-        ui.label("a friend", r.x + 60.0f, r.centerY() + 15.0f, 16.0f, colors::kSoft);
-        if (!t.clicked) {
-            continue;
+        // Right, left, right below.
+        constexpr float kSide[] = {1.0f, -1.0f, 1.0f};
+        const float w = 208.0f;
+        const Rect r{middle + kSide[other % 3] * 262.0f - w * 0.5f, other < 2 ? 640.0f : 712.0f, w, 58.0f};
+        ++other;
+        const Color color = p.on == 2 ? colors::kGoldLight : colors::kGreen;
+        glass(draw, r, color, 29.0f);
+        drawBadgePicture(ui, rankOf(levelFor(p.points)), r.x + 32.0f, r.centerY(), 48.0f, 48.0f, 1.0f);
+        ui.label(p.name, r.x + 60.0f, r.centerY() - 10.0f, 22.0f * std::min(1.0f, (w - 80.0f) / std::max(1.0f, font_.measure(Face::kTitle, 22.0f, p.name))), colors::kWhite, Align::kLeft, Face::kTitle);
+        ui.label(stateOf(p), r.x + 60.0f, r.centerY() + 14.0f, 16.0f, color);
+    }
+    const bool full = here >= places && places > 1;
+    const float y = 806.0f;
+    const float wide = 268.0f;
+    const float leave = together ? 130.0f : 0.0f;
+    float x = middle - ((full ? 0.0f : wide) + leave) * 0.5f;
+    if (!full) {
+        const Rect r{x, y, wide - 8.0f, 60.0f};
+        x += wide;
+        const Ui::Touch t = ui.touch("party invite", r);
+        const float beat = 0.60f + 0.25f * std::sin(seconds_ * 2.4f);
+        glass(draw, t.held ? r.grown(-3.0f) : r, colors::kGoldLight.withAlpha(beat), 30.0f, t.held);
+        draw.icon(Icon::kPlus, r.x + 34.0f, r.centerY(), 34.0f, colors::kGoldLight);
+        ui.label("INVITE", r.x + 62.0f, r.centerY(), 27.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+        if (places > 1) {
+            ui.label(std::to_string(here) + "/" + std::to_string(places), r.right() - 24.0f, r.centerY(), 27.0f, colors::kGoldLight, Align::kRight, Face::kTitle);
         }
-        if (account()) {
-            suggestIn_ = 0.0f;
-            openPopup(Popup::kFriends);
-        } else if (online_.exists()) {
-            openAccount();
-        } else {
-            toast("Friends come when the game server is online. Bots fill the team.");
+        if (t.clicked) {
+            if (places < 2) {
+                save_.teamSize = 2;  // a friend needs a place
+                store();
+            }
+            if (account()) {
+                suggestIn_ = 0.0f;
+                openPopup(Popup::kFriends);
+            } else if (online_.exists()) {
+                openAccount();
+            } else {
+                toast("Friends come when the game server is online. Bots fill the team.");
+            }
         }
     }
-    if (together && ui.button("party leave", "LEAVE", {x, y + 3.0f, 112.0f, 56.0f}, colors::kRed, 21.0f) && canAsk()) {
+    if (together && ui.button("party leave", "LEAVE", {x, y + 2.0f, 122.0f, 56.0f}, colors::kRed, 21.0f) && canAsk()) {
         online_.ask("leave");
     }
 }

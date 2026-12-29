@@ -31,7 +31,7 @@ public:
         bool fromBottom;   // y counts from the bottom edge
         float x, y, radius;
     };
-    static constexpr std::size_t kCount = 18;
+    static constexpr std::size_t kCount = 19;
     static const std::array<Control, kCount> kControls;
     static constexpr float kLeastScale = 0.6f;
     static constexpr float kMostScale = 1.7f;

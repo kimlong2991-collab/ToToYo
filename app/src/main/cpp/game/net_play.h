@@ -26,6 +26,7 @@ struct NetRecord {
     bool reloading = false;
     bool there = true;
     bool onMotorcycle = false;
+    bool onBoat = false;
     int healing = 0;  // 1 medkit, 2 drink
     int pack = 0;
     Slot held = Slot::kMelee;
@@ -47,7 +48,7 @@ struct NetRecord {
 struct NetEvent {
     // Same numbers as in server/src/room.rs.
     enum Kind : uint8_t {
-        kShot = 1, kThrow = 2, kHit = 3, kDown = 4, kLoot = 5, kOpen = 6, kHeal = 7, kCar = 8, kReady = 10,
+        kShot = 1, kThrow = 2, kHit = 3, kDown = 4, kLoot = 5, kOpen = 6, kHeal = 7, kCar = 8, kDoor = 9, kReady = 10,
         kHost = 17, kWin = 19, kBegin = 20
     };
     static constexpr int kByZone = 254;
@@ -61,12 +62,13 @@ struct NetEvent {
     int a = 0;      // who did it. kDown: who is out. kCar: which one
     int b = 0;      // kHit: who was hit. kDown: by whom. kCar: who drives
     int gun = 0;
-    int flags = 0;
-    int id = 0;     // of loot
+    int flags = 0;  // kDoor: a DoorState
+    int id = 0;     // of loot or a door
     int amount = 0;
     Loot loot = Loot::kMedkit;
     bool taken = false;
     float damage = 0.0f;
+    float power = 0.65f;  // of a throw
     Vec3 place;
     float yaw = 0.0f;
     float pitch = 0.0f;

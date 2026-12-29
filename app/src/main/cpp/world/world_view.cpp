@@ -89,7 +89,7 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     MeshBuilder flowersFar;
     for (const Block& block : world.blocks()) {
         const Vec3 middle = (block.low + block.high) * 0.5f;
-        if (!inside(middle.x, middle.z)) {
+        if (block.hidden || !inside(middle.x, middle.z)) {
             continue;
         }
         const Vec3 size = block.high - block.low;
@@ -102,7 +102,8 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
             piece.walls.push_back({block.low, block.high});
         }
         // Big single blocks such as containers stay visible from far away.
-        if (size.x * size.y * size.z > 22.0f && size.y > 1.0f) {
+        float bridge = 0.0f;
+        if ((size.x * size.y * size.z > 22.0f && size.y > 1.0f) || (size.x * size.z > 1.5f && world.bridgeAt(middle.x, middle.z, &bridge))) {
             simple.material(block.material);
             simple.paint(block.color);
             simple.box(middle, size);
@@ -119,13 +120,20 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         }
     }
     MeshBuilder glass;
+    MeshBuilder splinters;
     glass.material(Material::kPlain);
-    for (const Block& pane : world.panes()) {
+    splinters.material(Material::kPlain);
+    for (std::size_t id = 0; id < world.panes().size(); ++id) {
+        const Block& pane = world.panes()[id];
         const Vec3 middle = (pane.low + pane.high) * 0.5f;
         if (!inside(middle.x, middle.z)) {
             continue;
         }
         const Vec3 size = pane.high - pane.low;
+        Piece::Pane part;
+        part.id = static_cast<uint32_t>(id);
+        part.first = static_cast<GLsizei>(glass.indices().size());
+        part.firstLeft = static_cast<GLsizei>(splinters.indices().size());
         glass.paint(pane.color, 0.55f);
         glass.box(middle, size);
         // Two slanted streaks of light on both sides.
@@ -150,6 +158,27 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 }
             }
         }
+        // Teeth of glass around the frame, each one another length.
+        splinters.paint(mix(pane.color, rgb(0xFFFFFF), 0.35f), 0.7f);
+        const auto on = [&](float u, float v) {
+            return middle + (alongX ? Vec3{(u - 0.5f) * wide, (v - 0.5f) * size.y, 0.0f} : Vec3{0.0f, (v - 0.5f) * size.y, (u - 0.5f) * wide});
+        };
+        const int teeth = 7;
+        for (int side = 0; side < 4; ++side) {
+            for (int i = 0; i < teeth; ++i) {
+                const float a = static_cast<float>(i) / static_cast<float>(teeth);
+                const float b = static_cast<float>(i + 1) / static_cast<float>(teeth);
+                const float deep = 0.03f + 0.15f * props::chance(static_cast<int>(id) * 31 + side * 7 + i) * props::chance(static_cast<int>(id) * 17 + side * 5 + i * 3);
+                const float tip = a + (b - a) * props::chance(static_cast<int>(id) * 13 + side + i * 11);
+                const auto edge = [&](float along, float in) { return side == 0 ? on(along, in) : side == 1 ? on(along, 1.0f - in) : side == 2 ? on(in, along) : on(1.0f - in, along); };
+                const Vec3 p = edge(a, 0.0f), q = edge(b, 0.0f), t = edge(tip, deep);
+                splinters.quad(p, q, t, t);
+                splinters.quad(q, p, t, t);
+            }
+        }
+        part.count = static_cast<GLsizei>(glass.indices().size()) - part.first;
+        part.countLeft = static_cast<GLsizei>(splinters.indices().size()) - part.firstLeft;
+        piece.panes.push_back(part);
     }
     simple.material(Material::kPlaster);
     for (const Building& building : world.buildings()) {
@@ -164,10 +193,10 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         simple.box({middle.x, building.high.y + 0.15f, middle.z}, {size.x + 0.7f, 0.5f, size.z + 0.7f});
         // Dark windows, so houses still look like houses from far away.
         simple.paint(rgb(0x3A4660));
-        for (float y = building.low.y + 2.78f; y < building.high.y - 0.8f; y += 3.3f) {
+        for (float y = building.low.y + 1.0f + building.storey * 0.52f; y < building.high.y - 0.8f; y += building.storey) {
             for (const float side : {-0.27f, 0.27f}) {
-                simple.box({middle.x + side * size.x, y, middle.z}, {size.x * 0.13f, 1.15f, size.z + 0.06f});
-                simple.box({middle.x, y, middle.z + side * size.z}, {size.x + 0.06f, 1.15f, size.z * 0.13f});
+                simple.box({middle.x + side * size.x, y, middle.z}, {size.x * 0.13f, 1.5f, size.z + 0.06f});
+                simple.box({middle.x, y, middle.z + side * size.z}, {size.x + 0.06f, 1.5f, size.z * 0.13f});
             }
         }
     }
@@ -238,11 +267,12 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
                 highest = std::max(highest, d.place.y + 30.0f);
                 break;
             case Decoration::Kind::kKhmerRoof: {
-                props::khmerRoof(things, at, false);
-                props::khmerRoof(simple, at, true);
+                const Mat4 roof = at * Mat4::scaling({d.size, d.size, d.size});
+                props::khmerRoof(things, roof, false);
+                props::khmerRoof(simple, roof, true);
                 simple.material(Material::kPlain);
                 simple.paint(rgb(0xB5713C));
-                simple.place(at);
+                simple.place(roof);
                 simple.box({0.0f, -1.35f, -1.15f}, {9.2f, 2.65f, 5.2f});
                 simple.paint(rgb(0x8E4E2C));
                 for (const float x : {-4.35f, 4.35f}) {
@@ -284,6 +314,7 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
     }
     if (!glass.indices().empty()) {
         piece.glass.upload(glass);
+        piece.splinters.upload(splinters);
     }
     piece.center = {(x0 + x1) * 0.5f, (lowest + highest) * 0.5f, (z0 + z1) * 0.5f};
     // A little more than the corner, because trees and roofs reach over the edge.
@@ -335,7 +366,7 @@ void WorldView::buildMapPicture(const WorldMap& world) {
     };
     for (const Block& block : world.blocks()) {
         const Vec3 size = block.high - block.low;
-        if (size.x * size.z > 3.5f && block.high.y > 0.0f) {
+        if (!block.hidden && size.x * size.z > 3.5f && block.high.y > 0.0f) {
             fill(block.low, block.high, block.color);
         }
     }
@@ -450,7 +481,7 @@ void WorldView::buildMountains(const MapPlan& plan) {
     mountains_.upload(b);
 }
 
-void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye) const {
+void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye, const std::vector<uint8_t>& broken) const {
     constexpr float kReach[] = {34.0f, 60.0f, 90.0f};
     for (const Piece& piece : pieces_) {
         if (piece.glass.triangleCount() == 0 || !renderer.sees(piece.center, piece.radius) || !renderer.seesBox(piece.low, piece.high)) {
@@ -459,7 +490,30 @@ void WorldView::drawGlass(SceneRenderer& renderer, Vec3 eye) const {
         const float dx = std::max(0.0f, std::fabs(eye.x - piece.center.x) - kPieceSize * 0.5f);
         const float dz = std::max(0.0f, std::fabs(eye.z - piece.center.z) - kPieceSize * 0.5f);
         if (std::hypot(dx, dz) < kReach[renderer.quality()]) {
-            renderer.clearMesh(piece.glass, Mat4::identity(), 0.26f, false);
+            const auto gone = [&](const Piece::Pane& pane) { return pane.id < broken.size() && broken[pane.id] != 0; };
+            if (std::none_of(piece.panes.begin(), piece.panes.end(), gone)) {
+                renderer.clearMesh(piece.glass, Mat4::identity(), 0.26f, false);
+                continue;
+            }
+            // Whole neighbours are drawn together.
+            ranges_.clear();
+            splinters_.clear();
+            const auto add = [](std::vector<std::pair<GLsizei, GLsizei>>& list, GLsizei first, GLsizei count) {
+                if (!list.empty() && list.back().first + list.back().second == first) {
+                    list.back().second += count;
+                } else {
+                    list.push_back({first, count});
+                }
+            };
+            for (const Piece::Pane& pane : piece.panes) {
+                if (gone(pane)) {
+                    add(splinters_, pane.firstLeft, pane.countLeft);
+                } else {
+                    add(ranges_, pane.first, pane.count);
+                }
+            }
+            renderer.clearMesh(piece.glass, Mat4::identity(), 0.26f, false, &ranges_);
+            renderer.clearMesh(piece.splinters, Mat4::identity(), 0.45f, false, &splinters_);
         }
     }
 }

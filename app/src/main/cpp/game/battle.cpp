@@ -438,6 +438,37 @@ void BattleModels::build() {
             });
         });
     };
+    make(splinter, [](MeshBuilder& b) {
+        b.paint(rgb(0xD6F0FF), 0.8f);
+        b.plate({{-0.5f, -0.6f}, {0.7f, -0.2f}, {-0.1f, 0.9f}}, 0.05f);
+    });
+    make(rubble, [](MeshBuilder& b) {
+        b.material(Material::kStone);
+        b.paint(rgb(0x6A5C4C));
+        b.box({}, {1.3f, 0.9f, 1.1f}, 0.7f, 0.8f);
+    });
+    make(plank, [](MeshBuilder& b) {
+        b.material(Material::kWood);
+        b.paint(rgb(0x9A6236));
+        b.plate({{-1.0f, -0.22f}, {0.7f, -0.25f}, {1.1f, 0.05f}, {0.6f, 0.22f}, {-0.9f, 0.18f}}, 0.12f);
+    });
+    make(burn, [](MeshBuilder& b) {
+        // Black in the middle, with rays of soot. Points along z.
+        constexpr int kRays = 34;
+        for (int ring = 0; ring < 3; ++ring) {
+            const float base = 0.42f + 0.29f * static_cast<float>(ring);
+            b.paint(rgb(0x120E0A), 0.35f);
+            std::vector<Point2> round;
+            for (int i = 0; i < kRays; ++i) {
+                const float a = static_cast<float>(i) / kRays * 2.0f * kPi;
+                const float r = base * (1.0f + 0.20f * std::sin(static_cast<float>(i) * 2.7f + static_cast<float>(ring)) + 0.10f * std::sin(static_cast<float>(i) * 5.3f));
+                round.push_back({std::cos(a) * r, std::sin(a) * r});
+            }
+            b.place(Mat4::translation({0.0f, 0.0f, 0.012f * static_cast<float>(2 - ring)}));
+            b.plate(round, 0.002f);
+        }
+        b.place(Mat4::identity());
+    });
     ball(spark, rgb(0xFFD873), 1.0f, 0.0f);
     ball(fire, rgb(0xFF9A2A), 1.0f, 0.22f);
     ball(smoke, rgb(0x8F8C8A), 0.25f, 0.20f);
@@ -458,6 +489,7 @@ void Battle::start(const WorldMap& world, uint32_t seed, bool practice) {
     practice_ = practice;
     bag_.setEndless(practice);
     random_ = seed | 1u;
+    broken_.assign(world.panes().size(), 0);
     loot_ = spreadLoot(world, seed);
     for (std::size_t i = 0; i < loot_.size(); ++i) {
         loot_[i].id = static_cast<int>(i);
@@ -757,8 +789,14 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
     }
     // Shots of others are heard from far away. Bows and knives are quiet.
     const bool quiet = gun.sound == GunSound::kBow || gun.sound == GunSound::kThrow || melee;
-    cues.push_back({id == kFistsId ? Sound::kPunch : soundOf(gun), by == 0 ? (gun.shot == Shot::kBeam ? 0.45f : melee ? 0.8f : 1.0f) : quiet ? 0.8f : 2.2f,
-                    by != 0, from});
+    const float away = by != 0 && !bodies_.empty() ? length(from - bodies_[0].head) : 0.0f;
+    if (by != 0 && !quiet && away > 75.0f) {
+        // From far away only the deep part and the echo of the hills arrive.
+        cues.push_back({Sound::kShotFar, gun.section == Section::kSR || gun.section == Section::kSG ? 1.3f : 0.95f, true, from, 130.0f});
+    } else {
+        cues.push_back({id == kFistsId ? Sound::kPunch : soundOf(gun), by == 0 ? (gun.shot == Shot::kBeam ? 0.45f : melee ? 0.8f : 1.0f) : quiet ? 0.8f : 1.25f,
+                        by != 0, from, quiet ? 20.0f : 48.0f});
+    }
     if (!melee && gun.section != Section::kThrow) {
         const bool powder = gun.shot == Shot::kBullet || gun.shot == Shot::kPierce || gun.shot == Shot::kShell || gun.shot == Shot::kRocket || gun.shot == Shot::kLob;
         const bool scatter = gun.section == Section::kSG;
@@ -853,6 +891,19 @@ bool Battle::launch(const WorldMap& world, int by, int id, Vec3 from, Vec3 way, 
         for (int through = 0; through < (gun.shot == Shot::kPierce ? 6 : 1) && left > 0.1f; ++through) {
             const Touch touch = firstTouch(world, by, at, go, left);
             const Vec3 place = at + go * touch.ray.distance;
+            smash(world, at, go, touch.ray.distance, cues);
+            if (touch.ray.door >= 0 && touch.body < 0 && touch.target < 0) {
+                doorHits_.push_back({touch.ray.door, by, gun.damage * power, go});
+            }
+            if (by != 0 && !melee && i == 0 && !bodies_.empty() && bodies_[0].there && bodies_[static_cast<std::size_t>(by)].team != bodies_[0].team && touch.body != 0) {
+                // A bullet that flies past the head of the player.
+                const float along = dot(bodies_[0].head - at, go);
+                const Vec3 near = at + go * along;
+                const float gap = length(bodies_[0].head - near);
+                if (along > 4.0f && along < touch.ray.distance && gap < 3.2f) {
+                    cues.push_back({Sound::kWhiz, 1.0f - gap * 0.22f, true, near});
+                }
+            }
             const float damage = gun.damage * power * powerAt(gun, gun.range - left + touch.ray.distance) *
                                  (touch.head && !melee ? (gun.pellets > 1 ? kPelletHeadshot : kHeadshot) : 1.0f);
             const bool hit = touch.body >= 0 || touch.target >= 0;
@@ -1059,8 +1110,12 @@ void Battle::moveProjectiles(const WorldMap& world, const BattleInput& input, fl
             const Vec3 way = thing.velocity * (1.0f / std::max(speed, 0.01f));
             const float far = speed * dt;
             Touch touch = firstTouch(world, thing.by, thing.place, way, far + 0.04f);
+            smash(world, thing.place, way, std::min(far + 0.04f, touch.ray.distance), cues);
             if (touch.ray.hit || touch.body >= 0 || touch.target >= 0) {
                 thing.place = thing.place + way * std::max(0.0f, touch.ray.distance - 0.03f);
+                if (touch.ray.door >= 0 && touch.body < 0 && touch.target < 0) {
+                    doorHits_.push_back({touch.ray.door, thing.by, gunOf(thing.gun).damage, way});
+                }
                 land(world, thing, touch, input, cues);
             } else {
                 thing.place = thing.place + way * far;
@@ -1225,6 +1280,9 @@ void Battle::hurtBy(const Hit& hit, std::vector<SoundCue>& cues) {
         lastHurtBy_ = hit.by;
         lastHurt_ = hit;
         hurtPlayer(hit.damage, cues);
+        if (!hit.grenade && !hit.vehicle) {
+            cues.push_back({Sound::kBulletHit, 1.0f, false, {}});
+        }
     }
 }
 
@@ -1236,6 +1294,9 @@ void Battle::hitBody(const Hit& hit, std::vector<SoundCue>& cues) {
         lastHurtBy_ = hit.by;
         lastHurt_ = hit;
         hurtPlayer(hit.damage * botDamage_, cues);
+        if (!hit.grenade && !hit.vehicle) {
+            cues.push_back({Sound::kBulletHit, 1.0f, false, {}});
+        }
         return;
     }
     hits_.push_back(hit);
@@ -1290,10 +1351,78 @@ bool Battle::shoot(const WorldMap& world, int by, int gun, Vec3 from, Vec3 way, 
     return launch(world, by, gun, from, way, muzzle, 1.0f, cues);
 }
 
-void Battle::throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues) {
-    grenades_.push_back({by, from + look * 0.35f, throwVelocity(look), kFuse, 0.0f});
+void Battle::shatter(const WorldMap& world, uint32_t id, Vec3 way, std::vector<SoundCue>& cues) {
+    if (id >= broken_.size() || broken_[id] != 0) {
+        return;
+    }
+    broken_[id] = 1;
+    ++panesBroken_;
+    const Block& pane = world.panes()[id];
+    const Vec3 size = pane.high - pane.low;
+    cues.push_back({Sound::kGlass, 1.0f, true, (pane.low + pane.high) * 0.5f, 22.0f});
+    if (!bodies_.empty() && length(pane.low - bodies_[0].feet) > 70.0f) {
+        return;  // too far away to see the pieces
+    }
+    const auto count = static_cast<int>(std::clamp(size.y * std::max(size.x, size.z) * 7.0f, 12.0f, 30.0f));
+    for (int i = 0; i < count && puffs_.size() < 700; ++i) {
+        const Vec3 at = pane.low + Vec3{size.x * random(), size.y * random(), size.z * random()};
+        const Vec3 wild{random() - 0.5f, random() * 0.7f, random() - 0.5f};
+        puffs_.push_back({Puff::Kind::kGlass, at, way * (0.8f + 2.6f * random()) + wild * 2.2f, 0.035f + 0.075f * random() * random(), 0.0f, 0.75f + 0.55f * random(), random() * 6.0f});
+    }
+    // Some of it glitters.
+    for (int i = 0; i < 7; ++i) {
+        const Vec3 at = pane.low + Vec3{size.x * random(), size.y * random(), size.z * random()};
+        puffs_.push_back({Puff::Kind::kEmber, at, way * (1.0f + 2.0f * random()) + Vec3{0.0f, random(), 0.0f}, 0.05f, 0.0f, 0.30f + 0.25f * random(), 0.0f, Tint::kWhite});
+    }
+}
+
+void Battle::burstDoor(const Door& door, Vec3 way, std::vector<SoundCue>& cues) {
+    const Vec3 size = door.high - door.low;
+    const Vec3 middle = (door.low + door.high) * 0.5f;
+    cues.push_back({Sound::kDoorBreak, 1.0f, true, middle, 30.0f});
+    if (!bodies_.empty() && length(middle - bodies_[0].feet) > 80.0f) {
+        return;
+    }
+    way.y = std::max(0.0f, way.y);
+    for (int i = 0; i < 22 && puffs_.size() < 700; ++i) {
+        const Vec3 at = door.low + Vec3{size.x * random(), size.y * random(), size.z * random()};
+        const Vec3 wild{random() - 0.5f, random() * 0.8f, random() - 0.5f};
+        puffs_.push_back({Puff::Kind::kPlank, at, way * (1.5f + 3.6f * random()) + wild * 3.0f, 0.10f + 0.20f * random() * random(), 0.0f, 1.3f + 0.9f * random(), random() * 6.0f});
+    }
+    for (int i = 0; i < 6; ++i) {
+        Puff dust{Puff::Kind::kBlast, door.low + Vec3{size.x * random(), size.y * random(), size.z * random()}, way * (1.2f + random()), 0.45f + 0.3f * random(), 0.0f, 0.8f + 0.5f * random(), random() * 9.0f};
+        dust.shade = 0.72f;
+        puffs_.push_back(dust);
+    }
+}
+
+void Battle::foam(Vec3 place, Vec3 way, float size) {
+    if (puffs_.size() > 600) {
+        return;
+    }
+    Puff puff{Puff::Kind::kBlast, place + Vec3{(random() - 0.5f) * size, 0.05f, (random() - 0.5f) * size}, way + Vec3{0.0f, 0.5f + random(), 0.0f}, size, 0.0f, 0.55f + 0.35f * random(), random() * 9.0f};
+    puff.shade = 2.6f;
+    puffs_.push_back(puff);
+}
+
+void Battle::smash(const WorldMap& world, Vec3 from, Vec3 way, float range, std::vector<SoundCue>& cues) {
+    world.panesOnWay(from, way, range, &paneHits_);
+    for (std::size_t i = 0; i < paneHits_.size(); ++i) {
+        shatter(world, paneHits_[i].pane, way, cues);
+    }
+}
+
+void Battle::touchGlass(const WorldMap& world, Vec3 place, float radius, Vec3 way, std::vector<SoundCue>& cues) {
+    world.panesNear(place, radius, &paneHits_);
+    for (std::size_t i = 0; i < paneHits_.size(); ++i) {
+        shatter(world, paneHits_[i].pane, way * 0.4f, cues);
+    }
+}
+
+void Battle::throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues, float power) {
+    grenades_.push_back({by, from + look * 0.35f, throwVelocity(look, power), kFuse, 0.0f});
     if (owned(by)) {
-        deeds_.push_back({by, -1, from, look});
+        deeds_.push_back({by, -1, from, look, power});
     }
     cues.push_back({Sound::kThrow, 0.8f, true, from});
 }
@@ -1329,8 +1458,10 @@ int Battle::give(std::size_t id, Inventory* bag) {
     return taken;
 }
 
-Vec3 Battle::throwVelocity(Vec3 look) {
-    return look * 15.5f + Vec3{0.0f, 4.2f, 0.0f};
+Vec3 Battle::throwVelocity(Vec3 look, float power) {
+    // The usual power gives 15.5 and 4.2, the numbers that bots aim with.
+    const float part = std::clamp(power, 0.0f, 1.0f) / kUsualThrow;
+    return look * (5.0f + 10.5f * part) + Vec3{0.0f, 1.6f + 2.6f * part, 0.0f};
 }
 
 bool Battle::fly(const WorldMap& world, Vec3* place, Vec3* velocity, float step) {
@@ -1363,7 +1494,29 @@ bool Battle::fly(const WorldMap& world, Vec3* place, Vec3* velocity, float step)
 
 void Battle::explode(const WorldMap& world, int by, int gun, Vec3 place, const BattleInput& input, float radius, float power,
                      std::vector<SoundCue>& cues) {
-    cues.push_back({gun != 0 && gunOf(gun).shot == Shot::kFirework ? Sound::kFirework : Sound::kExplosion, radius > 4.5f ? 1.0f : 0.7f, true, place});
+    const float strong = radius > 4.5f ? 1.0f : 0.7f;
+    const float away = length(place - input.feet);
+    if (gun != 0 && gunOf(gun).shot == Shot::kFirework) {
+        cues.push_back({Sound::kFirework, strong, true, place, 45.0f});
+    } else if (away > 85.0f) {
+        cues.push_back({Sound::kBlastFar, strong * 1.4f, true, place, 180.0f});
+    } else {
+        cues.push_back({Sound::kExplosion, strong * 1.3f, true, place, 55.0f});
+        cues.push_back({Sound::kDebris, 0.7f * strong, true, place, 18.0f});
+    }
+    shake_ = std::max(shake_, strong * std::clamp(1.35f - away / 32.0f, 0.0f, 1.0f));
+    world.panesNear(place + Vec3{0.0f, 0.5f, 0.0f}, radius * 1.35f, &paneHits_);
+    for (std::size_t i = 0; i < paneHits_.size(); ++i) {
+        const Vec3 out = normalize(paneHits_[i].place - place, {0.0f, 1.0f, 0.0f});
+        shatter(world, paneHits_[i].pane, out * 1.8f, cues);
+    }
+    world.doorsNear(place, radius * 0.75f, &doorsFound_);
+    for (const uint32_t id : doorsFound_) {
+        const Door& door = world.doors()[id];
+        if (world.doorState(id) != DoorState::kBroken) {
+            doorHits_.push_back({static_cast<int>(id), by, 1000.0f, normalize((door.low + door.high) * 0.5f - place, {0.0f, 0.0f, 1.0f})});
+        }
+    }
     const Vec3 from = place + Vec3{0.0f, 0.25f, 0.0f};
     const auto damageAt = [&](Vec3 body) {
         const Vec3 way = body - from;
@@ -1402,22 +1555,46 @@ void Battle::explode(const WorldMap& world, int by, int gun, Vec3 place, const B
         }
     }
 
-    // Smoke comes a moment later and stays behind the fire.
-    for (int i = 0; i < 12; ++i) {
-        const Vec3 way = normalize({random() - 0.5f, random() * 0.6f, random() - 0.5f});
-        puffs_.push_back({Puff::Kind::kSmoke, from + way * 0.6f, way * 1.6f + Vec3{0.0f, 1.4f, 0.0f},
-                          0.8f + 0.7f * random(), -0.10f - 0.12f * random(), 1.2f + 0.8f * random(), random() * 6.0f});
+    // A flash, a ball of fire that rolls upwards and cools down to dark smoke, dust along the ground, glowing
+    // pieces with a tail, stones, and a burnt place.
+    const float big = radius / kBlast;
+    puffs_.push_back({Puff::Kind::kFlash, from, {0.0f, 1.0f, 0.0f}, 10.0f * big, 0.0f, 0.06f, 0.0f});
+    puffs_.push_back({Puff::Kind::kRing, from + Vec3{0.0f, 0.1f, 0.0f}, {}, radius * 0.95f, 0.0f, 0.28f, 0.0f});
+    const auto cloud = [&](Vec3 at, Vec3 way, float size, float delay, float life, float heat, float shade) {
+        Puff puff{Puff::Kind::kBlast, at, way, size * big, -delay, life, random() * 9.0f};
+        puff.heat = heat;
+        puff.shade = shade;
+        puffs_.push_back(puff);
+    };
+    for (int i = 0; i < 11; ++i) {
+        const Vec3 way = normalize({random() - 0.5f, 0.10f + random() * 0.75f, random() - 0.5f});
+        cloud(from + way * (0.35f * big), way * (4.0f + 5.0f * random()) * big, 0.85f + 0.75f * random(), 0.0f, 0.75f + 0.55f * random(), 1.0f, 0.24f);
     }
-    puffs_.push_back({Puff::Kind::kFlash, from, {0.0f, 1.0f, 0.0f}, 14.0f, 0.0f, 0.09f, 0.0f});
+    for (int i = 0; i < 9; ++i) {
+        // The column of smoke that stays.
+        const Vec3 way{(random() - 0.5f) * 1.6f, 1.6f + 1.9f * random(), (random() - 0.5f) * 1.6f};
+        cloud(from + Vec3{way.x, 0.4f + 0.5f * random(), way.z} * (0.7f * big), way * big, 1.05f + 0.85f * random(), 0.05f + 0.10f * random(), 2.0f + 1.4f * random(), 0.42f, 0.26f + 0.22f * random());
+    }
     for (int i = 0; i < 12; ++i) {
-        const Vec3 way = normalize({random() - 0.5f, random() * 0.8f, random() - 0.5f});
-        puffs_.push_back({Puff::Kind::kFire, from + way * 0.3f, way * (3.0f + 4.0f * random()),
-                          0.65f + 0.6f * random(), 0.0f, 0.34f + 0.26f * random(), random() * 6.0f});
+        const float a = (static_cast<float>(i) + random()) / 12.0f * 2.0f * kPi;
+        const Vec3 way{std::cos(a), 0.06f, std::sin(a)};
+        cloud(place + way * (0.5f * big) + Vec3{0.0f, 0.15f, 0.0f}, way * (7.5f + 3.0f * random()) * big, 0.55f + 0.35f * random(), 0.0f, 0.9f + 0.6f * random(), 0.0f, 0.62f);
+    }
+    for (int i = 0; i < 34; ++i) {
+        const Vec3 way = normalize({random() - 0.5f, random() * 0.95f, random() - 0.5f});
+        puffs_.push_back({Puff::Kind::kEmber, from, way * (8.0f + 13.0f * random()) * big, 0.07f, 0.0f, 0.45f + 0.75f * random(), 0.0f, Tint::kOrange});
     }
     for (int i = 0; i < 16; ++i) {
-        const Vec3 way = normalize({random() - 0.5f, random() * 0.9f, random() - 0.5f});
-        puffs_.push_back({Puff::Kind::kSpark, from, way * (9.0f + 9.0f * random()), 0.045f, 0.0f,
-                          0.35f + 0.35f * random(), 0.0f});
+        const Vec3 way = normalize({random() - 0.5f, 0.25f + random() * 0.8f, random() - 0.5f});
+        puffs_.push_back({Puff::Kind::kRubble, from, way * (5.0f + 7.0f * random()) * big, 0.025f + 0.040f * random(), 0.0f, 1.1f + 0.7f * random(), random() * 6.0f});
+    }
+    const float ground = world.floorAt(place.x, place.z, 0.1f, place.y + 0.4f);
+    if (place.y - ground < 1.2f && ground > -0.05f) {
+        if (scars_.size() >= 90) {
+            scars_.erase(scars_.begin());
+        }
+        const bool open = ground - world.groundAt(place.x, place.z) < 0.03f;
+        scars_.push_back({{place.x, ground + 0.03f, place.z}, open ? world.groundNormalAt(place.x, place.z) : Vec3{0.0f, 1.0f, 0.0f}, random() * 6.0f, 1.7f * big, 0.0f, true});
     }
 }
 
@@ -1440,9 +1617,24 @@ void Battle::age(const WorldMap& world, float step) {
     }
     for (Puff& puff : puffs_) {
         puff.age += step;
-        puff.place = puff.place + (puff.kind == Puff::Kind::kFlash ? Vec3{} : puff.velocity * step);
+        puff.place = puff.place + (puff.kind == Puff::Kind::kFlash || puff.age < 0.0f ? Vec3{} : puff.velocity * step);
         if (puff.kind == Puff::Kind::kSpark || puff.kind == Puff::Kind::kChip) {
             puff.velocity.y -= (puff.kind == Puff::Kind::kChip ? 9.8f : 12.0f) * step;
+        } else if (puff.kind == Puff::Kind::kGlass || puff.kind == Puff::Kind::kRubble || puff.kind == Puff::Kind::kPlank || puff.kind == Puff::Kind::kEmber) {
+            puff.velocity.y -= 9.8f * step;
+            if (puff.age >= 0.0f && puff.velocity.y < 0.0f && puff.kind != Puff::Kind::kEmber) {
+                // Falls on the floor and lies there.
+                const float floor = world.floorAt(puff.place.x, puff.place.z, 0.02f, puff.place.y + 0.4f) + 0.015f;
+                if (puff.place.y < floor) {
+                    puff.place.y = floor;
+                    puff.velocity = {puff.velocity.x * 0.35f, -puff.velocity.y * 0.22f, puff.velocity.z * 0.35f};
+                }
+            }
+        } else if (puff.kind == Puff::Kind::kBlast) {
+            if (puff.age >= 0.0f) {
+                puff.velocity = puff.velocity * std::max(0.0f, 1.0f - 3.4f * step);
+                puff.velocity.y += (puff.heat > 0.1f ? 2.6f : 0.25f) * step;
+            }
         } else {
             puff.velocity = puff.velocity * std::max(0.0f, 1.0f - (puff.kind == Puff::Kind::kHaze ? 4.5f : 3.0f) * step);
             puff.velocity.y += puff.kind == Puff::Kind::kHaze ? 1.1f * step : 0.0f;
@@ -1493,6 +1685,7 @@ void Battle::age(const WorldMap& world, float step) {
 void Battle::update(const WorldMap& world, const BattleInput& input, float stepSeconds,
                     std::vector<SoundCue>& cues) {
     shot_ = punched_ = thrown_ = picked_ = false;
+    shake_ = 0.0f;
     kickUp_ = kickSide_ = 0.0f;
     // First the marks of earlier frames, so new ones are drawn from their beginning.
     age(world, stepSeconds);
@@ -1549,13 +1742,14 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
     updateFields(world, stepSeconds, cues);
 
     arc_.clear();
+    throwReach_ = 0.0f;
     if (input.handsFree && bag_.grenades() > 0 && (input.holdGrenade || input.throwGrenade)) {
         Vec3 place = input.chest + input.look * 0.35f;
-        Vec3 velocity = throwVelocity(input.look);
+        Vec3 velocity = throwVelocity(input.look, input.throwPower);
         if (input.throwGrenade) {
             if (bag_.useGrenade()) {
                 grenades_.push_back({0, place, velocity, kFuse, 0.0f});
-                deeds_.push_back({0, -1, input.chest, input.look});
+                deeds_.push_back({0, -1, input.chest, input.look, input.throwPower});
                 thrown_ = true;
                 cues.push_back({Sound::kThrow, 0.8f, false, {}});
             }
@@ -1571,12 +1765,17 @@ void Battle::update(const WorldMap& world, const BattleInput& input, float stepS
                     arc_.push_back(place);
                 }
             }
+            throwReach_ = arc_.empty() ? 0.0f : std::max(0.1f, std::hypot(arc_.back().x - input.feet.x, arc_.back().z - input.feet.z));
         }
     }
     for (Grenade& grenade : grenades_) {
         const int steps = std::max(1, static_cast<int>(std::ceil(stepSeconds * 90.0f)));
         const float step = stepSeconds / static_cast<float>(steps);
         for (int i = 0; i < steps; ++i) {
+            const float fast = length(grenade.velocity);
+            if (fast > 2.0f && i % 3 == 0) {
+                smash(world, grenade.place, grenade.velocity * (1.0f / fast), fast * step * 3.0f, cues);
+            }
             if (fly(world, &grenade.place, &grenade.velocity, step)) {
                 cues.push_back({Sound::kBounce, 0.8f, true, grenade.place});
             }
@@ -1652,6 +1851,47 @@ void Battle::draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye,
     }
 }
 
+// Fire, smoke and glowing pieces. They are collected here and drawn together after the sky.
+void Battle::drawFire(SceneRenderer& renderer) const {
+    constexpr Vec3 kHot{1.0f, 0.55f, 0.16f};
+    constexpr Vec3 kIce{0.75f, 0.92f, 1.0f};
+    bool half = false;
+    for (const Puff& puff : puffs_) {
+        if (puff.age < 0.0f) {
+            continue;
+        }
+        const float t = puff.age / puff.life;
+        if (puff.kind == Puff::Kind::kEmber) {
+            Spark spark;
+            const bool cold = puff.tint == Tint::kWhite;
+            spark.color = cold ? kIce : mix(kHot, Vec3{1.0f, 0.18f, 0.03f}, t);
+            spark.size = puff.size * (cold ? 1.0f : 1.2f);
+            spark.shape = static_cast<float>(cold ? Spark::Shape::kStar : Spark::Shape::kEmber);
+            spark.turn = puff.age * 5.0f;
+            // A short tail against the way.
+            for (int i = 0; i < (cold ? 1 : 3); ++i) {
+                spark.at = puff.place - puff.velocity * (0.014f * static_cast<float>(i));
+                spark.light = (1.0f - t * t) * (1.0f - 0.3f * static_cast<float>(i));
+                renderer.spark(spark);
+            }
+        } else if (puff.kind == Puff::Kind::kBlast) {
+            // A slow phone draws every second one. Large see-through pictures are the heaviest thing for it.
+            half = !half;
+            if (half && renderer.quality() == 0) {
+                continue;
+            }
+            Cloud cloud;
+            cloud.at = puff.place;
+            cloud.size = puff.size * (0.55f + 1.15f * std::sqrt(t));
+            cloud.heat = puff.heat * std::max(0.0f, 1.0f - t * (puff.heat > 0.7f ? 1.7f : 3.2f));
+            cloud.cover = (puff.heat > 0.1f || puff.shade > 1.5f ? 0.94f : 0.60f) * (1.0f - t) * std::min(1.0f, 0.4f + puff.age * 14.0f);
+            cloud.seed = puff.turn + puff.age * 0.10f;
+            cloud.shade = puff.shade;
+            renderer.cloud(cloud);
+        }
+    }
+}
+
 void Battle::drawFlying(SceneRenderer& renderer, const BattleModels& models, Vec3 chest,
                         std::size_t packDesign) const {
     for (const Flying& thing : flying_) {
@@ -1690,6 +1930,12 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
         }
     }
     for (const Scar& mark : scars_) {
+        if (mark.burnt) {
+            if (length(mark.place - eye) < 90.0f) {
+                clear(models.burn, Mat4::translation(mark.place) * along(mark.normal) * Mat4::rotationZ(mark.turn) * evenly(mark.size), 0.72f * std::min(1.0f, (16.0f - mark.age) * 0.4f));
+            }
+            continue;
+        }
         if (length(mark.place - eye) < 60.0f) {
             if (mark.age < 0.7f) {
                 // The metal is still hot.
@@ -1816,6 +2062,20 @@ void Battle::drawEffects(SceneRenderer& renderer, const BattleModels& models, Ve
                 break;
             case Puff::Kind::kFire:
                 clear(models.fire, turned * evenly(puff.size * (0.6f + 1.1f * t)), 1.0f - t * t);
+                break;
+            case Puff::Kind::kBlast:
+            case Puff::Kind::kEmber: break;  // see drawFire()
+            case Puff::Kind::kRing:
+                clear(models.shock, at * Mat4::rotationX(-kPi * 0.5f) * evenly(puff.size * (0.12f + 0.88f * std::sqrt(t))), 0.32f * (1.0f - t));
+                break;
+            case Puff::Kind::kGlass:
+                clear(models.splinter, turned * Mat4::rotationZ(puff.age * 9.0f) * evenly(puff.size), 0.60f * std::min(1.0f, (1.0f - t) * 3.0f));
+                break;
+            case Puff::Kind::kPlank:
+                renderer.mesh(models.plank, turned * Mat4::rotationZ(puff.velocity.y * 0.5f + puff.turn) * evenly(puff.size * std::min(1.0f, (1.0f - t) * 5.0f)));
+                break;
+            case Puff::Kind::kRubble:
+                renderer.mesh(models.rubble, turned * Mat4::rotationZ(puff.age * 7.0f) * evenly(puff.size * std::min(1.0f, (1.0f - t) * 4.0f)));
                 break;
             case Puff::Kind::kSmoke:
                 clear(models.smoke, turned * evenly(puff.size * (0.7f + 1.0f * t)), 0.70f * (1.0f - t));

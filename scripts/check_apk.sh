@@ -13,7 +13,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 unzip -q "$apk" 'lib/*' 'assets/*' -d "$work"
 
-for asset in ui.font needed.txt pictures/loading.png pictures/loading.txt maps/forest.txt; do
+for asset in ui.font needed.txt server.txt pictures/loading.png pictures/loading.txt maps/forest.txt; do
     if [[ ! -s "$work/assets/$asset" ]]; then
         echo "Missing assets/$asset in $apk" >&2
         exit 1
@@ -24,11 +24,7 @@ done
 while read -r name; do
     [[ -z "$name" ]] && continue
     if [[ -e "$work/assets/$name" ]]; then
-        echo "assets/$name belongs into the folder content, not into the app" >&2
-        exit 1
-    fi
-    if [[ ! -s "$(dirname "$0")/../content/$name" ]]; then
-        echo "content/$name is missing, the game would not start" >&2
+        echo "assets/$name belongs on the game server, not into the app" >&2
         exit 1
     fi
 done < "$work/assets/needed.txt"

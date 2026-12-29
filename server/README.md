@@ -10,7 +10,7 @@ downloaded for the build. Needs a VPS with Debian 12+ or Ubuntu 22.04+, 1 GB of 
 3. `bash ~/storage/downloads/vps-totoyo.sh 1.2.3.4 play.example.com` (IP of the VPS, then your domain).
    Without a domain leave it out: the free name `1-2-3-4.sslip.io` is used.
 4. Choose the admin name and password when it asks.
-5. `bash ~/storage/downloads/push-totoyo.sh server play.example.com` tells the app about it.
+5. `bash ~/storage/downloads/push-totoyo.sh server play.example.com` writes the address into the app and builds it.
 
 ## Install on the VPS itself
 
@@ -50,8 +50,9 @@ data of a match is about 5 kB per second for each player. The app needs version 
 
 ## Game data
 
-The app is small: its first start downloads about 55 MB from here (`/content`). For 1000 new players that is 55 GB, so check the
-traffic of your VPS. If the server cannot give a file, the app takes the same file from GitHub (`ToToYo-data`).
+All data of the game is only here, nothing is on GitHub. The app is small: its first start downloads about 58 MB from here (`/content`).
+For 1000 new players that is 58 GB, so check the traffic of your VPS. While the server is off, new players cannot start; who has the
+data already plays offline. `CONTENT.md` explains how to make skins, maps and pictures. The installer makes a backup of the data every night.
 
 ## Protection
 

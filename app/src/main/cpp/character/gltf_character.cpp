@@ -95,6 +95,7 @@ uniform vec3 uAura;
 uniform float uTime;
 uniform vec4 uColor;
 uniform vec3 uGlow;
+uniform float uLift;  // more light of the sky in the shade, for buildings
 uniform vec4 uForm;    // metal, rough, cutoff, 1 with a normal picture
 uniform float uDetail; // 1 where the hero stands close and the phone is fast
 out vec4 fragColor;
@@ -155,7 +156,7 @@ void main() {
     float open = sunlight(vWorld, n);
     vec3 sunColor = toLight(uLight) * 1.9;
     vec3 skyColor = toLight(mix(uTop, uLow, 0.5));
-    vec3 around = toLight(uShadow) * (1.05 + 0.65 * n.y) + skyColor * 0.10 * max(n.y, 0.0) + sunColor * vec3(0.060, 0.052, 0.036) * (1.0 - n.y) * 0.8;
+    vec3 around = toLight(uShadow) * (1.05 + 0.65 * n.y) + skyColor * 0.10 * max(n.y, 0.0) + sunColor * vec3(0.060, 0.052, 0.036) * (1.0 - n.y) * 0.8 + skyColor * uLift;
     vec3 color = albedo * (1.0 - metal * 0.72) * (sunColor * smoothstep(-0.25, 1.0, facing) * open + around);
     vec3 h = normalize(uSun + v);
     float nv = max(dot(n, v), 0.0);
@@ -473,6 +474,7 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
         program_.set("uGlowPicture", kGlowUnit);
         program_.set("uNoise", SceneRenderer::kNoisePlace);
         program_.set("uTime", renderer.seconds());
+        program_.set("uLift", lift_);
         program_.set("uDetail", renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
         program_.set("uAura", look != nullptr ? look->aura : Vec3{});
         const Finish* finish = look != nullptr ? look->finish : nullptr;

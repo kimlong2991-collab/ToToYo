@@ -28,6 +28,7 @@ pub mod event {
     pub const OPEN: u8 = 6;
     pub const HEAL: u8 = 7;
     pub const CAR: u8 = 8;
+    pub const DOOR: u8 = 9;
     pub const READY: u8 = 10;
     pub const HOST: u8 = 17;
     pub const WIN: u8 = 19;
@@ -371,12 +372,13 @@ impl Room {
                     self.start = self.start.min(now() + 600);
                 }
             }
-            SHOT | THROW if data.len() == if kind == SHOT { 12 } else { 11 } && first < SEATS && self.owner(first) == slot && self.seats[first].alive => {
+            SHOT | THROW if data.len() == 12 && first < SEATS && self.owner(first) == slot && self.seats[first].alive => {
                 self.all(&event(kind, data), slot);
             }
             HIT if data.len() == 12 && self.begun => self.hit(slot, data),
             DOWN if data.len() == 4 && first < SEATS && self.owner(first) == slot => self.down(first, data[1], data[2], data[3], slot),
             LOOT if data.len() == 13 && self.begun => self.all(&event(kind, data), slot),
+            DOOR if data.len() == 3 && data[2] <= 2 && self.begun => self.all(&event(kind, data), slot),
             OPEN if data.len() == 1 && self.begun => self.all(&event(kind, data), slot),
             CAR if data.len() == 12 && self.begun => {
                 let frame = Arc::new(web::frame(2, &event(kind, data)));
@@ -615,6 +617,11 @@ mod tests {
         assert_eq!(events(&rb, HIT), 0);
         room.take(a, &hit(a, b, 27.0, 1));
         assert_eq!(events(&rb, HIT), 1);
+        // Doors: open, closed or broken, nothing else.
+        room.take(a, &[2, DOOR, 7, 0, 2]);
+        room.take(a, &[2, DOOR, 7, 0, 3]);
+        room.take(a, &[2, DOOR, 7]);
+        assert_eq!(events(&rb, DOOR), 1);
         // Only the own phone says that somebody is out, or the damage does.
         room.take(a, &[2, DOWN, b as u8, a as u8, 1, 0]);
         assert!(room.seats[b].alive);

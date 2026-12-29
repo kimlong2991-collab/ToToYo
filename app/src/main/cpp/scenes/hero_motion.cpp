@@ -89,7 +89,8 @@ HeroPose standing(float seconds) {
 
 // Meters for one step of each leg.
 float strideOf(float speed) {
-    return 1.35f + 1.85f * std::clamp((speed - 1.5f) / 6.0f, 0.0f, 1.0f);
+    // A sprint gets faster by longer leaps, not by faster legs.
+    return 1.35f + 1.85f * std::clamp((speed - 1.5f) / 6.0f, 0.0f, 1.0f) + 0.28f * std::max(0.0f, speed - 7.5f);
 }
 
 // Walking and running after the joint angles of real people. phase is where the legs are in their
@@ -381,6 +382,21 @@ HeroPose sitting(int kind, float steer) {
         }
         return p;
     }
+    if (kind == 3) {
+        // On the bench of a boat: the right hand holds the handle of the engine, the left one lies on the knee.
+        p.spineLean = 0.06f;
+        p.spineTurn = -0.12f + steer * 0.10f;
+        p.headTurn = 0.10f - steer * 0.25f;
+        p.grip[0] = {0.20f, 0.06f, 0.36f};
+        p.grip[1] = {-0.32f - steer * 0.10f, 0.16f, 0.02f};
+        for (int i = 0; i < 2; ++i) {
+            p.legSwing[i] = 1.50f;
+            p.legOut[i] = 0.16f;
+            p.knee[i] = 1.28f;
+            p.ankle[i] = 0.05f;
+        }
+        return p;
+    }
     p.hipsLean = 0.22f;
     p.spineLean = 0.34f;
     p.headNod = -0.42f;
@@ -443,7 +459,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
                              : player.stance() == Stance::kCrouch ? 1.3f
                                                                   : 1.0f;
         // Nobody moves the legs faster than this, whatever happens.
-        constexpr float kMostTurnsPerSecond = 2.9f;
+        constexpr float kMostTurnsPerSecond = 3.3f;
         const float turns = std::min(way / stride, kMostTurnsPerSecond * stepSeconds);
         legs_ += turns * 2.0f * kPi * (backwards_ ? -1.0f : 1.0f);
         half_ += turns * 2.0f;
@@ -486,7 +502,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
             }
             fall_ = std::max(fall_, -player.velocity().y);
             flip_ = flip_ && hands.held == HeroPose::Held::kNothing;
-            jumpWay_ = 0.5f - player.velocity().y / 11.6f;
+            jumpWay_ = 0.5f - player.velocity().y / (2.0f * Player::kJumpSpeed);
             target = flip_ ? flipping(jumpWay_) : jumping(jumpWay_, leap_, lead_);
             break;
         case Travel::kDriving:
@@ -664,7 +680,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         pose_.rifleOnBack = pose_.rifleOnBack || hands.held == HeroPose::Held::kRifle;
     }
     // Looking around a corner.
-    lean_ += (hands.lean - lean_) * std::min(1.0f, stepSeconds * 13.0f);
+    lean_ += (hands.lean - lean_) * std::min(1.0f, stepSeconds * 21.0f);
     if (free && player.stance() != Stance::kProne) {
         pose_.sideLean += lean_ * 0.42f;
         pose_.roll += lean_ * 0.05f;

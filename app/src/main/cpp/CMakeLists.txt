@@ -66,6 +66,7 @@ add_library(totoyo_game STATIC
     scenes/props.cpp
     scenes/thumbnails.cpp
     scenes/vehicles.cpp
+    scenes/doors.cpp
     ui/control_layout.cpp
     ui/match_controls.cpp
     ui/ui.cpp

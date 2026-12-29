@@ -14,39 +14,34 @@ import java.security.MessageDigest
  * phone yet are downloaded. The download can pause and continues where it stopped, also after the app was
  * closed. The new list is used only after every file was checked, so the game never sees half an update.
  *
- * The list on GitHub can name the game server with a line like "server=play.example.com". From then on the list and the
- * files come from there, so that the admin page decides. [onServer] hears its name, or null.
+ * Everything comes from the own game server: the list is [url]/content-1.txt, the files are in [url]/files. The
+ * admin page decides what is in it.
  *
  * The app itself has only the program. The game cannot start without the files named in [needed], so a list
- * that has them all always wins over one that does not, whatever its number is.
+ * without them is not used.
  *
  * [onStatus] gets one of the state numbers below, the bytes done, the bytes in total and the number of the
  * newest update that is known. It is called from several threads.
  */
 class ContentDownloader(
     private val folder: File,
-    private val listUrl: String,
-    private val filesUrl: String,
-    private val onServer: (String?) -> Unit = {},
-    private val serverUrl: (String) -> String = { "https://$it/content" },
+    private val url: String,
     private val needed: Set<String> = emptySet(),
     private val onStatus: (state: Int, done: Long, total: Long, revision: Int) -> Unit,
 ) {
     private data class Item(val sum: String, val size: Long)
-    private class Listing(val text: String, val revision: Int, val items: List<Item>, val names: Set<String>, val server: String?) {
+    private class Listing(val text: String, val revision: Int, val items: List<Item>, val names: Set<String>) {
         val total = items.sumOf { it.size }
     }
 
     private val installedFile = File(folder, "installed.txt")
     private val availableFile = File(folder, "available.txt")
-    private val serverFile = File(folder, "server.txt")
 
     @Volatile
     private var worker: Worker? = null
 
     /** Shows what is on the phone, then asks the server for news. Call it once at the start. */
     fun refresh() {
-        knownServer()?.let(onServer)
         val installed = installed()?.takeIf(::complete)
         if (installed != null) {
             onStatus(READY, installed.total, installed.total, installed.revision)
@@ -80,13 +75,11 @@ class ContentDownloader(
         val lines = text.lines().map { it.trimEnd() }
         if (lines.firstOrNull() != "totoyo-content=$FORMAT") return null
         var revision = 0
-        var server: String? = null
         val items = mutableListOf<Item>()
         val names = mutableSetOf<String>()
         for (line in lines) {
             when {
                 line.startsWith("revision=") -> revision = line.substringAfter('=').toIntOrNull() ?: return null
-                line.startsWith("server=") -> server = line.substringAfter('=').takeIf(HOST::matches)
                 line.startsWith("file=") -> {
                     val parts = line.substringAfter('=').split(' ', limit = 3)
                     val size = parts.getOrNull(1)?.toLongOrNull() ?: return null
@@ -98,16 +91,10 @@ class ContentDownloader(
             }
         }
         if (revision < 1 || items.isEmpty() || items.size > MOST_FILES) return null
-        return Listing(text, revision, items.distinct(), names, server)
+        return Listing(text, revision, items.distinct(), names)
     }
 
     private fun complete(list: Listing) = list.names.containsAll(needed)
-
-    private fun knownServer(): String? = try {
-        if (serverFile.isFile) serverFile.readText().trim().takeIf(HOST::matches) else null
-    } catch (_: IOException) {
-        null
-    }
 
     private fun read(file: File): Listing? = try {
         if (file.isFile) parse(file.readText()) else null
@@ -133,8 +120,6 @@ class ContentDownloader(
         private var known: Listing? = null
         private var missing: List<Item> = emptyList()
         private var total = 0L
-        private var sources = listOf(filesUrl)
-        private var source = filesUrl
 
         fun cancel() {
             cancelled = true
@@ -178,16 +163,7 @@ class ContentDownloader(
         /** Finds the newest list that is not installed yet: from the server, or the one from last time. */
         private fun look() {
             val installed = installed()
-            val fromGitHub = fetchList(listUrl)
-            if (fromGitHub != null && fromGitHub.server != knownServer()) {
-                if (fromGitHub.server != null) serverFile.writeText(fromGitHub.server) else serverFile.delete()
-                onServer(fromGitHub.server)
-            }
-            // The game server knows it better. Its numbers are always higher. Only when it does not have
-            // everything that this version of the app needs, the list on GitHub takes its place.
-            val fromServer = knownServer()?.let { fetchList(serverUrl(it) + "/content-1.txt") }
-            val found = listOfNotNull(fromServer, fromGitHub)
-            val best = found.firstOrNull(::complete)
+            val best = fetchList("$url/content-1.txt")?.takeIf(::complete)
             if (best != null) availableFile.writeText(best.text)
             val newest = best ?: read(availableFile)?.takeIf(::complete)
             val old = installed?.takeIf(::complete)
@@ -196,11 +172,6 @@ class ContentDownloader(
                 return
             }
             known = newest
-            val server = knownServer()
-            // Files are named by what is in them, so the same file can come from both places.
-            val near = server?.let { serverUrl(it) + "/files" }
-            sources = if (newest.revision >= SERVER_REVISION) listOfNotNull(near, filesUrl) else listOfNotNull(filesUrl, near)
-            source = sources.first()
             missing = newest.items.filterNot(::isThere)
             total = missing.sumOf { it.size }
             cleanUp(listOfNotNull(installed, newest))
@@ -208,7 +179,7 @@ class ContentDownloader(
 
         /** Files of older updates only take room. */
         private fun cleanUp(used: List<Listing>) {
-            val keep = used.flatMap { it.items }.flatMap { listOf(ready(it), part(it)) }.toSet() + installedFile + availableFile + serverFile
+            val keep = used.flatMap { it.items }.flatMap { listOf(ready(it), part(it)) }.toSet() + installedFile + availableFile
             folder.listFiles()?.filter { it !in keep }?.forEach { it.delete() }
         }
 
@@ -253,8 +224,6 @@ class ContentDownloader(
             if (folder.usableSpace < total - done() + SPARE_BYTES) return FAILED
             for (item in missing) {
                 var triesLeft = 4
-                var place = 0
-                source = sources[place]
                 while (!isThere(item)) {
                     val before = part(item).length()
                     try {
@@ -269,11 +238,7 @@ class ContentDownloader(
                         triesLeft = minOf(triesLeft, 2)
                     }
                     triesLeft = if (part(item).length() > before) 4 else triesLeft - 1
-                    if (triesLeft <= 0) {
-                        if (++place >= sources.size) return FAILED
-                        source = sources[place]
-                        triesLeft = 3
-                    }
+                    if (triesLeft <= 0) return FAILED
                     sleep(RETRY_MILLIS)
                 }
             }
@@ -294,7 +259,7 @@ class ContentDownloader(
             val part = part(item)
             val have = part.length()
             val others = done() - have
-            val request = open("$source/${item.sum}.bin")
+            val request = open("$url/files/${item.sum}.bin")
             try {
                 if (have > 0) request.setRequestProperty("Range", "bytes=$have-")
                 if (cancelled) return
@@ -355,9 +320,7 @@ class ContentDownloader(
         private const val MOST_FILES = 400
         private const val LARGEST_FILE = 64L * 1024 * 1024
         private const val LONGEST_LIST = 256 * 1024
-        private const val SERVER_REVISION = 100_000
         private val SUM = Regex("[0-9a-f]{64}")
-        private val HOST = Regex("[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9-]+)+")
 
         private const val TIMEOUT_MILLIS = 15_000
         private const val RETRY_MILLIS = 1_000L

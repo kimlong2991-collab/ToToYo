@@ -99,7 +99,7 @@ void Match::happened(const NetEvent& e) {
             break;
         case NetEvent::kThrow:
             if (bot(who) != nullptr) {
-                battle_.throwGrenade(who, e.place, lookOf(e.yaw, e.pitch), cues_);
+                battle_.throwGrenade(who, e.place, lookOf(e.yaw, e.pitch), cues_, e.power);
                 bots_.noteShot(static_cast<std::size_t>(who - 1), false, true);
             }
             break;
@@ -165,6 +165,11 @@ void Match::happened(const NetEvent& e) {
             break;
         case NetEvent::kOpen:
             airdrops_.openedByOther(static_cast<std::size_t>(e.a));
+            break;
+        case NetEvent::kDoor:
+            if (phase_ == Phase::kPlaying && e.id < static_cast<int>(here().doors().size())) {
+                changeDoor(static_cast<std::size_t>(e.id), static_cast<DoorState>(e.flags), {}, false);
+            }
             break;
         case NetEvent::kHeal:
             if (who == 0 && !finished()) {
@@ -269,6 +274,7 @@ NetRecord Match::recordOf(int fighter) const {
     r.melee = bag.gun(Slot::kMelee);
     r.packDesign = static_cast<int>(bot != nullptr ? bot->packDesign : packDesign_);
     r.health = bag.health();
+    r.onBoat = bot == nullptr && driving() != nullptr && driving()->kind() == Vehicle::Kind::kBoat;
     r.onMotorcycle = bot == nullptr && driving() != nullptr && driving()->kind() == Vehicle::Kind::kMotorcycle;
     return r;
 }
@@ -280,6 +286,7 @@ void Match::sendNet(float stepSeconds) {
         e.kind = deed.gun < 0 ? NetEvent::kThrow : NetEvent::kShot;
         e.a = net_->slotOf(deed.by);
         e.gun = std::max(0, deed.gun);
+        e.power = deed.power;
         e.place = deed.from;
         e.yaw = yawOf(deed.way);
         e.pitch = pitchOf(deed.way);

@@ -39,13 +39,15 @@ class MainActivity : GameActivity() {
 
         onScreenRate(screenModes().maxOfOrNull { it.refreshRate }?.roundToInt() ?: 60)
 
+        // The address of the own game server. All data and the online game come from there.
+        val server = assets.open("server.txt").bufferedReader().use { it.readText().trim() }
+        online.setHost(server.ifEmpty { null })
+
         // The game reads the status at its start, so look before it runs.
         downloader = ContentDownloader(
             folder = File(filesDir, "content"),
-            listUrl = BuildConfig.CONTENT_LIST_URL,
-            filesUrl = BuildConfig.CONTENT_FILES_URL,
+            url = "https://$server/content",
             onStatus = ::onDownloadStatus,
-            onServer = online::setHost,
             needed = assets.open("needed.txt").bufferedReader().useLines { lines -> lines.map(String::trim).filter(String::isNotEmpty).toSet() },
         )
         downloader.refresh()

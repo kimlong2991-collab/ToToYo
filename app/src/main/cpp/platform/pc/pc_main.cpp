@@ -37,7 +37,7 @@ public:
     PcHost(std::string assets, std::string folder) : assets_(std::move(assets)), folder_(std::move(folder)) {}
 
     std::vector<uint8_t> loadAsset(const char* name) override {
-        // The game data lies in the folder "content" of the project.
+        // The game data lies in the folder "content" beside "app" (from ToToYo-server.zip).
         for (const std::string& folder : {assets_ + "/", assets_ + "/../../../../content/"}) {
             std::ifstream file(folder + name, std::ios::binary);
             if (file) {

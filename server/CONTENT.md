@@ -2,25 +2,25 @@
 
 Players get everything here inside the game: **UPDATE > DOWNLOAD**. You do not build a new app.
 
-## The short way, on your phone
+## The short way
 
-1. Run `bash ~/storage/downloads/push-totoyo.sh content`. The first time it makes the folder
-   `Downloads/ToToYo-content` with an example.
-2. Open `catalog-mine.txt` in that folder with any text editor and write your skins, as shown below.
-   Put maps, pictures and characters into the folders next to it.
-3. Write the news for players into `update.txt`: one `title=` (40 letters) and up to four `news=` (64 letters).
-4. Run `bash ~/storage/downloads/push-totoyo.sh content` again.
-5. Wait about 5 minutes and start the game. It shows the update.
+All game data is on your own server. Nothing of it is on GitHub.
+
+1. Open the admin page `https://YOUR-SERVER/admin`.
+2. **Skins & items** has a form for everything below: press **New**, fill it in, **Save**. **Maps** has the map editor.
+3. **Files & update** takes files: pictures, sky pictures, characters, sounds, or a whole catalog file like `catalog-mine.txt`.
+4. There, write a title and the news, then press **Publish now**.
+5. Start the game. It shows the update.
 
 Nothing that you published before gets lost. A file with the same name replaces the old one. To take a file away from all
-players, write its name (like `maps/dunes.txt`) into `removed.txt`. Players keep what they bought.
+players, delete it under **Files & update** and publish. Players keep what they bought.
 
 **Never remove** `textures.bin`, `sounds.bin`, `characters/angkor.glb`, `characters/female.glb`, `characters/mage.glb`,
 `models/haunted.glb`, `pictures/ranks.png` and `pictures/icons.png`: the game does not start without them. You can replace them.
 
 Rules for names of files: only `a-z`, `0-9`, `_`, `-` and `.`. An `id` has only `a-z` and `0-9`, up to 24 letters. **Never
 change an id later**: the phone remembers with it what a player owns. Names have up to 24 letters. Use only things that
-you made yourself or that are CC0. The repo with these files is public.
+you made yourself or that are CC0. Everybody who plays can download these files.
 
 A thing with a mistake is left out, everything else works.
 
@@ -119,7 +119,7 @@ If the picture has its own logo, or an important part gets cut off, put a text f
 `logo=1`: the game does not draw its logo over it. `focus_x` and `focus_y` say what stays on screens of another shape:
 0 is left or top, 0.5 the middle, 1 right or bottom.
 
-To go back to the first picture, write `pictures/loading.png` and `pictures/loading.txt` into `removed.txt`.
+To go back to the first picture, delete `pictures/loading.png` and `pictures/loading.txt` under **Files & update** and publish.
 
 `pictures/ranks.png` replaces the badges in the same way: 4 x 4 squares, 1536 x 1536, see-through ground, in the order that
 `tools/build_ranks.py` names. In the same way every file of the app can be replaced by one with the same name.
@@ -133,7 +133,7 @@ give a `price=` as well (like 3000), or it is free there.
 ## With a game server
 
 Then all of this is easier on the admin page: **Skins & items**, **Maps**, **Seasons**, **Files & update**. Press **Publish** there.
-The app then takes its updates from the server and no longer from GitHub. A picture `pictures/payment.png` (for example your
+A picture `pictures/payment.png` (for example your
 QR code, square, 512 x 512) is shown to players who order diamonds.
 
 ## Seasons
@@ -183,6 +183,11 @@ to south (+).
 | `pines_from`, `blossom`, `flowers`, `palms`, `sugar_palms` | How many of each kind of tree, 0 to 1. `pines_from=1` means no pines |
 | `grass`, `sand`, `road_colors`, `rock`, `mountains` | Two colors each |
 | `grass_grows` | `0` for a desert |
+
+A river: `river=40 0 -345 10 -200 -20 0 5 345` is its width, then points (x z) from the north to the south; it should begin and end in the sea.
+`bridge=0 0 36` is a bridge from west to east over it: x and z of its middle, and the length from the middle to an end (at least half of
+the river and 16 more). Let a `road` with the same z go over it. Boats lie at the banks by themselves. `river_name=Mekong River` is its name on the map.
+Leave 30 meters between the river and a place.
 
 Kinds of places: `town` `harbor` `temple` `camp` `farm` `lighthouse` `signal` `phum` `lake` `mansion` `haunted` (one haunted house for each map). Leave some space between them, and
 keep them 50 meters away from the sea. Only a harbor belongs to the coast. The game limits everything that would be too much for a phone.

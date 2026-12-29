@@ -1,5 +1,42 @@
 # Changes
 
+## 0.22.0
+
+- New: the Mekong River cuts every map right down the middle, with beaches, lotus and its own sound. Three bridges for each map. Roads and some places moved for it.
+- New: long Mekong boats at both banks. They have an engine with a long shaft, slide in curves, make white water, and other players see them.
+- New: doors in houses, mansions, Khmer houses and the haunted house. A button opens and closes them, shots, blows and explosions break them. Closed doors stop bullets and looks. Bots open them. With real players everybody sees the same doors.
+- Lobby: the row of INVITE buttons above the hero is gone. His name stands over his head, one INVITE button in front of him, friends beside him.
+- Fixed: at the haunted house one could walk into its towers and walls and see only black. Everything of the model up to 14 meters is solid now, and its shade is brighter.
+- Real players meet only players with the same version.
+
+**New files:** `scenes/doors.*`, `tools/solid_haunted_house.py`.
+
+**Changed files:** `world/world_map.*`, `world/map_plan.*`, `world/vehicle.*`, `world/navigation.cpp`, `world/world_view.cpp`, `scenes/vehicles.*`, `scenes/hero_motion.cpp`, `game/match.*`, `game/match_net.cpp`, `game/net_play.*`,
+`game/battle.*`, `game/bots.*`, `game/game.cpp`, `game/lobby_screen.cpp`, `game/play_online.cpp`, `ui/match_controls.h`, `ui/control_layout.*`, `audio/*`, `character/gltf_character.*`, `render/font.h`, `assets/ui.font`, `assets/maps/forest.txt`, `CMakeLists.txt`, the tests,
+`tools/build_font.py`, `tools/build_sounds.py`, `tools/make_haunted_house.py`, `server/src/room.rs`, `server/web/app.js`, `server/CONTENT.md`; data: `sounds.bin`, `models/haunted.glb`, `maps/*`.
+
+## 0.21.0
+
+- Game data only on the own server: the app has the address of the server inside (`assets/server.txt`) and gets everything from there. The project on GitHub has no textures, sounds, characters, skins or pictures any more, and `ToToYo-data` is not used.
+- Houses are much bigger: about 1.5 times as wide, with higher rooms and larger windows. Khmer houses, mansions, warehouse and the haunted house grew too. New fresh colors: yellow, cream, sky, mint, coral, lilac, white.
+- Glass breaks: from bullets, blades, grenades and jumps. Pieces fly, fall and lie on the floor, and sharp rests stay in the frame.
+- Faster: run 6.7 m/s (was 5.6), sprint 10.2 (was 8.4), crouch, crawl and swim too. The jump is higher and quicker, leaning takes half the time.
+- Run lock: push the stick far up and let go on the lock. A touch on the stick ends it.
+- Grenades: the button takes one into the hand, FIRE throws it. Holding FIRE longer throws it farther, a ring and the meters show how far.
+- New explosion: flash, fire that rolls up and cools to smoke, dust along the ground, stones, glowing pieces, a burnt place, and the camera shakes.
+- Sound: all guns, the explosion, steps and hits are new, with an echo of the island. Far shots are dull and roll over the hills. New: bullets that fly past the head, being hit, glass, falling stones, steps of others nearby, birds and insects.
+- New home music in the style of a Khmer pinpeat orchestra: roneat, kong vong, sralai, khloy, chhing, sampho and skor thom. Original, calculated.
+- Fixed: a fast jump up a steep hill could go into the ground.
+- Real players meet only players with the same version.
+
+**Moved:** `content` is only in `ToToYo-server.zip`. `content/HOWTO.md` is `server/CONTENT.md`.
+
+**New files:** `assets/server.txt`, `server/CONTENT.md`.
+
+**Changed files:** `world/world_map.*`, `world/world_view.*`, `world/navigation.cpp`, `world/player.*`, `scenes/hero_motion.cpp`, `render/effects.*`, `render/scene_renderer.*`, `ui/match_controls.*`, `audio/*`,
+`game/battle.*`, `game/match.*`, `game/match_net.cpp`, `game/net_play.*`, `game/play_online.cpp`, `game/game.cpp`, `ContentDownloader.kt`, `MainActivity.kt`, `app/build.gradle.kts`, `gradle.properties`, the tests,
+`scripts/check_apk.sh`, `.github/workflows/android.yml`, `tools/build_sounds.py`, `server/src/room.rs`, `server/src/content.rs`.
+
 ## 0.20.0
 
 - Faster in houses: walls hide what is behind them, and hidden things are not drawn. Trees, houses, grass, flowers, loot and players behind walls cost nothing now. Map pieces are cut into small fields, near things are drawn first, and shadows draw only what is near. In rooms about half of the triangles are left.

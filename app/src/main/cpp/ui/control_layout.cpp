@@ -23,6 +23,7 @@ const std::array<ControlLayout::Control, ControlLayout::kCount> ControlLayout::k
     {MatchButton::kMedkit, "heal", "Heal", Icon::kMedkit, false, false, 62.0f, 458.0f, 50.0f},
     {MatchButton::kZoom, "zoom", "Change scope", Icon::kScope, true, false, 190.0f, 440.0f, 44.0f},
     {MatchButton::kDrive, "drive", "Drive", Icon::kCar, true, false, 590.0f, 650.0f, 62.0f},
+    {MatchButton::kDoor, "door", "Open door", Icon::kDoor, true, false, 590.0f, 500.0f, 56.0f},
     {MatchButton::kAct, "act", "Jump out", Icon::kParachute, true, false, 420.0f, 392.0f, 84.0f},
     {MatchButton::kPause, "pause", "Pause", Icon::kPause, false, false, 300.0f, 52.0f, 38.0f},
 }};

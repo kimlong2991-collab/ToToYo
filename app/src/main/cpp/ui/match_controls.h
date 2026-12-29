@@ -10,7 +10,7 @@ enum class MatchButton {
     kNone, kJump, kCrouch, kProne, kSprint, kAct, kPause, kMap,
     kFire, kFireLeft, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kRifle2, kPistol, kFists,
     kLeanLeft, kLeanRight, kStick,
-    kDrive, kZoom, kExit, kHorn, kBrake,
+    kDrive, kDoor, kZoom, kExit, kHorn, kBrake,
     kWatchBack, kWatchNext, kWatchEnd,
     kPick0, kPick1, kPick2, kPick3, kPick4, kPick5  // rows of the item list
 };
@@ -33,10 +33,17 @@ public:
     // Lifts all fingers, for example when a menu opens.
     void release();
 
-    float moveX() const { return moveX_; }
-    float moveY() const { return moveY_; }  // forward is positive
+    float moveX() const { return locked_ ? 0.0f : moveX_; }
+    float moveY() const { return locked_ ? 1.0f : moveY_; }  // forward is positive
     // The stick is pushed far past its edge.
-    bool wantsSprint() const { return farPush_; }
+    bool wantsSprint() const { return farPush_ || locked_; }
+    // The stick is pushed so far up that a lock appears above it. A finger that lets go on the lock keeps
+    // the player running, until the stick is touched again.
+    bool nearLock() const { return nearLock_; }
+    bool onLock() const { return onLock_; }
+    bool runLocked() const { return locked_; }
+    void unlockRun() { locked_ = false; }
+    Point2 lockCenter() const { return {stickCenter_.x, stickCenter_.y - stickRadius_ * kLockAt}; }
     // Finger movement on the free part of the screen since the last frame, in units.
     float lookX() const { return lookX_; }
     float lookY() const { return lookY_; }
@@ -72,6 +79,10 @@ private:
     float lookX_ = 0.0f;
     float lookY_ = 0.0f;
     bool farPush_ = false;
+    static constexpr float kLockAt = 2.10f;
+    bool nearLock_ = false;
+    bool onLock_ = false;
+    bool locked_ = false;
 };
 
 }  // namespace totoyo

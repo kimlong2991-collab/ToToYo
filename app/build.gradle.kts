@@ -11,11 +11,7 @@ val releaseKeystore: String? = System.getenv("TOTOYO_KEYSTORE_FILE")?.takeIf { i
 // GitHub gives every run a higher number, so a newer build can always replace an older one.
 val buildNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
-val appVersion = "0.20.0"
-
-// Skins, maps and pictures come from the public repo "ToToYo-data" of the same GitHub account.
-val dataOwner: String = System.getenv("GITHUB_REPOSITORY_OWNER")?.takeIf { it.isNotBlank() }
-    ?: providers.gradleProperty("totoyo.dataOwner").get()
+val appVersion = "0.22.0"
 
 android {
     namespace = "com.totoyo.game"
@@ -29,17 +25,6 @@ android {
         targetSdk = 36
         versionCode = buildNumber
         versionName = appVersion
-
-        buildConfigField(
-            "String",
-            "CONTENT_LIST_URL",
-            "\"https://raw.githubusercontent.com/$dataOwner/ToToYo-data/main/content-1.txt\"",
-        )
-        buildConfigField(
-            "String",
-            "CONTENT_FILES_URL",
-            "\"https://github.com/$dataOwner/ToToYo-data/releases/download/files\"",
-        )
 
         ndk {
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -89,7 +74,6 @@ android {
     }
 
     buildFeatures {
-        buildConfig = true
         prefab = true
     }
 

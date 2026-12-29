@@ -10,14 +10,34 @@ namespace totoyo {
 namespace {
 
 constexpr float kMostStep = 0.44f;
-constexpr int kMostNodes = 9000;
+constexpr int kMostNodes = 15000;
 constexpr int kDx[8] = {1, 0, -1, 0, 1, 1, -1, -1};
 constexpr int kDz[8] = {0, 1, 0, -1, 1, -1, 1, -1};
 
 }  // namespace
 
 float Navigation::floorAt(float x, float z) const {
-    return world_.floorAt(x, z, Player::kRadius * 0.7f, std::max(world_.groundAt(x, z), -1.0f) + 0.75f);
+    float bridge = 0.0f;
+    if (world_.bridgeAt(x, z, &bridge)) {
+        return bridge;
+    }
+    const WorldMap::WithoutDoors open(world_);
+    const float ground = std::max(world_.groundAt(x, z), -1.0f);
+    const float low = world_.floorAt(x, z, Player::kRadius * 0.7f, ground + 0.75f);
+    // Houses on a slope have their floor higher above the ground. Then the low one is inside of the house.
+    if (!world_.inTheWay({x, low, z}, Player::kRadius * 0.7f, 1.2f, 0.42f)) {
+        // On stairs the feet are on the highest step below them.
+        float stands = low;
+        for (int i = 0; i < 4; ++i) {
+            const float next = world_.floorAt(x, z, Player::kRadius * 0.7f, stands + 0.42f);
+            if (next <= stands + 0.001f) {
+                break;
+            }
+            stands = next;
+        }
+        return stands;
+    }
+    return world_.floorAt(x, z, Player::kRadius * 0.7f, ground + 2.4f);
 }
 
 int Navigation::cellOf(float at) const {
@@ -49,8 +69,10 @@ uint8_t Navigation::stateOf(int column, int row) {
         const float x = middleOf(column);
         const float z = middleOf(row);
         const float floor = floorAt(x, z);
+        const WorldMap::WithoutDoors open(world_);
+        float bridge = 0.0f;
         state = kClosed;
-        if (floor > -0.9f && floor < 60.0f && world_.groundNormalAt(x, z).y > 0.68f) {
+        if ((floor > -0.9f || (world_.riverDistance(x, z) < world_.riverWidth() * 0.5f + 8.0f && std::hypot(x, z) < world_.landRadius() * 0.86f)) && floor < 60.0f && (world_.groundNormalAt(x, z).y > 0.68f || floor < -0.5f || world_.bridgeAt(x, z, &bridge))) {
             const Vec3 feet{x, floor, z};
             const Vec3 pushed = world_.pushOut(feet, Player::kRadius, 1.8f, 0.42f);
             if (std::hypot(pushed.x - x, pushed.z - z) < 0.04f &&
@@ -190,8 +212,8 @@ bool Navigation::find(Vec3 from, Vec3 to, std::vector<Vec3>* way) {
             if (d >= 4 && (stateOf(c, row) != kOpen || stateOf(column, w) != kOpen)) {
                 continue;
             }
-            // Water is slow, so bots go around the lake.
-            const float cost = node.cost + (d < 4 ? 1.0f : 1.414f) * (heightOf(c, w) < -0.2f ? 3.0f : 1.0f);
+            // Water is slow, so bots go around the lake and take the bridge if one is near.
+            const float cost = node.cost + (d < 4 ? 1.0f : 1.414f) * (heightOf(c, w) < -0.2f ? 3.5f : 1.0f);
             Node& other = nodeAt(idOf(c, w));
             if (cost < other.cost) {
                 other.cost = cost;

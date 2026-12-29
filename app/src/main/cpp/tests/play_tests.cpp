@@ -965,8 +965,13 @@ int main(int argc, char** argv) {
     player.tap(-760.0f, 290.0f);
     CHECK(battle.bag().spare(Slot::kMain) >= rounds);  // practice also gives new rounds
     game.match().lookTo(0.0f, 0.25f);
+    // The grenade button only takes it into the hand, fire throws it.
     player.tap(-444.0f, 742.0f);
+    CHECK(game.match().bombInHand() && battle.bag().grenades() == 2);
+    player.tap(-262.0f, 606.0f);
     CHECK(battle.bag().grenades() == 1);
+    player.tap(-444.0f, 742.0f);
+    CHECK(!game.match().bombInHand());
     player.wait(3.0f);
     // A scope: looking through it, changing how much it enlarges.
     {
@@ -1023,8 +1028,12 @@ int main(int argc, char** argv) {
     player.tap(60.0f + 284.0f, 344.0f);
     CHECK(std::fabs(game.match().lean()) < 0.1f);
     // A menu in the middle of a throw keeps the grenade.
-    player.frame({{PointerEvent::Type::kDown, 4, at(player.width() - 444.0f, 742.0f)}});
+    player.tap(-444.0f, 742.0f);
+    player.frame({{PointerEvent::Type::kDown, 4, at(player.width() - 262.0f, 606.0f)}});
     player.wait(0.2f);
+    const float early = game.match().bombPower();
+    player.wait(0.6f);
+    CHECK(early > 0.1f && game.match().bombPower() > early + 0.3f);
     player.picture("20-throwing");
     game.backPressed();
     player.wait(0.2f);

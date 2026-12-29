@@ -28,6 +28,8 @@ public:
     // small halves pictures larger than 1024 pixels.
     bool load(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error);
     void destroy();
+    // How much light of the sky reaches its shade. 0 for people, more for a building.
+    void setLift(float lift) { lift_ = lift; }
     bool empty() const { return parts_.empty(); }
     // True for models with the bones of the game (joints named "totoyo.hips" and so on). They move
     // with the animation of the game instead of clips.
@@ -65,6 +67,7 @@ private:
     ShaderProgram depth_;
     GLuint bones_ = 0;
     GLuint white_ = 0;
+    float lift_ = 0.0f;
     float grow_ = 1.0f;
     bool rigged_ = false;
     bool sword_ = false;

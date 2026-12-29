@@ -203,6 +203,128 @@ void bikeBody(MeshBuilder& b, Color paint) {
     b.box({0.0f, 0.76f, -0.92f}, {0.10f, 0.20f, 0.02f});
 }
 
+// Half width, keel and edge of the hull from the back (0) to the bow (1).
+float hullWide(float t) { return 0.76f * std::pow(std::max(0.0f, 1.0f - std::pow(std::fabs(t - 0.40f) / 0.62f, 2.6f)), 0.62f) + 0.03f; }
+float hullKeel(float t) { return -0.36f + 0.10f * std::pow(1.0f - t, 4.0f) + 1.25f * std::pow(t, 7.0f); }
+float hullEdge(float t) { return 0.36f + 0.20f * std::pow(1.0f - t, 3.0f) + 1.02f * std::pow(t, 5.0f); }
+float hullAlong(float t) { return -3.45f + 7.20f * t; }
+
+// A slim Mekong boat: painted planks, a raised bow with ribbons and eyes, and a round roof of mats.
+void boat(MeshBuilder& b, Color paint) {
+    const Color wood = rgb(0x9A6236);
+    const Color light = rgb(0xC08A52);
+    const Color cream = rgb(0xF4E6C2);
+    b.material(Material::kWood);
+    const auto skin = [](float t, float u, float in) {
+        // u goes from the left edge around the keel to the right edge.
+        const float a = (u - 0.5f) * 3.1415927f;
+        const float w = std::max(0.02f, hullWide(t) - in);
+        const float low = hullKeel(t) + in;
+        const float high = hullEdge(t);
+        const float round = std::pow(std::fabs(std::cos(a)), 0.62f);
+        return Vec3{-std::sin(a) * w, high + (low - high) * round, hullAlong(t)};
+    };
+    b.sheet([&](float u, float v) { return skin(v, u, 0.0f); }, [&](float u, float v) {
+        const float side = std::fabs(u - 0.5f) * 2.0f;
+        return side > 0.86f ? paint : side > 0.76f ? cream : side > 0.52f ? mix(paint, rgb(0x101820), 0.28f) : mix(wood, rgb(0x2A1A10), v < 0.04f ? 0.5f : 0.25f);
+    }, 26, 30);
+    b.sheet([&](float u, float v) { return skin(v, 1.0f - u, 0.055f); }, [&](float, float v) { return std::fmod(v * 15.0f, 1.0f) < 0.12f ? mix(light, wood, 0.8f) : light; }, 18, 30);
+    // Closed back.
+    b.paint(mix(paint, rgb(0x101820), 0.15f));
+    b.box({0.0f, 0.13f, -3.42f}, {hullWide(0.0f) * 1.86f, 0.78f, 0.07f}, 1.04f);
+    // The edge.
+    for (const float s : {-1.0f, 1.0f}) {
+        std::vector<Vec3> line;
+        for (int i = 0; i <= 18; ++i) {
+            const float t = static_cast<float>(i) / 18.0f;
+            line.push_back({s * hullWide(t), hullEdge(t) + 0.02f, hullAlong(t)});
+        }
+        b.paint(light);
+        bar(b, line, 0.040f, 6);
+        // The eyes find the way in the fog.
+        const float t = 0.86f;
+        b.paint(cream);
+        b.ball({s * (hullWide(t) + 0.005f), hullEdge(t) - 0.20f, hullAlong(t)}, {0.045f, 0.105f, 0.17f}, 12, 8);
+        b.paint(kBlack);
+        b.ball({s * (hullWide(t) + 0.035f), hullEdge(t) - 0.20f, hullAlong(t) + 0.03f}, {0.030f, 0.060f, 0.075f}, 10, 6);
+    }
+    // Floor boards, benches, and nets with a basket.
+    // They lie above the water line, or the river would be seen inside.
+    for (int i = 0; i < 20; ++i) {
+        const float t0 = 0.005f + 0.86f * static_cast<float>(i) / 20.0f;
+        const float t1 = 0.005f + 0.86f * static_cast<float>(i + 1) / 20.0f;
+        const float a = hullWide(t0) - 0.02f;
+        const float c = hullWide(t1) - 0.02f;
+        const float y = 0.10f;
+        b.paint(i % 2 == 0 ? wood : mix(wood, light, 0.35f));
+        b.quad({-a, y, hullAlong(t0)}, {-c, y, hullAlong(t1)}, {c, y, hullAlong(t1)}, {a, y, hullAlong(t0)});
+        b.quad({a, y, hullAlong(t0)}, {c, y, hullAlong(t1)}, {-c, y, hullAlong(t1)}, {-a, y, hullAlong(t0)});
+    }
+    b.paint(light);
+    for (const float z : {-2.15f, -0.85f, 0.35f, 1.45f}) {
+        const float t = (z + 3.45f) / 7.20f;
+        b.box({0.0f, 0.32f, z}, {hullWide(t) * 1.92f, 0.055f, 0.34f});
+    }
+    b.material(Material::kCloth);
+    b.paint(rgb(0x4E7A6A));
+    b.ball({0.05f, 0.16f, 2.05f}, {0.36f, 0.20f, 0.30f}, 14, 8);
+    b.paint(rgb(0xC9A25A));
+    b.cylinder({-0.12f, 0.10f, 0.90f}, 0.34f, 0.17f, 0.24f, 14);
+    // Roof of mats on thin posts.
+    b.material(Material::kWood);
+    b.paint(wood);
+    for (const float s : {-1.0f, 1.0f}) {
+        for (const float z : {-1.35f, -0.25f, 0.85f}) {
+            bar(b, {{s * 0.70f, 0.30f, z}, {s * 0.74f, 1.46f, z}}, 0.022f, 6);
+        }
+        bar(b, {{s * 0.74f, 1.46f, -1.50f}, {s * 0.74f, 1.46f, 1.00f}}, 0.022f, 6);
+    }
+    b.material(Material::kCloth);
+    b.sheet([](float u, float v) {
+        const float a = (u - 0.5f) * 2.5f;
+        return Vec3{-std::sin(a) * 0.84f, 1.26f + std::cos(a) * 0.62f, -1.62f + 2.74f * v};
+    }, [&](float, float v) { return std::fmod(v * 7.0f, 1.0f) < 0.5f ? rgb(0xD9B878) : mix(rgb(0xD9B878), paint, 0.55f); }, 14, 14, 0.03f);
+    // Ribbons on the bow.
+    constexpr uint32_t kRibbons[] = {0xD8342E, 0xF2C230, 0x2E66C8};
+    for (int i = 0; i < 3; ++i) {
+        b.paint(rgb(kRibbons[i]));
+        const float t = 0.925f - 0.022f * static_cast<float>(i);
+        b.box({0.0f, (hullEdge(t) + hullKeel(t)) * 0.5f + 0.02f, hullAlong(t)}, {hullWide(t) * 2.0f + 0.05f, hullEdge(t) - hullKeel(t) + 0.10f, 0.13f});
+    }
+    b.paint(rgb(0xD8342E));
+    b.box({0.12f, hullEdge(0.92f) - 0.10f, hullAlong(0.92f) - 0.22f}, {0.05f, 0.62f, 0.16f}, 0.4f);
+}
+
+// The engine on its post, with the long shaft behind it and the handle in front. The post is the origin.
+void boatTail(MeshBuilder& b) {
+    b.material(Material::kMetal);
+    b.paint(kDark);
+    b.cylinder({0.0f, -0.20f, 0.0f}, 0.36f, 0.05f, 0.05f, 10);
+    b.paint(rgb(0xB8342C));
+    b.box({0.0f, 0.30f, -0.02f}, {0.34f, 0.28f, 0.44f}, 0.9f);
+    b.paint(kSteel);
+    b.box({0.0f, 0.48f, 0.02f}, {0.24f, 0.10f, 0.26f});
+    b.cylinder({0.13f, 0.40f, 0.10f}, 0.34f, 0.028f, 0.028f, 8);
+    b.paint(kBlack);
+    b.cylinder({-0.10f, 0.52f, -0.08f}, 0.10f, 0.09f, 0.08f, 12);
+    b.paint(kSteel);
+    bar(b, {{0.0f, 0.22f, -0.20f}, {0.0f, -0.42f, -2.55f}}, 0.030f, 8);
+    b.paint(kDark);
+    bar(b, {{0.0f, 0.30f, 0.20f}, {0.0f, 0.36f, 0.62f}, {0.0f, 0.40f, 0.98f}}, 0.020f, 8);
+    b.paint(kBlack);
+    bar(b, {{0.0f, 0.40f, 0.86f}, {0.0f, 0.42f, 1.06f}}, 0.030f, 8);
+}
+
+void boatScrew(MeshBuilder& b) {
+    b.material(Material::kMetal);
+    b.paint(kSteel);
+    for (int i = 0; i < 3; ++i) {
+        b.place(Mat4::rotationZ(static_cast<float>(i) * 2.0943951f) * Mat4::translation({0.0f, 0.10f, 0.0f}) * Mat4::rotationY(0.6f));
+        b.box({}, {0.09f, 0.20f, 0.02f}, 0.6f);
+    }
+    b.place(Mat4::identity());
+}
+
 // The part that turns with the handle bar. The origin is at the front wheel.
 void bikeFront(MeshBuilder& b, Color paint) {
     b.material(Material::kMetal);
@@ -240,11 +362,14 @@ void VehicleModels::build() {
     for (std::size_t i = 0; i < kPaints; ++i) {
         const Color paint = kPaintColors[i];
         make(carBody_[i], [paint](MeshBuilder& b) { carBody(b, paint); });
+        make(boat_[i], [paint](MeshBuilder& b) { boat(b, paint); });
         make(bikeBody_[i], [paint](MeshBuilder& b) { bikeBody(b, paint); });
         make(bikeFront_[i], [paint](MeshBuilder& b) { bikeFront(b, paint); });
     }
     make(carWheel_, [](MeshBuilder& b) { wheel(b, Vehicle::dataOf(Vehicle::Kind::kCar).wheelRadius, 0.30f, 5); });
     make(bikeWheel_, [](MeshBuilder& b) { wheel(b, Vehicle::dataOf(Vehicle::Kind::kMotorcycle).wheelRadius, 0.13f, 6); });
+    make(boatTail_, boatTail);
+    make(boatScrew_, boatScrew);
     make(carSteering_, steeringWheel);
     make(carGlass_, [](MeshBuilder& b) {
         b.paint(rgb(0xBFE6F5), 0.6f);
@@ -274,6 +399,15 @@ void VehicleModels::drawAt(SceneRenderer& renderer, const Vehicle& vehicle, cons
         }
         renderer.mesh(carSteering_, place * Mat4::translation({0.42f, 1.13f, 0.30f}) * Mat4::rotationX(0.45f) *
                                         Mat4::rotationZ(vehicle.steer() * 1.6f));
+        return;
+    }
+    if (vehicle.kind() == Vehicle::Kind::kBoat) {
+        renderer.finish(finish);
+        renderer.mesh(boat_[paint], place);
+        renderer.finish(nullptr);
+        const Mat4 tail = place * Mat4::translation({-0.30f, 0.36f, -3.30f}) * Mat4::rotationY(-steer * 0.6f);
+        renderer.mesh(boatTail_, tail);
+        renderer.mesh(boatScrew_, tail * Mat4::translation({0.0f, -0.42f, -2.55f}) * Mat4::rotationX(-0.24f) * Mat4::rotationZ(vehicle.wheelTurn()));
         return;
     }
     renderer.finish(finish);

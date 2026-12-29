@@ -7,8 +7,7 @@ namespace totoyo {
 namespace {
 
 constexpr float kPi = 3.14159265f;
-constexpr float kGravity = 16.0f;
-constexpr float kJumpSpeed = 5.8f;
+constexpr float kGravity = 18.0f;
 constexpr float kStepHeight = 0.42f;
 constexpr float kParachuteHeight = 55.0f;  // it opens by itself this far above the ground
 
@@ -269,13 +268,13 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
         tryStance(world, Stance::kStand);
     }
     sprinting_ = sprinting_ && stance_ == Stance::kStand;
-    float top = sprinting_ ? 8.4f : 1.6f + 4.0f * push;
+    float top = sprinting_ ? kSprintSpeed : 1.7f + (kRunSpeed - 1.7f) * push;
     if (travel_ == Travel::kSwimming) {
-        top = 3.0f;
+        top = 3.7f;
     } else if (stance_ == Stance::kCrouch) {
-        top = 2.9f;
+        top = 3.5f;
     } else if (stance_ == Stance::kProne) {
-        top = 1.35f;
+        top = 1.8f;
     }
     Vec3 wanted = push > 0.05f ? wish * (top * input.slow) : Vec3{};
     slide_ = travel_ == Travel::kGround && stance_ == Stance::kCrouch ? std::max(0.0f, slide_ - step) : 0.0f;
@@ -283,19 +282,19 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
         // Fast at first, then the ground slows it down. The stick bends the way a little.
         const float t = slide_ / kSlideSeconds;
         slideWay_ = normalize(slideWay_ + wish * (1.4f * step), slideWay_);
-        wanted = slideWay_ * (3.4f + 6.2f * t);
+        wanted = slideWay_ * (4.2f + 7.6f * t);
         sprinting_ = false;
     }
     const Vec3 flat = towards({velocity_.x, 0.0f, velocity_.z}, wanted,
-                              (travel_ == Travel::kAir ? 10.0f : 46.0f) * step);
+                              (travel_ == Travel::kAir ? 13.0f : 62.0f) * step);
     velocity_ = {flat.x, velocity_.y, flat.z};
     if (input.face) {
-        heading_ = turnTowards(heading_, input.lookYaw, 16.0f * step);
+        heading_ = turnTowards(heading_, input.lookYaw, 22.0f * step);
     } else if (slide_ > 0.0f) {
         heading_ = turnTowards(heading_, std::atan2(slideWay_.x, -slideWay_.z), 14.0f * step);
     } else if (push > 0.05f) {
         heading_ = turnTowards(heading_, std::atan2(wish.x, -wish.z),
-                               (stance_ == Stance::kProne ? 4.0f : 14.0f) * step);
+                               (stance_ == Stance::kProne ? 5.0f : 18.0f) * step);
     }
 
     const Vec3 before = position_;
@@ -347,6 +346,9 @@ void Player::updateFeet(const WorldMap& world, const PlayerInput& input, float s
             velocity_.y = 0.0f;
             travel_ = Travel::kGround;
             sinceLanding_ = 0.0f;
+        } else {
+            // A fast jump up a steep hill slides over the ground, never through it.
+            position_.y = std::max(position_.y, world.groundAt(position_.x, position_.z));
         }
     }
     if (position_.y < -kSwimDepth && travel_ != Travel::kSwimming) {

@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.20.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.22.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -21,7 +21,7 @@ three mansions with three floors and a haunted house with rooms on four floors. 
 Without a server, or as a guest, everything is saved on the phone and works offline, after the first start has got the game data.
 
 **Small app.** The APK has only the program, the letters and one start picture. Characters, textures, sounds, maps and pictures are
-in the folder `content`. The first start downloads them (about 55 MB) from the game server, or from `ToToYo-data` on GitHub.
+only on your own game server. The first start downloads them (about 58 MB). Nothing of the game data is on GitHub.
 
 **After a knockout** a card shows who did it, with what, from how far, and the health that was left. WATCH follows that player, then
 others. In matches with real players only the own team can be watched as long as it is still fighting.
@@ -31,6 +31,18 @@ others. In matches with real players only the own team can be watched as long as
 Cars and motorcycles stand near every place and along the roads. Only the player drives, not the
 bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
 fit on the rifle. Crouching during a sprint slides.
+
+**Run lock.** Push the stick far up: a lock appears above it. Let go on the lock and the hero keeps running. A touch on the stick stops it.
+
+**Grenades.** The grenade button takes one into the hand. Hold FIRE: the longer, the farther it flies, and the ring and the meters show how far.
+Let go to throw. A tap drops it near.
+
+**Mekong River.** A wide river cuts every map from the north to the south. Three stone bridges with naga heads cross it, and long wooden boats
+lie at its banks: BOAT to get in, the stick to drive, also out of the water. Bots take the bridge or swim.
+
+**Doors.** Houses have doors. OPEN and CLOSE stand beside a near one. Some shots, a shotgun or an explosion break it. Bots open them too.
+
+**Glass.** Bullets, explosions and jumps break windows. A broken window is a way in.
 
 Things on the ground are picked up from a list. Without a backpack there is space for 80, with
 level 1, 2 and 3 for 130, 180 and 250. A round needs 1, a drink 5, a grenade 10 and a medkit 15.
@@ -122,6 +134,8 @@ The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
     cmake --build build-host
     ctest --test-dir build-host --output-on-failure
 
+With the folder `content` beside `app` the tests also play the whole game. Without it (like on GitHub) they check the code only.
+
 `world_tests` walks into every house, climbs its stairs, tries to break through walls, drives
 every vehicle and checks the path finding and the safe zone.
 `battle_tests` checks weapons, loot, grenades and the sound mixer, and lets bots play whole matches.
@@ -137,19 +151,20 @@ until high refresh rate is turned on in the phone's display or game settings.
 
 ## The server
 
-`server/README.md` explains the installation on a VPS, the admin page and the protection. The app learns the address from the
-list in `ToToYo-data`, so no new app is needed:
+`server/README.md` explains the installation on a VPS, the admin page and the protection. The app reads the
+address of the server from `app/src/main/assets/server.txt`. This changes it and lets GitHub build a new app:
 
     bash push-totoyo.sh server play.example.com
-    bash push-totoyo.sh server off
+
+`ToToYo-data`, the public repo of older versions, is not used any more: `bash push-totoyo.sh delete-data` deletes it.
 
 ## Use your own 3D characters
 
-The man is built in code, the woman is `content/characters/female.glb`. A model from Blender or another program can take the place of one:
+The man is built in code, the woman is `characters/female.glb` of the game data. A model from Blender or another program can take the place of one:
 
 1. Export it as **glTF 2.0 Binary (.glb)** with skin, animations and PNG pictures. No Draco or other compression.
    The character stands on the ground, looks along +Z in glTF (Blender's own export does this) and any size is fine.
-2. Name the file `male.glb` or `female.glb` and put it into `content/characters/`. It then shows its own
+2. Name the file `male.glb` or `female.glb` and upload it as `characters/female.glb` in the admin page (Files & update). It then shows its own
    clothes and hair, whatever is chosen in the skins.
 3. Clips are found by words in their names: idle, walk, run, sprint, jump, fall, land, crouch, slide, prone, swim,
    ride, aim, attack, switch, reload, hit, death, victory. A missing clip uses the nearest one.
@@ -175,7 +190,7 @@ the hand (joint `totoyo.sword`, mesh name with `Weapon`) and turns gold into met
 
 The mouse is the finger. In a match: WASD move, the right mouse button looks around, F fire, E aim, Space jump,
 C crouch, Z lie down, R reload, G grenade, Shift sprint, Tab backpack, V drive, Esc back. Sound needs `aplay`.
-The game data comes from the folder `content` of the project. For the downloaded skins and maps too, run
+The game data comes from the folder `content` of `ToToYo-server.zip`: copy it beside `app`. For the downloaded skins and maps too, run
 `bash scripts/make_content.sh out` and copy `out/phone` to a folder `content` beside the save file. There is no Windows program yet; WSL with a
 screen (WSLg) runs this one.
 
@@ -183,20 +198,19 @@ screen (WSLg) runs this one.
 
 Everything that is not program code comes as a download: textures, sounds, characters, skins, clothes, maps, skies and pictures.
 `app/src/main/assets/needed.txt` names the files without which the game cannot start. The first start gets them.
-The folder `content` has what is published now. `content/HOWTO.md` explains how to make more.
+`ToToYo-server.zip` brings the data to the server in its folder `content`. `server/CONTENT.md` explains how to make more.
 
 How it works:
 
-1. `push-totoyo.sh` puts every file as `<sha-256>.bin` into the release `files` of the public repo `ToToYo-data`, then writes
-   the list `content-1.txt` in its branch `main`. The list has a number that grows with every update.
-2. The app reads the list at the start. If the number is new, the UPDATE window shows the news and the size. Only
-   files that are not on the phone yet are downloaded. A download can pause and continues later.
+1. The admin page of the server publishes. Every file gets the name `<sha-256>.bin`, and the list `content-1.txt` a new, higher number.
+2. The app reads `https://SERVER/content/content-1.txt` at the start. If the number is new, the UPDATE window shows the news and the size.
+   Only files that are not on the phone yet are downloaded. A download can pause and continues later.
 3. The new list is used after every file has the right size and SHA-256. The game loads once more, and the new things are there.
 
 An update holds only data, never program code. Things that an app version does not know are left out. A new kind
 of movement, weapon or button still needs a new app. If the game stops twice while it loads an update, it starts without it.
 
-`bash scripts/make_content.sh OUTPUT` checks the folder on a computer and writes the same files.
+`bash scripts/make_content.sh OUTPUT` checks the folder `content` on a computer and writes the same files.
 
 ## Signed release build
 
@@ -228,7 +242,7 @@ own coins and skins.
 | `app/src/main/cpp/platform` | Android window, input, sound output and main loop. `pc` holds the Linux version |
 | `app/src/main/cpp/tests` | Tests that run on a computer |
 | `app/src/main/kotlin` | Kotlin host and the downloader |
-| `content` | All data that phones download: textures, sounds, characters, skins, maps, skies and pictures |
+| `content` | Not in the repo, only in `ToToYo-server.zip`: textures, sounds, characters, skins, maps, skies and pictures |
 | `tools` | Scripts that make the font file, the sounds, the painted textures, the skies and the characters |
 | `scripts/make_content.sh` | Checks `content` and writes what phones download |
 | `scripts/build_apk.sh` | Runs Gradle on GitHub, repeats failed downloads and shows why a build failed |

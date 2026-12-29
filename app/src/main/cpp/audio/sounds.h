@@ -6,7 +6,7 @@
 
 namespace totoyo {
 
-// Same order as in tools/build_sounds.py.
+// Same order as in tools/build_sounds.py. New sounds go to the end: phones can have an older file.
 enum class Sound {
     kClick, kConfirm, kError, kCoin, kMatchFound,
     kStepGrass, kStepHard, kStepWater, kJump, kLand, kParachute,
@@ -17,6 +17,10 @@ enum class Sound {
     kHorn, kCrash, kSlide,
     kEngine, kMusic,         // these two as well
     kSmg, kShotgun, kSniper, kHeavy, kEnergy, kPlasma, kBow, kLauncher, kSwing, kFirework, kStarFall, kStarLand,
+    kGlass, kWhiz, kBulletHit, kShotFar, kBlastFar, kDebris, kLock,
+    kForest,                 // birds and insects, repeats
+    kDoorOpen, kDoorClose, kDoorBreak,
+    kBoat, kRiver,           // these two repeat
     kCount
 };
 constexpr std::size_t kSoundCount = static_cast<std::size_t>(Sound::kCount);
@@ -27,6 +31,7 @@ struct SoundCue {
     float volume = 1.0f;
     bool placed = false;  // comes from a place, otherwise from the player
     Vec3 place;
+    float reach = 26.0f;  // at this distance half of it is left
 };
 
 }  // namespace totoyo

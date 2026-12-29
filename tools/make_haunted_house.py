@@ -132,9 +132,9 @@ def main(source, tool, target):
     # Only the warm windows and lanterns shine: bright, and much more red than blue.
     shine = np.clip((p[..., 0] - 150) / 70, 0, 1) * np.clip((p[..., 0] - p[..., 2] - 90) / 60, 0, 1)
     glow = Image.fromarray((p * shine[..., None]).clip(0, 255).astype("u1"))
-    # The stone of the file is very dark. A little lighter, it can be read in the shade of the forest.
+    # The stone of the file is very dark. Much lighter, it can still be read in the shade of the forest.
     q = np.asarray(small).astype("f4") / 255
-    small = Image.fromarray((255 * np.clip(q ** 0.80, 0, 1)).astype("u1"))
+    small = Image.fromarray((255 * np.clip(q ** 0.64 * 0.86 + [0.17, 0.15, 0.135], 0, 1)).astype("u1"))
     images = []
     for name, im in (("color", small), ("bumps", bumps.resize((1024, 1024), Image.LANCZOS)), ("glow", glow)):
         out = io.BytesIO()

@@ -29,6 +29,11 @@ struct MapPlan {
         float stretch;       // how much shorter it is from north to south
         float depth;
     };
+    // A flat bridge from west to east. Boats go below it.
+    struct Bridge {
+        float x, z;
+        float half;  // from the middle to an end
+    };
     enum class Tree { kSakura, kJacaranda };
     struct Avenue {
         Tree tree;
@@ -62,6 +67,10 @@ struct MapPlan {
     std::vector<Spot> spots;
     std::vector<Road> roads;
     std::vector<Lake> lakes;
+    std::vector<Point> river;    // its way from the north to the south. Empty: no river
+    float riverWidth = 40.0f;
+    std::string riverName = "Mekong River";
+    std::vector<Bridge> bridges;
     std::vector<Avenue> avenues;
     std::vector<Field> tulips;
     std::vector<Point> rings;  // flowering trees around these points

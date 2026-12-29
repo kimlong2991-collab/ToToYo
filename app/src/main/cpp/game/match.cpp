@@ -75,6 +75,10 @@ void circleLine(UiRenderer& draw, Point2 middle, float radius, float width, Colo
 
 namespace {
 constexpr std::array<const char*, MatchModels::kLooks> kClothes{"crimson", "angel", "captain", "firemage", "angkor", "angel", "snow", "firemage"};
+Icon vehicleIcon(Vehicle::Kind kind) {
+    return kind == Vehicle::Kind::kCar ? Icon::kCar : kind == Vehicle::Kind::kBoat ? Icon::kBoat : Icon::kMotorcycle;
+}
+
 }  // namespace
 
 std::size_t MatchModels::lookFor(const std::string& outfit) {
@@ -109,6 +113,7 @@ void MatchModels::build(const ModelOf& modelOf) {
     }
     battle.build();
     vehicles.build();
+    doors.build();
     for (std::size_t i = 0; i < kLooks; ++i) {
         // Men in different clothes and hair colors, and women.
         const Item& outfit = kOutfits[std::min(kOutfits.find(kClothes[i]), kOutfits.size() - 1)];
@@ -263,7 +268,9 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     shownHealth_ = Inventory::kFullHealth;
     stepsHeard_ = 0;
     lastTravel_ = Travel::kGround;
-    aimOn_ = throwing_ = tired_ = sprintOn_ = false;
+    aimOn_ = throwing_ = bombOn_ = tired_ = sprintOn_ = false;
+    shake_ = 0.0f;
+    controls_.unlockRun();
     countdown_ = 0;
     sinceKill_ = 100.0f;
     yaw_ = 0.0f;
@@ -307,7 +314,9 @@ void Match::beginFlight() {
     leanTo_ = 0;
     shownHealth_ = Inventory::kFullHealth;
     lastTravel_ = Travel::kPlane;
-    aimOn_ = throwing_ = tired_ = sprintOn_ = false;
+    aimOn_ = throwing_ = bombOn_ = tired_ = sprintOn_ = false;
+    shake_ = 0.0f;
+    controls_.unlockRun();
     yaw_ = player_.heading();
     pitch_ = -0.22f;
     cameraNew_ = true;
@@ -332,12 +341,122 @@ void Match::parkVehicles() {
                                phase_ == Phase::kWaiting ? static_cast<int>(i) : static_cast<int>(random() * static_cast<float>(VehicleModels::kPaints)),
                                places[i].place, places[i].turn);
     }
+    const auto& boats = here().boatPlaces();
+    for (std::size_t i = 0; i < boats.size(); ++i) {
+        vehicles_.emplace_back(Vehicle::Kind::kBoat, static_cast<int>(i), boats[i].place, boats[i].turn);
+    }
+    closeDoors();
+}
+
+void Match::closeDoors() {
+    here().closeDoors();
+    doorTurn_.assign(here().doors().size(), 0.0f);
+    doorHealth_.assign(here().doors().size(), 120.0f);
+    nearDoor_ = -1;
+}
+
+void Match::changeDoor(std::size_t id, DoorState state, Vec3 way, bool tell) {
+    const DoorState now = here().doorState(id);
+    if (now == state || now == DoorState::kBroken) {
+        return;
+    }
+    const Door& door = here().doors()[id];
+    here().setDoor(id, state);
+    if (state == DoorState::kBroken) {
+        battle_.burstDoor(door, way, cues_);
+    } else if (door.other < 0 || static_cast<int>(id) < door.other || here().doorState(static_cast<std::size_t>(door.other)) != state) {
+        // Both leaves together are one sound.
+        cues_.push_back({state == DoorState::kOpen ? Sound::kDoorOpen : Sound::kDoorClose, 0.9f, true, (door.low + door.high) * 0.5f, 14.0f});
+    }
+    if (tell && net_ != nullptr && phase_ == Phase::kPlaying) {
+        NetEvent e;
+        e.kind = NetEvent::kDoor;
+        e.id = static_cast<int>(id);
+        e.flags = static_cast<int>(state);
+        net_->send(e);
+    }
+}
+
+// The button: both leaves open, or both close if nobody stands between them.
+void Match::useDoor() {
+    const auto id = static_cast<std::size_t>(nearDoor_);
+    const Door& door = here().doors()[id];
+    const DoorState to = here().doorState(id) == DoorState::kClosed ? DoorState::kOpen : DoorState::kClosed;
+    const auto blocks = [&](const Door& d, Vec3 feet) {
+        const float dx = std::max({d.low.x - feet.x, 0.0f, feet.x - d.high.x});
+        const float dz = std::max({d.low.z - feet.z, 0.0f, feet.z - d.high.z});
+        return std::hypot(dx, dz) < Player::kRadius + 0.05f && std::fabs(feet.y - d.low.y) < 2.0f;
+    };
+    for (const int leaf : {nearDoor_, door.other}) {
+        if (leaf < 0) {
+            continue;
+        }
+        const Door& d = here().doors()[static_cast<std::size_t>(leaf)];
+        bool busy = to == DoorState::kClosed && blocks(d, player_.position());
+        for (const Bot& bot : bots_.list()) {
+            busy = busy || (to == DoorState::kClosed && bot.alive && bot.there && blocks(d, bot.body.position()));
+        }
+        if (!busy) {
+            changeDoor(static_cast<std::size_t>(leaf), to, {}, true);
+        }
+    }
+}
+
+void Match::updateDoors(float stepSeconds) {
+    const WorldMap& world = here();
+    const float ease = 1.0f - std::exp(-stepSeconds * 9.0f);
+    for (std::size_t i = 0; i < doorTurn_.size(); ++i) {
+        doorTurn_[i] += ((world.doorState(i) == DoorState::kClosed ? 0.0f : 1.0f) - doorTurn_[i]) * ease;
+    }
+    // Shots and explosions.
+    for (const Battle::DoorHit& hit : battle_.takeDoorHits()) {
+        const auto id = static_cast<std::size_t>(hit.door);
+        if (id >= doorHealth_.size() || world.doorState(id) == DoorState::kBroken) {
+            continue;
+        }
+        doorHealth_[id] -= hit.damage;
+        // With real players the phone of the one who shot decides.
+        if (doorHealth_[id] <= 0.0f && (net_ == nullptr || net_->owns(hit.by))) {
+            changeDoor(id, DoorState::kBroken, hit.way, true);
+        }
+    }
+    // Bots open what is in their way.
+    for (std::size_t i = 0; i < bots_.list().size(); ++i) {
+        const Bot& bot = bots_.list()[i];
+        if (!bot.alive || !bot.there || bot.remote || bot.body.travel() != Travel::kGround) {
+            continue;
+        }
+        world.doorsNear(bot.body.position(), 0.95f, &doorsFound_);
+        for (const uint32_t id : doorsFound_) {
+            if (world.doorState(id) == DoorState::kClosed) {
+                changeDoor(id, DoorState::kOpen, {}, true);
+            }
+        }
+    }
+    // The nearest one for the button.
+    nearDoor_ = -1;
+    if (!eliminated_ && onFeet() && driving_ < 0) {
+        const Vec3 at = player_.position();
+        world.doorsNear(at, 2.3f, &doorsFound_);
+        float best = 1e9f;
+        for (const uint32_t id : doorsFound_) {
+            const Door& door = world.doors()[id];
+            const Vec3 to = (door.low + door.high) * 0.5f - at;
+            const float far = std::hypot(to.x, to.z);
+            const float ahead = (to.x * std::sin(yaw_) - to.z * std::cos(yaw_)) / std::max(0.1f, far);
+            if (world.doorState(id) != DoorState::kBroken && (ahead > 0.15f || far < 1.0f) && far < best) {
+                best = far;
+                nearDoor_ = static_cast<int>(id);
+            }
+        }
+    }
 }
 
 void Match::enter(std::size_t vehicle) {
     driving_ = static_cast<int>(vehicle);
     nearVehicle_ = -1;
-    aimOn_ = sprintOn_ = throwing_ = false;
+    aimOn_ = sprintOn_ = throwing_ = bombOn_ = false;
+    controls_.unlockRun();
     leanTo_ = 0;
     battle_.bag().stopHealing();
     sinceLook_ = 10.0f;
@@ -347,7 +466,8 @@ void Match::enter(std::size_t vehicle) {
 void Match::getOut() {
     const Vehicle& vehicle = vehicles_[static_cast<std::size_t>(driving_)];
     const Vehicle::Data& d = vehicle.data();
-    const float speed = std::fabs(vehicle.speed());
+    const bool boat = vehicle.kind() == Vehicle::Kind::kBoat;
+    const float speed = boat ? 0.0f : std::fabs(vehicle.speed());
     const float out = d.halfWidth + Player::kRadius + 0.12f;
     const float behind = d.halfLength + Player::kRadius + 0.12f;
     // Left, right, behind, in front: the first free place. On top if there is none.
@@ -358,7 +478,7 @@ void Match::getOut() {
         to.y = std::max(floor, -Player::kSwimDepth);
         const Vec3 free = here().pushOut(to, Player::kRadius, 1.8f, 0.3f);
         const Vec3 middle = vehicle.position() + Vec3{0.0f, 1.2f, 0.0f};
-        if (std::hypot(free.x - to.x, free.z - to.z) < 0.02f && std::fabs(to.y - vehicle.position().y) < 1.2f &&
+        if (std::hypot(free.x - to.x, free.z - to.z) < 0.02f && std::fabs(to.y - vehicle.position().y) < (boat ? 2.2f : 1.2f) &&
             here().clearPath(middle, to + Vec3{0.0f, 1.0f, 0.0f}, 0.15f) >= 1.0f) {
             place = to;
             break;
@@ -378,7 +498,7 @@ float Match::engineVolume() const {
 }
 
 float Match::enginePitch() const {
-    if (driving_ < 0) {
+    if (driving_ < 0 || onBoat()) {
         return 1.0f;
     }
     // Four gears: the pitch climbs, then falls back at each change.
@@ -390,10 +510,13 @@ float Match::enginePitch() const {
 
 void Match::updateVehicles(float stepSeconds) {
     const bool driver = driving_ >= 0;
+    foamIn_ -= stepSeconds;
+    const bool foams = foamIn_ <= 0.0f;
+    foamIn_ = foams ? 0.055f : foamIn_;
     std::vector<Shield>& shields = battle_.shields();
     shields.clear();
     nearVehicle_ = -1;
-    float nearest = 1.7f;
+    float nearest = 1.9f;
     for (std::size_t i = 0; i < vehicles_.size(); ++i) {
         Vehicle& vehicle = vehicles_[i];
         const bool mine = static_cast<int>(i) == driving_;
@@ -413,6 +536,18 @@ void Match::updateVehicles(float stepSeconds) {
         } else {
             vehicle.update(here(), input, mine, stepSeconds, vehicles_);
         }
+        if (vehicle.kind() == Vehicle::Kind::kBoat && foams && std::fabs(vehicle.speed()) > 2.0f && length(vehicle.position() - camera_.eye) < 90.0f) {
+            // White water at the screw and at both sides of the bow.
+            const float fast = std::min(1.0f, std::fabs(vehicle.speed()) / 15.0f);
+            const Mat4 place = vehicle.matrix();
+            const Vec3 way = vehicle.velocity() * 0.25f;
+            battle_.foam(place.transformPoint({-0.3f, 0.0f, -5.2f}), way, 0.45f + 0.45f * fast);
+            if (fast > 0.35f) {
+                for (const float side : {-1.0f, 1.0f}) {
+                    battle_.foam(place.transformPoint({side * 0.75f, 0.0f, 1.6f}), way + place.transformDirection({side * 1.6f, 0.0f, 0.0f}), 0.18f + 0.22f * fast);
+                }
+            }
+        }
         const float bump = vehicle.takeBump();
         if (bump > 3.5f) {
             cues_.push_back({Sound::kCrash, std::min(1.0f, bump / 14.0f), !mine, vehicle.position()});
@@ -424,9 +559,10 @@ void Match::updateVehicles(float stepSeconds) {
         const Vec3 at = vehicle.position();
         shields.push_back({at + Vec3{0.0f, d.side * 0.5f + 0.12f, 0.0f}, {d.halfWidth * 0.92f, d.side * 0.5f - 0.10f, d.halfLength * 0.96f},
                            vehicle.heading()});
-        if (!driver && !drivenByOther(i) && onFeet() && player_.stance() != Stance::kProne) {
+        const bool swims = vehicle.kind() == Vehicle::Kind::kBoat && player_.travel() == Travel::kSwimming;
+        if (!driver && !drivenByOther(i) && ((onFeet() && player_.stance() != Stance::kProne) || swims)) {
             const float far = std::hypot(player_.position().x - at.x, player_.position().z - at.z) - d.halfLength;
-            if (far < nearest && std::fabs(player_.position().y - at.y) < 1.6f) {
+            if (far < nearest && std::fabs(player_.position().y - at.y) < (vehicle.kind() == Vehicle::Kind::kBoat ? 2.6f : 1.6f)) {
                 nearest = far;
                 nearVehicle_ = static_cast<int>(i);
             }
@@ -641,7 +777,8 @@ void Match::finish(bool won) {
     won_ = won;
     eliminated_ = !won;
     sinceFinished_ = 0.0f;
-    aimOn_ = sprintOn_ = throwing_ = false;
+    aimOn_ = sprintOn_ = throwing_ = bombOn_ = false;
+    controls_.unlockRun();
     leanTo_ = 0;
     if (won) {
         rank_ = 1;
@@ -887,6 +1024,20 @@ bool Match::armsFree() const {
     return onFeet() || (player_.travel() == Travel::kSwimming && battle_.bag().gun() == kHarpoonId);
 }
 
+float Match::natureVolume() const {
+    const float high = seen().heightOverGround(here());
+    return std::clamp(1.0f - high / 45.0f, 0.0f, 1.0f) * (driving() != nullptr ? 0.35f : 1.0f);
+}
+
+float Match::riverVolume() const {
+    if (!here().hasRiver()) {
+        return 0.0f;
+    }
+    const Vec3 at = seen().position();
+    const float far = std::max(0.0f, here().riverDistance(at.x, at.z) - here().riverWidth() * 0.5f) + std::max(0.0f, at.y - 4.0f);
+    return std::clamp(1.0f - far / 34.0f, 0.0f, 1.0f);
+}
+
 float Match::windVolume() const {
     switch (player_.travel()) {
         case Travel::kFalling: return 1.0f;
@@ -896,10 +1047,10 @@ float Match::windVolume() const {
     }
 }
 
-void Match::hear(Vec3 place, float* volume, float* side) const {
+void Match::hear(Vec3 place, float reach, float* volume, float* side) const {
     const Vec3 way = place - camera_.eye;
     const float distance = length(way);
-    *volume = 1.0f / (1.0f + distance * distance / 700.0f);
+    *volume = 1.0f / (1.0f + distance * distance / (reach * reach));
     const Vec3 right{std::cos(yaw_), 0.0f, std::sin(yaw_)};
     *side = distance > 0.5f ? 0.75f * dot(way, right) / distance : 0.0f;
 }
@@ -938,6 +1089,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         if (nearVehicle_ >= 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kDrive));
         }
+        if (nearDoor_ >= 0) {
+            buttons.push_back(layout_.place(ui, MatchButton::kDoor));
+        }
         if (aimOn_ && isLarge(bag.current()) && bag.bestSight() > 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kZoom));
         }
@@ -959,6 +1113,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         if (armsFree()) {
             buttons.push_back(layout_.place(ui, MatchButton::kFire));
             buttons.push_back(layout_.place(ui, MatchButton::kReload));
+        }
+        if (nearVehicle_ >= 0) {
+            buttons.push_back(layout_.place(ui, MatchButton::kDrive));
         }
         for (std::size_t i = 0; i < 2; ++i) {
             const Rect box = weaponBox(ui, i);
@@ -1018,6 +1175,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         sinceFinished_ += stepSeconds;
     }
     updateRadar(stepSeconds);
+    updateDoors(stepSeconds);
     if (eliminated_) {
         // Lies still while the others play on.
         if (!watching()) {
@@ -1059,6 +1217,10 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         enter(static_cast<std::size_t>(nearVehicle_));
     }
 
+    if (nearDoor_ >= 0 && controls_.pressed(MatchButton::kDoor)) {
+        useDoor();
+    }
+
     PlayerInput input;
     input.moveX = controls_.moveX();
     input.moveY = controls_.moveY();
@@ -1085,6 +1247,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     if (input.crouch || input.prone || firing) {
         sprintOn_ = false;
     }
+    if (input.prone || driving_ >= 0 || player_.travel() == Travel::kGliding || player_.travel() == Travel::kFalling) {
+        controls_.unlockRun();
+    }
     if (controls_.pressed(MatchButton::kAim)) {
         aimOn_ = !aimOn_;
         sprintOn_ = false;
@@ -1096,7 +1261,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     if (input.sprint || input.jump || !onFeet() || player_.stance() == Stance::kProne) {
         leanTo_ = 0;
     }
-    lean_ += (static_cast<float>(leanTo_) - lean_) * std::min(1.0f, stepSeconds * 13.0f);
+    lean_ += (static_cast<float>(leanTo_) - lean_) * std::min(1.0f, stepSeconds * 21.0f);
     input.face = input.face || leanTo_ != 0;
     input.slow = (bag.healing() ? 0.40f : aimOn_ || leanTo_ != 0 ? 0.62f : 1.0f) * bag.data().walk;
     if (battle_.charge() > 0.0f) {
@@ -1169,6 +1334,9 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.held = isLarge(bag.current())         ? HeroPose::Held::kRifle
                  : bag.current() == Slot::kSide ? HeroPose::Held::kPistol
                                                     : HeroPose::Held::kNothing;
+    if (bombOn_) {
+        hands.held = HeroPose::Held::kNothing;
+    }
     hands.aiming = hands.held != HeroPose::Held::kNothing && !player_.sprinting() &&
                    (firing || aimOn_ || sinceShot_ < 0.7f || battle_.charge() > 0.0f);
     hands.gun = bag.gun();
@@ -1180,7 +1348,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.reloadStyle = reloadStyle_;
     hands.sight = bag.sight();
     if (const Vehicle* vehicle = driving()) {
-        hands.driving = vehicle->kind() == Vehicle::Kind::kCar ? 1 : 2;
+        hands.driving = vehicle->kind() == Vehicle::Kind::kCar ? 1 : vehicle->kind() == Vehicle::Kind::kBoat ? 3 : 2;
         hands.steer = vehicle->steer();
     }
     hands.rifleOnBack = bag.backGun() >= 0;
@@ -1255,6 +1423,33 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     updateCamera(stepSeconds);
 }
 
+// Steps of others nearby, and glass that somebody jumps through.
+void Match::hearSteps() {
+    const auto& list = bots_.list();
+    botSteps_.resize(list.size(), 0);
+    const Vec3 ear = seen().position();
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const Bot& bot = list[i];
+        const Vec3 at = bot.body.position();
+        const float far = length(at - ear);
+        if (!bot.alive || !bot.there || far > 60.0f) {
+            continue;
+        }
+        if (bot.body.travel() == Travel::kAir || at.y - here().groundAt(at.x, at.z) > 0.9f) {
+            battle_.touchGlass(here(), at + Vec3{0.0f, 1.0f, 0.0f}, 0.42f, bot.body.velocity(), cues_);
+        }
+        const int steps = bot.motion.steps();
+        if (steps != botSteps_[i] && far < 32.0f && bot.body.travel() == Travel::kGround && bot.body.stance() == Stance::kStand && static_cast<int>(i) + 1 != watched_) {
+            const bool hard = at.y > here().groundAt(at.x, at.z) + 0.03f;
+            cues_.push_back({at.y < -0.02f ? Sound::kStepWater : hard ? Sound::kStepHard : Sound::kStepGrass, 0.25f + 0.06f * bot.body.speed(), true, at, 9.0f});
+        }
+        botSteps_[i] = steps;
+    }
+    if (!eliminated_ && player_.travel() != Travel::kPlane && player_.travel() != Travel::kDriving) {
+        battle_.touchGlass(here(), player_.position() + Vec3{0.0f, 1.0f, 0.0f}, 0.42f, player_.velocity(), cues_);
+    }
+}
+
 void Match::updateBattle(float stepSeconds) {
     const Inventory& bag = battle_.bag();
     BattleInput input;
@@ -1267,10 +1462,27 @@ void Match::updateBattle(float stepSeconds) {
     input.scoped = scoped();
     input.reload = controls_.pressed(MatchButton::kReload);
     input.heal = controls_.pressed(MatchButton::kMedkit);
-    const bool holding = controls_.held(MatchButton::kGrenade) || controls_.pressed(MatchButton::kGrenade);
-    input.holdGrenade = holding;
-    input.throwGrenade = throwing_ && !holding;
-    throwing_ = holding && bag.grenades() > 0;
+    // The grenade button takes one into the hand or puts it back. Then fire throws it: a short touch drops it
+    // near, a long one throws it far.
+    if (alive && controls_.pressed(MatchButton::kGrenade)) {
+        bombOn_ = !bombOn_ && bag.grenades() > 0;
+        bombPower_ = 0.0f;
+        throwing_ = false;
+        cues_.push_back({Sound::kSwitch, 0.7f, false, {}});
+    }
+    if (!alive || bag.grenades() == 0 || !armsFree()) {
+        bombOn_ = throwing_ = false;
+    }
+    if (bombOn_) {
+        constexpr float kFullThrow = 1.15f;  // seconds until it goes as far as possible
+        const bool holding = input.fire;
+        bombPower_ = holding && throwing_ ? std::min(1.0f, bombPower_ + stepSeconds / kFullThrow) : holding ? 0.10f : bombPower_;
+        input.holdGrenade = holding;
+        input.throwGrenade = throwing_ && !holding;
+        input.throwPower = bombPower_;
+        throwing_ = holding;
+        input.fire = input.fireNew = input.reload = false;
+    }
     constexpr MatchButton kSlots[] = {MatchButton::kRifle, MatchButton::kRifle2, MatchButton::kPistol, MatchButton::kFists};
     for (int i = 0; i < static_cast<int>(kSlotCount); ++i) {
         if (controls_.pressed(kSlots[i])) {
@@ -1280,6 +1492,7 @@ void Match::updateBattle(float stepSeconds) {
             } else {
                 input.select = i;
             }
+            bombOn_ = throwing_ = false;
         }
     }
     for (int i = 0; i < static_cast<int>(Battle::kMostNearby); ++i) {
@@ -1307,6 +1520,8 @@ void Match::updateBattle(float stepSeconds) {
     input.speed = player_.speed();
     input.steady = player_.stance() == Stance::kStand ? 1.0f : player_.stance() == Stance::kCrouch ? 0.72f : 0.50f;
     battle_.update(here(), input, stepSeconds, cues_);
+    shake_ = std::max(shake_ * std::exp(-stepSeconds * 4.2f), battle_.shake());
+    hearSteps();
 
     sinceShot_ = battle_.shot() || battle_.punched() || battle_.thrown() ? 0.0f : sinceShot_ + stepSeconds;
     pitch_ = std::clamp(pitch_ + battle_.kickUp(), -1.25f, 0.95f);
@@ -1341,8 +1556,8 @@ void Match::updateCamera(float stepSeconds) {
         case Travel::kGliding: reach = 10.0f; height = 3.0f; shoulder = 0.0f; break;
         case Travel::kSwimming: reach = 3.0f; height = 1.70f; break;
         case Travel::kDriving:
-            reach = driving()->kind() == Vehicle::Kind::kCar ? 5.6f : 3.9f;
-            height = driving()->kind() == Vehicle::Kind::kCar ? 2.25f : 2.05f;
+            reach = onBoat() ? 5.4f : driving()->kind() == Vehicle::Kind::kCar ? 5.6f : 3.9f;
+            height = onBoat() ? 2.75f : driving()->kind() == Vehicle::Kind::kCar ? 2.25f : 2.05f;
             shoulder = 0.0f;
             break;
         default:
@@ -1434,6 +1649,12 @@ void Match::updateCamera(float stepSeconds) {
     camera_.eye = over - look * cameraReach_;
     camera_.eye.y = std::max(camera_.eye.y, 0.45f);  // stays above the sea
     camera_.target = camera_.eye + look * 10.0f;
+    if (shake_ > 0.01f) {
+        // The ground trembles after an explosion.
+        const float t = played_ + static_cast<float>(stepsHeard_);
+        const float s = shake_ * shake_;
+        camera_.target = camera_.target + side * (s * 0.55f * std::sin(t * 61.0f)) + Vec3{0.0f, s * 0.65f * std::sin(t * 73.0f + 1.0f), 0.0f};
+    }
     cameraNew_ = false;
 }
 
@@ -1463,7 +1684,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
             const float far = length(mark.place - camera_.eye) / zoom();
             if (!models.haunted.empty() && renderer.sees(mark.place + Vec3{0.0f, 28.0f, 0.0f}, mark.radius) && !(renderer.drawingShadows() && far > 190.0f)) {
                 constexpr float kFine[] = {28.0f, 70.0f, 140.0f};
-                const float size = models.haunted.model().height / 1.78f;  // the loader makes everything as high as a hero
+                const float size = models.haunted.model().height / 1.78f * mark.scale;  // the loader makes everything as high as a hero
                 models.haunted.draw(renderer, Mat4::translation(mark.place) * Mat4::rotationY(mark.turn) * Mat4::scaling({size, size, size}), character::Action::kIdle,
                                     character::Action::kIdle, 1.0f, seconds, renderer.drawingShadows() || far > kFine[renderer.quality()] ? 1 : 0);
             }
@@ -1474,10 +1695,17 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         drawAirdrops(renderer, models, true);
         for (const Vehicle& vehicle : vehicles_) {
             const float far = length(vehicle.position() - camera_.eye) / zoom();
-            if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
+            if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, vehicle.kind() == Vehicle::Kind::kBoat ? 5.0f : 2.6f)) {
                 // Only the own vehicle carries the finish of the player.
-                const Finish* finish = &vehicle == driving() ? skins_.rides[vehicle.kind() == Vehicle::Kind::kCar ? 0 : 1] : nullptr;
+                const Finish* finish = &vehicle == driving() && vehicle.kind() != Vehicle::Kind::kBoat ? skins_.rides[vehicle.kind() == Vehicle::Kind::kCar ? 0 : 1] : nullptr;
                 models.vehicles.draw(renderer, vehicle, finish);
+            }
+        }
+        const float doorsSeen = (renderer.drawingShadows() ? 24.0f : renderer.quality() == 0 ? 55.0f : 95.0f) * zoom();
+        for (std::size_t i = 0; i < doorTurn_.size(); ++i) {
+            const Door& door = here().doors()[i];
+            if (length(door.hinge - camera_.eye) < doorsSeen && renderer.sees(door.hinge + Vec3{0.0f, 1.2f, 0.0f}, 2.6f) && renderer.seesThing(door.hinge + Vec3{0.0f, 1.2f, 0.0f}, 2.2f)) {
+                models.doors.draw(renderer, door, here().doorState(i), doorTurn_[i]);
             }
         }
         if (phase_ == Phase::kWaiting) {
@@ -1514,11 +1742,10 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     renderer.sky(skyTexture);
     drawShotLights(renderer);
     drawPetals(renderer);
-    renderer.drawSparks();
     if (renderer.quality() == 0) {
         // Without real shadows, vehicles need a dark spot too.
         for (const Vehicle& vehicle : vehicles_) {
-            if (vehicle.onGround() && length(vehicle.position() - camera_.eye) < 70.0f) {
+            if (vehicle.kind() != Vehicle::Kind::kBoat && vehicle.onGround() && length(vehicle.position() - camera_.eye) < 70.0f) {
                 renderer.groundShadow(vehicle.position() + Vec3{0.0f, 0.05f, 0.0f}, vehicle.data().halfLength * 0.85f,
                                       here().groundNormalAt(vehicle.position().x, vehicle.position().z));
             }
@@ -1532,7 +1759,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         const Vec3 normal = open ? here().groundNormalAt(at.x, at.z) : Vec3{0.0f, 1.0f, 0.0f};
         renderer.groundShadow({at.x, floor + 0.04f, at.z}, spot, normal);
     }
-    view.drawGlass(renderer, camera_.eye);
+    view.drawGlass(renderer, camera_.eye, battle_.brokenGlass());
     for (const Vehicle& vehicle : vehicles_) {
         if (length(vehicle.position() - camera_.eye) < 60.0f && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, 2.6f)) {
             models.vehicles.drawGlass(renderer, vehicle);
@@ -1542,6 +1769,9 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         drawAirdrops(renderer, models, false);
         drawZone(renderer, models, seconds);
     }
+    // After the windows, so smoke covers them.
+    battle_.drawFire(renderer);
+    renderer.drawSparks();
     battle_.drawEffects(renderer, models.battle, camera_.eye, seconds);
     drawComet(renderer, models, player_, dropStyle_, seconds);
     for (const Bot& bot : bots_.list()) {
@@ -2065,7 +2295,7 @@ void Match::drawRadar(Ui& ui, float x, float y, float radius, float reach) const
         const float dx = (vehicles_[i].position().x - at.x) / reach * radius;
         const float dy = (vehicles_[i].position().z - at.z) / reach * radius;
         if (static_cast<int>(i) != driving_ && std::hypot(dx, dy) < radius - 13.0f) {
-            draw.icon(vehicles_[i].kind() == Vehicle::Kind::kCar ? Icon::kCar : Icon::kMotorcycle, x + dx, y + dy, 21.0f, colors::kWhite);
+            draw.icon(vehicleIcon(vehicles_[i].kind()), x + dx, y + dy, 21.0f, colors::kWhite);
         }
     }
     for (const Airdrops::Drop& drop : airdrops_.list()) {
@@ -2168,6 +2398,12 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
         ui.draw().panel({p.x - 6.0f, p.y - 6.0f, 12.0f, 12.0f},
                         {colors::kGold, colors::kGold, colors::kInk, 2.0f, 6.0f, 0.0f});
     }
+    if (here().hasRiver()) {
+        const auto& flow = here().plan().river;
+        const MapPlan::Point at = flow[flow.size() * 3 / 4];
+        const Point2 p = on(at.x, at.z);
+        ui.title(here().plan().riverName, p.x, p.y, 21.0f, rgb(0x9FDCFF));
+    }
     if (!waiting) {
         const auto inside = [&rect](Point2 q) { return rect.contains(q); };
         const float scale = rect.w * 0.5f / kShown;
@@ -2194,7 +2430,7 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
     for (std::size_t i = 0; i < vehicles_.size(); ++i) {
         if (static_cast<int>(i) != driving_) {
             const Point2 q = on(vehicles_[i].position().x, vehicles_[i].position().z);
-            ui.draw().icon(vehicles_[i].kind() == Vehicle::Kind::kCar ? Icon::kCar : Icon::kMotorcycle, q.x, q.y, 24.0f, colors::kWhite);
+            ui.draw().icon(vehicleIcon(vehicles_[i].kind()), q.x, q.y, 24.0f, colors::kWhite);
         }
     }
     for (const Airdrops::Drop& drop : airdrops_.list()) {
@@ -2785,6 +3021,75 @@ void Match::drawTeam(Ui& ui, const SceneRenderer& renderer) const {
     }
 }
 
+// Above the stick: a lock that keeps the player running.
+void Match::drawRunLock(Ui& ui) const {
+    const bool locked = controls_.runLocked();
+    if ((!locked && !controls_.nearLock()) || (!onFeet() && player_.travel() != Travel::kSwimming)) {
+        return;
+    }
+    UiRenderer& draw = ui.draw();
+    const Point2 at = controls_.lockCenter();
+    const float r = controls_.stickRadius();
+    const bool on = locked || controls_.onLock();
+    const float beat = 0.5f + 0.5f * std::sin(played_ * 7.0f);
+    const Color light = on ? colors::kGoldLight : colors::kWhite;
+    if (!on) {
+        // Arrows from the stick up to the lock.
+        for (int i = 0; i < 3; ++i) {
+            const float y = at.y + r * (0.95f - 0.24f * static_cast<float>(i));
+            const float run = std::fmod(played_ * 3.0f + static_cast<float>(i) * -0.33f + 3.0f, 1.0f);
+            const Color c = light.withAlpha(0.35f + 0.55f * (1.0f - run));
+            draw.polygon({{at.x, y - 9.0f}, {at.x - 17.0f, y + 6.0f}, {at.x - 17.0f, y + 14.0f}, {at.x, y - 1.0f}}, c);
+            draw.polygon({{at.x, y - 9.0f}, {at.x, y - 1.0f}, {at.x + 17.0f, y + 14.0f}, {at.x + 17.0f, y + 6.0f}}, c);
+        }
+    }
+    const float k = r * (on ? 0.50f : 0.44f);
+    const Rect circle{at.x - k, at.y - k, k * 2.0f, k * 2.0f};
+    if (on) {
+        draw.glow(circle, colors::kGold.withAlpha(0.35f + 0.25f * beat), 26.0f, k);
+    }
+    const Color fill = on ? Color{120, 84, 10, 215} : Color{9, 16, 44, 180};
+    draw.panel(circle, {fill, fill, light, on ? 4.0f : 3.0f, k, 0.0f});
+    draw.icon(locked ? Icon::kRun : Icon::kLock, at.x, at.y, k * 1.2f, light);
+    if (on) {
+        ui.title(locked ? "RUN LOCKED" : "LET GO TO LOCK", at.x, at.y + k + 20.0f, 21.0f, light);
+    }
+    if (locked) {
+        draw.icon(Icon::kLock, at.x + k * 0.75f, at.y + k * 0.70f, k * 0.72f, colors::kGoldLight);
+        ui.label("touch the stick to stop", controls_.stickCenter().x, controls_.stickCenter().y + r + 18.0f, 19.0f, colors::kWhite, Align::kCenter);
+    }
+}
+
+// Around the fire button: how far the grenade will go.
+void Match::drawBombPower(Ui& ui) const {
+    if (!bombOn_) {
+        return;
+    }
+    UiRenderer& draw = ui.draw();
+    for (const MatchControls::Button& button : controls_.buttons()) {
+        if (button.id != MatchButton::kFire) {
+            continue;
+        }
+        const float r = button.radius + 13.0f;
+        constexpr int kParts = 40;
+        const float part = throwing_ ? bombPower_ : 0.0f;
+        for (int i = 0; i < kParts; ++i) {
+            const float a = (static_cast<float>(i) + 0.08f) / kParts * 2.0f * kPi;
+            const float b = (static_cast<float>(i) + 0.92f) / kParts * 2.0f * kPi;
+            const bool full = static_cast<float>(i) < part * kParts;
+            const float t = static_cast<float>(i) / kParts;
+            const Color color = full ? mix(rgb(0x7CFF9E), rgb(0xFF4A2A), t) : Color{9, 16, 44, 130};
+            const auto on = [&](float angle, float radius) { return Point2{button.x + std::sin(angle) * radius, button.y - std::cos(angle) * radius}; };
+            draw.quad({on(a, r - 6.0f), on(b, r - 6.0f), on(b, r + 6.0f), on(a, r + 6.0f)}, {color, color, color, color});
+        }
+        if (throwing_ && battle_.throwReach() > 0.0f) {
+            ui.title(std::to_string(static_cast<int>(battle_.throwReach() + 0.5f)) + " m", button.x, button.y - r - 30.0f, 34.0f, colors::kGoldLight);
+        } else {
+            ui.title("HOLD: THROW FAR", button.x, button.y - r - 24.0f, 21.0f, colors::kWhite);
+        }
+    }
+}
+
 // Next to the small map: how the own team is doing.
 void Match::drawTeamList(Ui& ui) const {
     if (teamSize_ < 2) {
@@ -2913,13 +3218,19 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                 on = player_.stance() == Stance::kProne;
                 break;
             case MatchButton::kSprint:
+                if (controls_.nearLock() || controls_.runLocked()) {
+                    continue;  // the lock is there now
+                }
                 icon = Icon::kRun;
                 on = sprintOn_ || controls_.wantsSprint();
                 break;
             case MatchButton::kAct: icon = Icon::kParachute; on = true; break;
             case MatchButton::kDrive:
-                icon = nearVehicle_ >= 0 && vehicles_[static_cast<std::size_t>(nearVehicle_)].kind() == Vehicle::Kind::kMotorcycle
-                           ? Icon::kMotorcycle : Icon::kCar;
+                icon = nearVehicle_ >= 0 ? vehicleIcon(vehicles_[static_cast<std::size_t>(nearVehicle_)].kind()) : Icon::kCar;
+                on = true;
+                break;
+            case MatchButton::kDoor:
+                icon = Icon::kDoor;
                 on = true;
                 break;
             case MatchButton::kExit: icon = Icon::kExit; break;
@@ -2941,6 +3252,11 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kFireLeft:
                 icon = bag.fists() ? Icon::kFist : bag.current() == Slot::kMelee ? Icon::kSword : Icon::kBullet;
                 iconSize = 1.0f;
+                if (bombOn_) {
+                    icon = Icon::kGrenade;
+                    iconSize = 1.15f;
+                    on = true;
+                }
                 break;
             case MatchButton::kAim:
                 icon = Icon::kAim;
@@ -2953,6 +3269,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                 break;
             case MatchButton::kGrenade:
                 icon = Icon::kGrenade;
+                on = bombOn_;
                 count = bag.grenades();
                 break;
             case MatchButton::kMedkit:
@@ -3003,7 +3320,10 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
                      count > 0 ? colors::kGoldLight : colors::kSoft, Align::kCenter);
         }
         if (button.id == MatchButton::kDrive) {
-            ui.title("DRIVE", button.x, button.y + r + 20.0f, 28.0f, colors::kGoldLight);
+            ui.title(nearVehicle_ >= 0 && vehicles_[static_cast<std::size_t>(nearVehicle_)].kind() == Vehicle::Kind::kBoat ? "BOAT" : "DRIVE", button.x, button.y + r + 20.0f, 28.0f, colors::kGoldLight);
+        }
+        if (button.id == MatchButton::kDoor && nearDoor_ >= 0) {
+            ui.title(here().doorState(static_cast<std::size_t>(nearDoor_)) == DoorState::kClosed ? "OPEN" : "CLOSE", button.x, button.y - r - 16.0f, 26.0f, colors::kGoldLight);
         }
         if (button.id == MatchButton::kZoom) {
             ui.title(std::to_string(static_cast<int>(Inventory::kZooms[bag.sight()])) + "x", button.x, button.y - r - 14.0f, 26.0f, colors::kGoldLight);
@@ -3014,6 +3334,8 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         }
     }
 
+    drawRunLock(ui);
+    drawBombPower(ui);
     const float middle = ui.width() * 0.5f;
     if (player_.travel() == Travel::kPlane) {
         ui.title(canJumpOut() ? "Tap JUMP for your star drop" : "Flying to the island...", middle,

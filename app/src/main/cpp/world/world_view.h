@@ -26,7 +26,8 @@ public:
     // zoom: how much a scope enlarges. Things far away then need more detail.
     void draw(SceneRenderer& renderer, Vec3 eye, float zoom = 1.0f) const;
     // Window panes nearby. Call after everything solid and the sky.
-    void drawGlass(SceneRenderer& renderer, Vec3 eye) const;
+    // broken: for every pane of the map 1 if it is gone. May be empty.
+    void drawGlass(SceneRenderer& renderer, Vec3 eye, const std::vector<uint8_t>& broken) const;
     const GroundPictures& ground() const { return ground_; }
     // Picture of the whole island from above, north up. It covers the full map size.
     GLuint mapPicture() const { return mapPicture_; }
@@ -46,6 +47,13 @@ private:
         Mesh things;
         Mesh thingsFar;
         Mesh glass;
+        Mesh splinters;  // what is left in the frame of a broken pane
+        struct Pane {
+            uint32_t id = 0;
+            GLsizei first = 0, count = 0;            // in glass
+            GLsizei firstLeft = 0, countLeft = 0;    // in splinters
+        };
+        std::vector<Pane> panes;
         Mesh flowers;
         Mesh flowersFar;
         Vec3 center;
@@ -65,6 +73,8 @@ private:
     // Work lists. They keep their memory from picture to picture.
     mutable std::vector<std::pair<float, const Wall*>> walls_;
     mutable std::vector<std::pair<float, const Piece*>> order_;
+    mutable std::vector<std::pair<GLsizei, GLsizei>> ranges_;
+    mutable std::vector<std::pair<GLsizei, GLsizei>> splinters_;
     GLuint mapPicture_ = 0;
     GroundPictures ground_;
     std::vector<float> heights_;

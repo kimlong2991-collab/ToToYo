@@ -7,7 +7,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
-pub const FIRST_REVISION: i64 = 100_000; // always newer than an update from GitHub
+pub const FIRST_REVISION: i64 = 100_000; // always newer than the updates that once came from GitHub
 
 /// The app does not start without these files. The same names are in needed.txt of the app.
 pub const NEEDED: [&str; 8] = ["textures.bin", "sounds.bin", "characters/angkor.glb", "characters/female.glb", "characters/mage.glb", "models/haunted.glb", "pictures/ranks.png", "pictures/icons.png"];
@@ -391,7 +391,8 @@ mod tests {
     fn knows_what_the_app_needs() {
         if let Ok(list) = fs::read_to_string("../app/src/main/assets/needed.txt") {
             assert_eq!(list.split_whitespace().collect::<Vec<_>>(), NEEDED);
-            for name in NEEDED {
+            // The game data itself is only in the server zip, not in the repo.
+            for name in NEEDED.iter().filter(|_| Path::new("../content").is_dir()) {
                 assert!(Path::new("../content").join(name).is_file(), "{}", name);
             }
         }

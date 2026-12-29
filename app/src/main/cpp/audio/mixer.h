@@ -20,7 +20,8 @@ public:
     bool loaded() const { return !samples_.empty(); }
 
     // side goes from -1 (left) to 1 (right). pitch 1 is the normal speed.
-    void play(Sound sound, float volume = 1.0f, float side = 0.0f, float pitch = 1.0f);
+    // clear goes from 0 (dull, like from far away) to 1.
+    void play(Sound sound, float volume = 1.0f, float side = 0.0f, float pitch = 1.0f, float clear = 1.0f);
     // Sets how loud a repeating sound is. It starts, changes and ends softly.
     void repeat(Sound sound, float volume, float pitch = 1.0f);
     void setVolume(float volume) { volume_.store(volume, std::memory_order_relaxed); }
@@ -39,6 +40,7 @@ private:
         float volume = 0.0f;
         float side = 0.0f;
         float pitch = 1.0f;
+        float clear = 1.0f;
     };
     struct Voice {
         const Clip* clip = nullptr;
@@ -46,6 +48,8 @@ private:
         double speed = 1.0;
         float left = 0.0f;
         float right = 0.0f;
+        float clear = 1.0f;  // part of a new sample that gets through
+        float held = 0.0f;
     };
     struct Loop {
         double at = 0.0;

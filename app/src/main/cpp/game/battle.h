@@ -88,6 +88,10 @@ struct BattleModels {
     Mesh scar;                   // the mark of a bullet: a chrome ring around the hole
     Mesh round;                  // a bullet of chrome
     Mesh shock;                  // ring of air in front of a strong gun
+    Mesh splinter;               // a piece of glass
+    Mesh rubble;
+    Mesh plank;
+    Mesh burn;                   // soot on the ground
     Mesh spark;
     Mesh fire;
     Mesh smoke;
@@ -106,6 +110,7 @@ struct BattleInput {
     bool heal = false;
     bool holdGrenade = false;
     bool throwGrenade = false;
+    float throwPower = 0.65f;  // 0 drops it before the feet, 1 throws as far as possible
     int select = -1;       // a Slot
     int pick = -1;         // a place in nearby()
     // Where the player is.
@@ -134,6 +139,7 @@ public:
         int gun = -1;  // -1: a grenade
         Vec3 from;
         Vec3 way;
+        float power = 1.0f;  // of a throw
     };
     std::vector<Deed> takeDeeds() { return std::exchange(deeds_, {}); }
     // Places in loot() that changed.
@@ -148,6 +154,7 @@ public:
                 std::vector<SoundCue>& cues);
     void draw(SceneRenderer& renderer, const BattleModels& models, Vec3 eye, float seconds,
               std::size_t packDesign) const;
+    void drawFire(SceneRenderer& renderer) const;
     // Things on their way to the player, whose chest is given.
     void drawFlying(SceneRenderer& renderer, const BattleModels& models, Vec3 chest,
                     std::size_t packDesign) const;
@@ -163,7 +170,29 @@ public:
     // A shot or blow of a bot with a gun from kGuns. Returns true if it hit somebody at once.
     bool shoot(const WorldMap& world, int by, int gun, Vec3 from, Vec3 way, Vec3 muzzle,
                std::vector<SoundCue>& cues);
-    void throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues);
+    void throwGrenade(int by, Vec3 from, Vec3 look, std::vector<SoundCue>& cues, float power = kUsualThrow);
+    static constexpr float kUsualThrow = 0.65f;
+    // For every pane of the map 1 if it is broken.
+    const std::vector<uint8_t>& brokenGlass() const { return broken_; }
+    std::size_t panesBroken() const { return panesBroken_; }
+    // Shots, blows and explosions that met a door since the last call.
+    struct DoorHit {
+        int door = 0;
+        int by = 0;
+        float damage = 0.0f;
+        Vec3 way;
+    };
+    std::vector<DoorHit> takeDoorHits() { return std::exchange(doorHits_, {}); }
+    // Boards fly away from a door.
+    void burstDoor(const Door& door, Vec3 way, std::vector<SoundCue>& cues);
+    // White water behind a boat.
+    void foam(Vec3 place, Vec3 way, float size);
+    // Somebody jumps through a window.
+    void touchGlass(const WorldMap& world, Vec3 place, float radius, Vec3 way, std::vector<SoundCue>& cues);
+    // How strong the ground shakes where the player is, from explosions of this frame.
+    float shake() const { return shake_; }
+    // Where a grenade in the hand would come down, in meters from the player. 0: nothing is in the hand.
+    float throwReach() const { return throwReach_; }
     // Takes something from the ground into a bag. Returns how much was taken.
     int give(std::size_t id, Inventory* bag);
     void spill(Loot loot, int amount, Vec3 place, int gun = -1) {
@@ -303,7 +332,8 @@ private:
     void sparks(const Touch& touch, Vec3 place, Vec3 way);
 
     struct Puff {
-        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow, kHaze, kChip, kShock };
+        enum class Kind { kDust, kSpark, kFire, kSmoke, kFlash, kGlow, kHaze, kChip, kShock,
+                          kBlast, kRing, kEmber, kGlass, kRubble, kPlank };
         Kind kind = Kind::kDust;
         Vec3 place;
         Vec3 velocity;
@@ -312,6 +342,8 @@ private:
         float life = 0.3f;
         float turn = 0.0f;
         Tint tint = Tint::kGold;
+        float heat = 0.0f;   // of fire at its beginning
+        float shade = 0.3f;  // brightness of smoke
     };
 
     // Empty cases that fly out of the weapon, fall and lie on the ground for a while.
@@ -331,10 +363,14 @@ private:
         float turn = 0.0f;
         float size = 1.0f;
         float age = 0.0f;
+        bool burnt = false;  // the ground after an explosion
     };
 
     float aimsAt_ = 0.0f;
-    static Vec3 throwVelocity(Vec3 look);
+    static Vec3 throwVelocity(Vec3 look, float power);
+    void shatter(const WorldMap& world, uint32_t pane, Vec3 way, std::vector<SoundCue>& cues);
+    // Breaks the glass on a straight way.
+    void smash(const WorldMap& world, Vec3 from, Vec3 way, float range, std::vector<SoundCue>& cues);
     // Moves one step. Returns true if it touched something hard.
     static bool fly(const WorldMap& world, Vec3* place, Vec3* velocity, float step);
 
@@ -383,6 +419,13 @@ private:
     std::vector<Number> numbers_;
     std::vector<Note> notes_;
     std::vector<Vec3> arc_;  // way of a grenade that is about to be thrown
+    std::vector<uint8_t> broken_;
+    std::vector<DoorHit> doorHits_;
+    std::vector<uint32_t> doorsFound_;  // keeps its memory
+    std::vector<WorldMap::PaneHit> paneHits_;  // keeps its memory
+    std::size_t panesBroken_ = 0;
+    float shake_ = 0.0f;
+    float throwReach_ = 0.0f;
     uint32_t random_ = 1;
     float charge_ = 0.0f;
     float pending_ = 0.0f;  // a touch waits for a moment until the gun is ready

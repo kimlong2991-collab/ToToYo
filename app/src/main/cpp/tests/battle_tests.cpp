@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -338,6 +339,92 @@ void grenadesExplodeOnce(const WorldMap& world) {
     }
 }
 
+// The longer the finger waits, the farther the grenade flies.
+void powerThrowsFarther(const WorldMap& range) {
+    float before = 0.0f;
+    for (const float power : {0.0f, 0.35f, 0.65f, 1.0f}) {
+        Battle battle;
+        battle.start(range, 5);
+        std::vector<SoundCue> cues;
+        BattleInput input;
+        input.feet = {0.0f, range.floorAt(0.0f, 20.0f, 0.3f, 50.0f), 20.0f};
+        input.eye = input.feet + Vec3{0.0f, 1.55f, 0.0f};
+        input.chest = input.feet + Vec3{0.0f, 1.25f, 0.0f};
+        input.look = normalize({0.0f, 0.05f, -1.0f});
+        battle.bag().take(Loot::kGrenade, 1);
+        input.throwPower = power;
+        input.holdGrenade = true;
+        battle.update(range, input, 1.0f / 60.0f, cues);
+        const float reach = battle.throwReach();
+        CHECK(reach > before + 2.0f);
+        before = reach;
+        input.holdGrenade = false;
+        input.throwGrenade = true;
+        battle.update(range, input, 1.0f / 60.0f, cues);
+        CHECK(battle.bag().grenades() == 0);
+        const auto deeds = battle.takeDeeds();
+        CHECK(!deeds.empty() && deeds.back().gun == -1);
+        if (!deeds.empty()) {
+            CHECK_NEAR(deeds.back().power, power);
+        }
+    }
+    CHECK(before > 20.0f && before < 60.0f);
+}
+
+// Shots at a door are told to the match, and an explosion hits all doors near it.
+void shotsMeetDoors(const WorldMap& world) {
+    world.closeDoors();
+    Battle battle;
+    battle.start(world, 5);
+    std::vector<SoundCue> cues;
+    const Door& d = world.doors()[0];
+    const Vec3 middle = (d.low + d.high) * 0.5f;
+    const Vec3 way = d.high.x - d.low.x > d.high.z - d.low.z ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{1.0f, 0.0f, 0.0f};
+    battle.shoot(world, 1, 1, middle - way * 0.6f, way, middle - way * 0.6f, cues);
+    auto hits = battle.takeDoorHits();
+    CHECK(hits.size() == 1 && hits[0].door == 0 && hits[0].damage > 10.0f && hits[0].by == 1);
+    battle.burstDoor(d, way, cues);
+    CHECK(std::any_of(cues.begin(), cues.end(), [](const SoundCue& c) { return c.sound == Sound::kDoorBreak; }));
+    for (std::size_t i = 0; i < world.doors().size(); ++i) {
+        world.setDoor(i, DoorState::kOpen);
+    }
+    battle.shoot(world, 1, 1, middle - way * 0.6f, way, middle - way * 0.6f, cues);
+    hits = battle.takeDoorHits();
+    CHECK(std::none_of(hits.begin(), hits.end(), [](const Battle::DoorHit& h) { return h.door == 0; }));
+}
+
+// A bullet breaks the pane on its way, once, and an explosion breaks all around it.
+void glassBreaks(const WorldMap& world) {
+    CHECK(!world.panes().empty());
+    Battle battle;
+    battle.start(world, 5);
+    CHECK(battle.brokenGlass().size() == world.panes().size() && battle.panesBroken() == 0);
+    std::vector<SoundCue> cues;
+    const auto count = [&cues](Sound sound) {
+        return std::count_if(cues.begin(), cues.end(), [sound](const SoundCue& c) { return c.sound == sound; });
+    };
+    int hit = 0;
+    int tried = 0;
+    for (std::size_t i = 0; i < world.panes().size() && tried < 40; i += world.panes().size() / 40 + 1) {
+        const Block& pane = world.panes()[i];
+        const Vec3 middle = (pane.low + pane.high) * 0.5f;
+        const Vec3 size = pane.high - pane.low;
+        const Vec3 way = size.x < size.z ? Vec3{1.0f, 0.0f, 0.0f} : Vec3{0.0f, 0.0f, 1.0f};
+        ++tried;
+        cues.clear();
+        battle.shoot(world, 1, 1, middle - way * 0.6f, way, middle - way * 0.6f, cues);
+        hit += battle.brokenGlass()[i] != 0 && count(Sound::kGlass) >= 1 ? 1 : 0;
+        cues.clear();
+        battle.shoot(world, 1, 1, middle - way * 0.6f, way, middle - way * 0.6f, cues);
+        CHECK(count(Sound::kGlass) == 0 || battle.brokenGlass()[i] == 0);
+    }
+    CHECK(hit > tried * 8 / 10);
+    battle.start(world, 6);
+    CHECK(battle.panesBroken() == 0);
+    battle.touchGlass(world, (world.panes()[0].low + world.panes()[0].high) * 0.5f, 0.4f, {1.0f, 0.0f, 0.0f}, cues);
+    CHECK(battle.panesBroken() >= 1 && battle.brokenGlass()[0] != 0);
+}
+
 void lootWaitsForAChoice(const WorldMap& world) {
     Battle battle;
     battle.start(world, 8);
@@ -599,6 +686,30 @@ void mixerIsCleanAndCalm(const std::string& assets) {
     CHECK(!mixer.load(damaged));
     CHECK(!mixer.load({}));
     CHECK(mixer.load(file));
+    {
+        // A file of a newer or older version: the sounds that both know still play.
+        const uint32_t half = 4;
+        std::vector<uint8_t> few(file.begin(), file.begin() + 12);
+        std::memcpy(few.data() + 8, &half, 4);
+        std::size_t bytes = 0;
+        for (std::size_t i = 0; i < half; ++i) {
+            uint32_t length = 0;
+            std::memcpy(&length, file.data() + 12 + i * 8, 4);
+            bytes += length * 2;
+        }
+        few.insert(few.end(), file.begin() + 12, file.begin() + 12 + half * 8);
+        const auto body = file.begin() + 12 + static_cast<long>(kSoundCount * 8);
+        few.insert(few.end(), body, body + static_cast<long>(bytes));
+        Mixer older;
+        CHECK(older.load(few));
+        older.play(Sound::kGlass);  // is not in it
+        older.render(out.data(), 480, 48000);
+        CHECK(std::all_of(out.begin(), out.begin() + 960, [](float s) { return s == 0.0f; }));
+        older.play(Sound::kClick);
+        older.render(out.data(), 4800, 48000);
+        CHECK(std::any_of(out.begin(), out.end(), [](float s) { return std::fabs(s) > 0.05f; }));
+        std::fill(out.begin(), out.end(), 0.0f);
+    }
 
     const auto loudest = [&](int from, int to, int side) {
         float most = 0.0f;
@@ -614,6 +725,20 @@ void mixerIsCleanAndCalm(const std::string& assets) {
     mixer.render(out.data(), 48000, 48000);
     CHECK(loudest(0, 48000, 1) > 0.4f);
     CHECK(loudest(0, 48000, 0) < 0.01f);
+    const auto sharpness = [&] {
+        float most = 0.0f;
+        for (int i = 1; i < 4800; ++i) {
+            most = std::max(most, std::fabs(out[static_cast<std::size_t>(i * 2 + 1)] - out[static_cast<std::size_t>(i * 2 - 1)]));
+        }
+        return most;
+    };
+    const float close = sharpness();
+    mixer.render(out.data(), 48000, 48000);
+    // From far away it is dull: the sharp beginning is gone.
+    mixer.play(Sound::kRifle, 1.0f, 1.0f, 1.0f, 0.1f);
+    mixer.render(out.data(), 48000, 48000);
+    CHECK(loudest(0, 48000, 1) > 0.05f && sharpness() < close * 0.5f);
+    mixer.render(out.data(), 48000, 48000);
     // It ends by itself.
     mixer.render(out.data(), 4800, 48000);
     CHECK(loudest(0, 4800, 1) == 0.0f);
@@ -918,10 +1043,6 @@ void botsPlayWholeMatches(const WorldMap& world) {
 }  // namespace
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::fprintf(stderr, "Usage: battle_tests assets_folder\n");
-        return 1;
-    }
     WorldMap world;
     world.generate();
     WorldMap range;  // the waiting island has the targets
@@ -935,6 +1056,9 @@ int main(int argc, char** argv) {
     distanceMatters();
     wallsStopBullets(range);
     grenadesExplodeOnce(range);
+    powerThrowsFarther(range);
+    glassBreaks(world);
+    shotsMeetDoors(world);
     lootWaitsForAChoice(world);
     legsStayCalm(world);
     runningIsSmooth(range);
@@ -945,10 +1069,12 @@ int main(int argc, char** argv) {
     gunsLeaveMarks(world);
     starsBringTheBest(world);
     botsPlayWholeMatches(world);
-    snowAngelIsComplete(argv[1]);
-    warriorIsComplete(argv[1]);
     flipsLandOnTheFeet();
     specialGunsFit();
-    mixerIsCleanAndCalm(argv[1]);
+    if (argc > 1) {  // the folder with the game data
+        snowAngelIsComplete(argv[1]);
+        warriorIsComplete(argv[1]);
+        mixerIsCleanAndCalm(argv[1]);
+    }
     return finishTests("battle_tests");
 }

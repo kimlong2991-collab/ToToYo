@@ -83,6 +83,9 @@ public:
     float stepDirection() const;
 
     static constexpr float kRadius = 0.36f;
+    static constexpr float kRunSpeed = 6.7f;
+    static constexpr float kSprintSpeed = 10.2f;
+    static constexpr float kJumpSpeed = 6.7f;
     static constexpr float kSwimDepth = 1.25f;
     static constexpr float kSlideSeconds = 0.75f;
 

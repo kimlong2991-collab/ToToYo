@@ -14,6 +14,7 @@
 #include "scenes/hero.h"
 #include "scenes/hero_motion.h"
 #include "scenes/thumbnails.h"
+#include "scenes/doors.h"
 #include "scenes/vehicles.h"
 #include "ui/control_layout.h"
 #include "ui/match_controls.h"
@@ -35,6 +36,7 @@ struct MatchModels {
     BattleModels battle;
     Thumbnails pictures;
     VehicleModels vehicles;
+    DoorModels doors;
     Mesh plane;
     static constexpr std::size_t kWings = 5;
     std::array<Mesh, kWings> parachutes;
@@ -77,6 +79,9 @@ public:
     // More time on the waiting island, for tests.
     void holdWaiting(float seconds = 1000.0f) { waitLeft_ = seconds; }
     float lean() const { return lean_; }
+    bool bombInHand() const { return bombOn_; }
+    float bombPower() const { return bombPower_; }
+    bool runLocked() const { return controls_.runLocked(); }
     // Ends the waiting: everybody is in the plane.
     void beginFlight();
     // events may come from many fingers. With active off the world stands still behind a menu.
@@ -145,9 +150,14 @@ public:
     // What was heard in the last update.
     const std::vector<SoundCue>& cues() const { return cues_; }
     // How loud something at a place is, from 0 to 1, and from which side it comes: -1 left, 1 right.
-    void hear(Vec3 place, float* volume, float* side) const;
+    void hear(Vec3 place, float reach, float* volume, float* side) const;
     // Sounds that go on: air rushing by and the plane, from 0 to 1.
     float windVolume() const;
+    float natureVolume() const;
+    float riverVolume() const;
+    bool onBoat() const { return driving() != nullptr && driving()->kind() == Vehicle::Kind::kBoat; }
+    int nearDoor() const { return nearDoor_; }
+    int nearVehicle() const { return nearVehicle_; }
     float planeVolume() const { return player_.travel() == Travel::kPlane ? 1.0f : 0.0f; }
 
     // The vehicle that the player drives, or none.
@@ -219,6 +229,11 @@ private:
     void countKnockout(const std::string& victim, bool head);
 
     void parkVehicles();
+    void closeDoors();
+    void updateDoors(float stepSeconds);
+    // Opens, closes or breaks one leaf. tell: this phone decided it, the others have to know.
+    void changeDoor(std::size_t door, DoorState state, Vec3 way, bool tell);
+    void useDoor();
     void enter(std::size_t vehicle);
     void getOut();
     void updateVehicles(float stepSeconds);
@@ -268,6 +283,9 @@ private:
     void drawFeed(Ui& ui) const;
     void drawTeam(Ui& ui, const SceneRenderer& renderer) const;
     void drawTeamList(Ui& ui) const;
+    void drawRunLock(Ui& ui) const;
+    void drawBombPower(Ui& ui) const;
+    void hearSteps();
     std::string nameOf(int fighter) const;
     void updateBattle(float stepSeconds);
     bool onFeet() const;
@@ -338,6 +356,11 @@ private:
     std::vector<Vehicle> vehicles_;
     int driving_ = -1;
     int nearVehicle_ = -1;
+    int nearDoor_ = -1;
+    std::vector<float> doorTurn_;    // 0 closed, 1 open
+    std::vector<float> doorHealth_;
+    std::vector<uint32_t> doorsFound_;
+    float foamIn_ = 0.0f;
     float sinceLook_ = 10.0f;  // seconds since the finger moved the camera
     std::array<float, Bots::kCount + 1> runOver_{};
     // What was heard of each bot.
@@ -378,6 +401,10 @@ private:
     Travel lastTravel_ = Travel::kPlane;
     bool aimOn_ = false;
     bool throwing_ = false;
+    bool bombOn_ = false;      // a grenade is in the hand, fire throws it
+    float bombPower_ = 0.0f;   // grows while the finger stays on the fire button
+    float shake_ = 0.0f;       // of the camera after an explosion
+    std::vector<int> botSteps_;
     bool tired_ = false;
     bool eliminated_ = false;
     Ender ender_;

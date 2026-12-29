@@ -36,7 +36,7 @@ int gunIn(int value) { return value >= 0 && value < static_cast<int>(kGunCount) 
 
 void NetRecord::write(std::string* to) const {
     put8(to, slot);
-    put8(to, static_cast<int>(travel) | (static_cast<int>(stance) << 3) | (aiming ? 32 : 0) | (sprinting ? 64 : 0) | (reloading ? 128 : 0));
+    put8(to, static_cast<int>(travel) | (static_cast<int>(stance) << 3) | (aiming || onBoat ? 32 : 0) | (sprinting ? 64 : 0) | (reloading ? 128 : 0));
     put8(to, (healing & 3) | ((pack & 3) << 2) | (there ? 16 : 0) | (onMotorcycle ? 32 : 0) | (static_cast<int>(held) << 6));
     put8(to, gun);
     put8(to, back < 0 ? 255 : back);
@@ -64,6 +64,9 @@ NetRecord NetRecord::read(const uint8_t* b) {
     r.pack = (b[2] >> 2) & 3;
     r.there = (b[2] & 16) != 0;
     r.onMotorcycle = (b[2] & 32) != 0;
+    // Nobody aims while driving, so that place tells of a boat.
+    r.onBoat = r.travel == Travel::kDriving && r.aiming;
+    r.aiming = r.aiming && !r.onBoat;
     r.held = static_cast<Slot>(b[2] >> 6);
     r.gun = gunIn(b[3]);
     r.back = b[4] == 255 ? -1 : gunIn(b[4]);
@@ -86,9 +89,7 @@ std::string NetEvent::write() const {
         case kShot:
         case kThrow:
             put8(&to, a);
-            if (kind == kShot) {
-                put8(&to, gun);
-            }
+            put8(&to, kind == kShot ? gun : limited(power * 255.0f, 0.0f, 255.0f));
             putPlace(&to, place);
             putAngle(&to, yaw);
             putAngle(&to, pitch);
@@ -116,6 +117,10 @@ std::string NetEvent::write() const {
             putPlace(&to, place);
             break;
         case kOpen: put8(&to, a); break;
+        case kDoor:
+            put16(&to, id);
+            put8(&to, flags);
+            break;
         case kHeal:
             put8(&to, a);
             put8(&to, limited(damage, 0.0f, 40.0f));
@@ -154,13 +159,14 @@ bool NetEvent::read(const uint8_t* data, std::size_t size, NetEvent* to) {
             e.pitch = readAngle(b + 10);
             break;
         case kThrow:
-            if (!has(11) || b[0] >= kSlots) {
+            if (!has(12) || b[0] >= kSlots) {
                 return false;
             }
             e.a = b[0];
-            e.place = readPlace(b + 1);
-            e.yaw = readAngle(b + 7);
-            e.pitch = readAngle(b + 9);
+            e.power = static_cast<float>(b[1]) / 255.0f;
+            e.place = readPlace(b + 2);
+            e.yaw = readAngle(b + 8);
+            e.pitch = readAngle(b + 10);
             break;
         case kHit:
             if (!has(12) || b[0] >= kSlots || b[1] >= kSlots) {
@@ -201,6 +207,13 @@ bool NetEvent::read(const uint8_t* data, std::size_t size, NetEvent* to) {
                 return false;
             }
             e.a = b[0];
+            break;
+        case kDoor:
+            if (!has(3) || b[2] > 2) {
+                return false;
+            }
+            e.id = b[0] | (b[1] << 8);
+            e.flags = b[2];
             break;
         case kHeal:
             if (!has(2) || b[0] >= kSlots) {

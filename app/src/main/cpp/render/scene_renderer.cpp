@@ -446,11 +446,11 @@ void main() {
         vec4 wide = texture(uNoise, p * 0.11);
         vec4 near = texture(uNoise, p * 0.53);
         vec4 run = texture(uNoise, vec2(p.y * 0.05, p.x * 0.7));
-        base *= 0.76 + 0.18 * wide.r + 0.20 * near.g;
-        // Weather marks: old plaster gets darker in stains, and rain leaves lines.
-        base *= mix(vec3(1.0), vec3(0.66, 0.62, 0.56), smoothstep(0.52, 0.86, wide.r) * 0.75);
-        base *= 1.0 - 0.26 * smoothstep(0.50, 0.90, run.b);
-        base *= 0.86 + 0.14 * near.a;
+        base *= 0.90 + 0.10 * wide.r + 0.10 * near.g;
+        // Fresh paint with a few weather marks: soft stains, and thin lines where rain runs down.
+        base *= mix(vec3(1.0), vec3(0.76, 0.73, 0.68), smoothstep(0.58, 0.92, wide.r) * 0.40);
+        base *= 1.0 - 0.09 * smoothstep(0.55, 0.92, run.b);
+        base *= 0.94 + 0.06 * near.a;
         relief = near.g * 0.010 + near.a * 0.006;
         rough = 0.90;
     } else if (vMaterial == 9) {
@@ -959,6 +959,8 @@ void SceneRenderer::drawSparks(bool alpha) {
         effects_.dragon(dragon, seconds_, alpha);
     }
     dragons_.clear();
+    effects_.clouds(clouds_, right_, up_, environment_.sunDirection, environment_.light);
+    clouds_.clear();
     effects_.sparks(sparks_);
     sparks_.clear();
 }
@@ -1206,13 +1208,19 @@ void SceneRenderer::fields(const Mesh& mesh) {
     }
 }
 
-void SceneRenderer::clearMesh(const Mesh& mesh, const Mat4& model, float opacity, bool solid) {
+void SceneRenderer::clearMesh(const Mesh& mesh, const Mat4& model, float opacity, bool solid, const std::vector<std::pair<GLsizei, GLsizei>>* parts) {
     useSurface(model, opacity, mesh.hasLeaves());
     glEnable(GL_BLEND);
     glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     cull(true);
     glDepthMask(solid ? GL_TRUE : GL_FALSE);
-    mesh.draw();
+    if (parts != nullptr) {
+        for (const auto& [first, count] : *parts) {
+            mesh.draw(first, count);
+        }
+    } else {
+        mesh.draw();
+    }
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
 }

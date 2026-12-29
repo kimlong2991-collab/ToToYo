@@ -14,10 +14,10 @@ struct DriveInput {
     bool brake = false;  // hand brake, also for sliding around a corner
 };
 
-// A car or motorcycle that can be driven. It knows nothing about players.
+// A car, motorcycle or boat that can be driven. It knows nothing about players.
 class Vehicle {
 public:
-    enum class Kind { kCar, kMotorcycle };
+    enum class Kind { kCar, kMotorcycle, kBoat };
     struct Data {
         const char* name;
         float topSpeed;       // meters per second
@@ -64,6 +64,7 @@ public:
     bool touches(Vec3 feet, float height, float extra) const;
 
 private:
+    void stepBoat(const WorldMap& world, const DriveInput& input, bool driven, float dt, std::vector<Vehicle>& all);
     void step(const WorldMap& world, const DriveInput& input, bool driven, float dt, std::vector<Vehicle>& all);
     bool collide(const WorldMap& world, std::vector<Vehicle>& all);
     Vec3 forward() const;
@@ -80,6 +81,7 @@ private:
     float lean_ = 0.0f;
     float climb_ = 0.0f;  // upward speed of the ground below, for jumps over hills
     float bump_ = 0.0f;
+    float wave_ = 0.0f;   // time of the waves below a boat
     bool onGround_ = true;
     bool settled_ = false;
 };

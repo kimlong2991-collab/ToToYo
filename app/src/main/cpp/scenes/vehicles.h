@@ -8,7 +8,7 @@
 
 namespace totoyo {
 
-// Models of the car and the motorcycle, both original designs.
+// Models of the car, the motorcycle and the boat, all original designs.
 class VehicleModels {
 public:
     static constexpr int kPaints = 4;
@@ -23,6 +23,9 @@ private:
     std::array<Mesh, kPaints> carBody_;
     std::array<Mesh, kPaints> bikeBody_;
     std::array<Mesh, kPaints> bikeFront_;
+    std::array<Mesh, kPaints> boat_;
+    Mesh boatTail_;   // engine and the long shaft, turns with the steering
+    Mesh boatScrew_;
     Mesh carWheel_;
     Mesh carSteering_;
     Mesh carGlass_;

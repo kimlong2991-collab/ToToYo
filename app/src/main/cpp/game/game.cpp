@@ -444,6 +444,7 @@ void Game::loadLandmarks() {
         house.destroy();
     } else if (house.empty()) {
         std::string error;
+        house.setLift(1.2f);
         if (!house.load(asset("models/haunted.glb"), gpu_->scene, save_.quality == 0, &error)) {
             LOG_ERROR("models/haunted.glb: %s", error.c_str());
         }
@@ -693,24 +694,28 @@ void Game::stepSounds() {
         for (const SoundCue& cue : match_.cues()) {
             float volume = cue.volume;
             float side = 0.0f;
+            float near = 1.0f;
             if (cue.placed) {
-                float near = 1.0f;
-                match_.hear(cue.place, &near, &side);
+                match_.hear(cue.place, cue.reach, &near, &side);
                 volume *= near;
             }
             // The same step or shot never sounds exactly the same twice.
             variety_ = (variety_ * 5 + 3) % 16;
-            mixer_.play(cue.sound, volume, side, 0.95f + 0.1f * static_cast<float>(variety_) / 15.0f);
+            mixer_.play(cue.sound, volume, side, 0.95f + 0.1f * static_cast<float>(variety_) / 15.0f, std::pow(near, 0.45f));
         }
     }
     mixer_.repeat(Sound::kWind, playing ? match_.windVolume() : 0.0f);
     mixer_.repeat(Sound::kPlane, playing ? match_.planeVolume() : 0.0f);
-    mixer_.repeat(Sound::kEngine, playing ? match_.engineVolume() : 0.0f, match_.enginePitch());
+    mixer_.repeat(Sound::kEngine, playing && !match_.onBoat() ? match_.engineVolume() : 0.0f, match_.enginePitch());
+    mixer_.repeat(Sound::kBoat, playing && match_.onBoat() ? match_.engineVolume() : 0.0f, playing && match_.onBoat() ? 0.72f + 0.75f * std::min(1.0f, std::fabs(match_.driving()->speed()) / 16.0f) : 1.0f);
+    mixer_.repeat(Sound::kRiver, playing ? match_.riverVolume() : 0.0f);
     // Music until the match begins.
     const bool home = screen_ == Screen::kTitle || screen_ == Screen::kLobby;
     mixer_.repeat(Sound::kMusic, save_.music && home ? 0.62f : 0.0f);
     const bool outside = screen_ != Screen::kLoading && (screen_ != Screen::kMatch || playing);
     mixer_.repeat(Sound::kBreeze, outside ? 1.0f : 0.0f);
+    // Birds and insects of the island, only near the ground.
+    mixer_.repeat(Sound::kForest, playing ? match_.natureVolume() : 0.0f);
 }
 
 void Game::drawWorld(float aspect) {

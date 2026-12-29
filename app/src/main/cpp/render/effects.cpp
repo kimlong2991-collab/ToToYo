@@ -75,6 +75,57 @@ void main() {
 }
 )";
 
+constexpr std::size_t kMostClouds = 160;
+
+constexpr char kCloudVertex[] = R"(#version 300 es
+layout(location = 0) in vec4 aPlace;   // place, size
+layout(location = 1) in vec4 aForm;    // heat, cover, seed, shade
+uniform mat4 uViewProjection;
+uniform vec3 uRight;
+uniform vec3 uUp;
+out vec2 vPlace;
+flat out vec4 vForm;
+void main() {
+    vPlace = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
+    vForm = aForm;
+    gl_Position = uViewProjection * vec4(aPlace.xyz + (uRight * vPlace.x + uUp * vPlace.y) * aPlace.w, 1.0);
+}
+)";
+
+constexpr char kCloudFragment[] = R"(#version 300 es
+precision highp float;
+in vec2 vPlace;
+flat in vec4 vForm;
+uniform vec2 uSun;     // where the sun is, seen from the camera
+uniform vec3 uLight;
+out vec4 fragColor;
+float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+void main() {
+    float r = length(vPlace);
+    if (r > 1.0) discard;
+    vec2 p = vPlace * 1.9 + vForm.z * 17.0;
+    float a = noise(p) * 0.55 + noise(p * 2.3 + 7.1) * 0.30 + noise(p * 5.1 + 3.7) * 0.15;
+    // Curls grow out of the middle; the edge is torn.
+    float body = 1.0 - smoothstep(0.30, 1.0, r + (a - 0.5) * 1.05);
+    if (body < 0.01) discard;
+    float cover = clamp(body * 1.5, 0.0, 1.0) * vForm.y;
+    // The side to the sun is lighter, deep folds are darker.
+    float bright = 0.52 + 0.42 * dot(vPlace, uSun) + (a - 0.5) * 0.9;
+    vec3 smoke = uLight * (0.10 + 0.80 * vForm.w) * clamp(bright, 0.12, 1.25);
+    // Fire: white in the middle, then yellow, orange and dark red where it cools down.
+    float hot = clamp(vForm.x * 1.65 - (1.0 - body) * 0.75 + (a - 0.52) * 1.5, 0.0, 1.3);
+    vec3 fire = vec3(smoothstep(0.02, 0.42, hot), smoothstep(0.22, 0.86, hot) * 0.80, smoothstep(0.66, 1.25, hot) * 0.75) * 1.25;
+    float burns = smoothstep(0.05, 0.34, hot);
+    fragColor = vec4(mix(smoke, fire, burns) * cover, cover * (1.0 - 0.45 * burns));
+}
+)";
+
 constexpr char kCircleVertex[] = R"(#version 300 es
 uniform mat4 uViewProjection;
 uniform vec3 uCenter;
@@ -255,6 +306,19 @@ bool Effects::create() {
         !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {
         return false;
     }
+    if (!cloudProgram_.create(kCloudVertex, kCloudFragment)) {
+        return false;
+    }
+    glGenVertexArrays(1, &cloudArray_);
+    glGenBuffers(1, &cloudBuffer_);
+    glBindVertexArray(cloudArray_);
+    glBindBuffer(GL_ARRAY_BUFFER, cloudBuffer_);
+    glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Cloud), nullptr);
+    glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(Cloud), reinterpret_cast<const void*>(offsetof(Cloud, heat)));
+    for (GLuint i = 0; i < 2; ++i) {
+        glEnableVertexAttribArray(i);
+        glVertexAttribDivisor(i, 1);
+    }
     glGenVertexArrays(1, &empty_);
     glGenVertexArrays(1, &array_);
     glGenBuffers(1, &buffer_);
@@ -274,12 +338,15 @@ bool Effects::create() {
 }
 
 void Effects::destroy() {
-    for (ShaderProgram* program : {&sparkProgram_, &circleProgram_, &swirlProgram_, &dragonProgram_}) {
+    for (ShaderProgram* program : {&sparkProgram_, &cloudProgram_, &circleProgram_, &swirlProgram_, &dragonProgram_}) {
         program->destroy();
     }
     glDeleteVertexArrays(1, &array_);
     glDeleteVertexArrays(1, &empty_);
     glDeleteBuffers(1, &buffer_);
+    glDeleteVertexArrays(1, &cloudArray_);
+    glDeleteBuffers(1, &cloudBuffer_);
+    cloudArray_ = cloudBuffer_ = 0;
     glDeleteVertexArrays(1, &dragonArray_);
     glDeleteBuffers(2, dragonBuffers_);
     dragonArray_ = dragonBuffers_[0] = dragonBuffers_[1] = 0;
@@ -302,6 +369,32 @@ void Effects::sparks(const std::vector<Spark>& list) {
     add(true);
     glDrawArrays(GL_POINTS, 0, static_cast<GLsizei>(count));
     add(false);
+}
+
+void Effects::clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Vec3 light) {
+    if (list.empty()) {
+        return;
+    }
+    const auto far = [this](const Cloud& c) { return dot(c.at - eye_, c.at - eye_); };
+    std::sort(list.begin(), list.end(), [&](const Cloud& a, const Cloud& b) { return far(a) > far(b); });
+    // Too many: the nearest ones count.
+    const std::size_t count = std::min(list.size(), kMostClouds);
+    cloudProgram_.use();
+    cloudProgram_.set("uViewProjection", viewProjection_);
+    cloudProgram_.set("uRight", right);
+    cloudProgram_.set("uUp", up);
+    cloudProgram_.set("uSun", dot(sun, right), dot(sun, up));
+    cloudProgram_.set("uLight", light);
+    glBindVertexArray(cloudArray_);
+    glBindBuffer(GL_ARRAY_BUFFER, cloudBuffer_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count * sizeof(Cloud)), list.data() + (list.size() - count), GL_STREAM_DRAW);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    glDepthMask(GL_FALSE);
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, static_cast<GLsizei>(count));
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
+    glBindVertexArray(0);
 }
 
 void Effects::buildDragon() {

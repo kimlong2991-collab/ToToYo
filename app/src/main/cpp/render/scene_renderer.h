@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "character/character_renderer.h"
@@ -92,7 +93,8 @@ public:
     void mirror(bool on, float height = 0.0f);
     // A mesh that lets the picture behind it through. opacity 1 is solid.
     // Things that fly in the air, like smoke, are drawn last and do not hide each other: solid false.
-    void clearMesh(const Mesh& mesh, const Mat4& model, float opacity, bool solid = true);
+    // parts: first index and count of what is drawn, or everything.
+    void clearMesh(const Mesh& mesh, const Mat4& model, float opacity, bool solid = true, const std::vector<std::pair<GLsizei, GLsizei>>* parts = nullptr);
     // Soft light around a mesh, drawn over the scene.
     void halo(const Mesh& mesh, const Mat4& model, Vec3 color, float width);
     // Dark round spot under a character.
@@ -102,6 +104,12 @@ public:
     void spark(const Spark& spark) {
         if (!drawingShadows_ && !mirror_) {
             sparks_.push_back(spark);
+        }
+    }
+    // Fire and smoke, drawn before the sparks.
+    void cloud(const Cloud& cloud) {
+        if (!drawingShadows_ && !mirror_) {
+            clouds_.push_back(cloud);
         }
     }
     // Like spark(): drawn at the end of the picture.
@@ -171,6 +179,7 @@ private:
     Textures textures_;
     Effects effects_;
     std::vector<DragonLight> dragons_;
+    std::vector<Cloud> clouds_;
     std::vector<Spark> sparks_;  // keeps its memory from picture to picture
     std::array<Sent, 4> sent_;
     unsigned picture_ = 1;

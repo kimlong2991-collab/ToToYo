@@ -825,6 +825,23 @@ void matchMessagesSurvive() {
     CHECK(back.healing == 2 && back.pack == 3 && back.held == r.held && back.gun == 17 && back.back == 4);
     CHECK(length(back.place - r.place) < 0.06f && std::fabs(back.health - 123.0f) < 1.0f);
     CHECK(std::fabs(back.yaw + 2.5f) < 0.001f && std::fabs(back.pitch - 0.4f) < 0.02f && std::fabs(back.heading - 3.0f) < 0.03f);
+    {
+        // Who sits in a boat, and what happened to a door.
+        NetRecord boat;
+        boat.travel = Travel::kDriving;
+        boat.onBoat = true;
+        std::string line;
+        boat.write(&line);
+        const NetRecord read = NetRecord::read(reinterpret_cast<const uint8_t*>(line.data()));
+        CHECK(read.onBoat && !read.aiming && !read.onMotorcycle);
+        NetEvent door;
+        door.kind = NetEvent::kDoor;
+        door.id = 1234;
+        door.flags = 2;
+        const std::string sent = door.write();
+        NetEvent got;
+        CHECK(sent.size() >= 4 && NetEvent::read(reinterpret_cast<const uint8_t*>(sent.data()) + sent.size() - 4, 4, &got) && got.kind == NetEvent::kDoor && got.id == 1234 && got.flags == 2);
+    }
     // Events of any length and content are read without harm.
     uint32_t state = 5;
     for (int i = 0; i < 20000; ++i) {

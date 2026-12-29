@@ -33,20 +33,23 @@ const MapPlan& MapPlan::lighthouse() {
                    {Kind::kCamp, "Pine Camp", -175.0f, -180.0f, 28.0f, 12.0f},
                    {Kind::kFarm, "Sunny Farm", 82.0f, 196.0f, 36.0f, 6.0f},
                    {Kind::kLighthouse, "Lighthouse Point", 268.0f, 70.0f, 24.0f, 13.0f},
-                   {Kind::kSignal, "Signal Hill", -42.0f, -98.0f, 18.0f, 44.0f},
+                   {Kind::kSignal, "Signal Hill", -66.0f, -100.0f, 18.0f, 40.0f},
                    {Kind::kPhum, "Khmer Phum", -106.0f, 208.0f, 47.0f, 5.0f},
                    {Kind::kLake, "Lotus Lake", 84.0f, -62.0f, 25.0f, -2.3f}};
-        p.roads = {{20, 40, -70, -20},   {-70, -20, -150, 40},  {-150, 40, -222, 118}, {20, 40, 50, 115},
-                   {50, 115, 78, 176},   {20, 40, 120, 40},     {120, 40, 215, 70},    {215, 70, 262, 70},
-                   {120, 40, 160, -70},  {160, -70, 150, -150}, {-70, -20, -120, -90}, {-120, -90, -165, -165},
-                   {-70, -20, -45, -75}, {-150, 40, -152, 112}, {-152, 112, -118, 172}, {112, 40, 96, -16}};
-        p.lakes = {{-95.0f, 62.0f, 22.0f, 52.0f, 1.25f, -2.6f}};
+        p.roads = {{20, 40, -150, 40},     {-150, 40, -222, 118},  {20, 40, 50, 115},     {50, 115, 78, 176},   {20, 40, 120, 40},
+                   {120, 40, 215, 70},     {215, 70, 262, 70},     {120, 40, 160, -70},   {160, -70, 150, -150}, {-150, 40, -120, -90},
+                   {-120, -90, -165, -165}, {-120, -90, -84, -94}, {-120, -90, -112, -150}, {-112, -150, 150, -150}, {-150, 40, -152, 112},
+                   {-152, 112, -118, 172}, {112, 40, 96, -16},     {-88, 205, 64, 205}};
+        p.lakes = {{-212.0f, -25.0f, 20.0f, 46.0f, 1.25f, -2.6f}};
+        // The Mekong comes from the north, passes Signal Hill and the town, and leaves in the south.
+        p.river = {{0, -345}, {8, -240}, {26, -160}, {30, -100}, {0, -45}, {-48, -10}, {-68, 40}, {-62, 100}, {-34, 150}, {-12, 205}, {-6, 270}, {4, 345}};
+        p.bridges = {{-68, 40, 36}, {28, -150, 36}, {-12, 205, 36}};
         // The violet street from the market town to the lighthouse, and pink ones to the farm, the lake and the phum.
         p.avenues = {{Tree::kJacaranda, {84, 40, 120, 40}},    {Tree::kJacaranda, {120, 40, 215, 70}}, {Tree::kSakura, {48, 108, 70, 156}},
                      {Tree::kSakura, {111, 34, 98, -12}}, {Tree::kJacaranda, {-150, 100, -122, 164}}};
         p.tulips = {{78, -10, 16, 8}, {134, -48, 9, 12}, {116, 162, 16, 10}, {-62, 174, 12, 8}, {34, 118, 9, 10}};
-        p.rings = {{84, -62}, {-95, 62}};
-        p.lotus = {{84, -62, 62, 110}, {-95, 62, 50, 70}};
+        p.rings = {{84, -62}, {-212, -25}};
+        p.lotus = {{84, -62, 62, 110}, {-212, -25, 50, 60}, {-68, 78, 34, 34}, {-10, 236, 34, 34}, {24, -122, 34, 30}};
         return p;
     }();
     return plan;
@@ -167,6 +170,28 @@ bool MapPlan::parse(const std::string& text, MapPlan* plan) {
                 l.stretch = std::clamp(l.stretch, 0.5f, 2.0f);
                 l.depth = std::clamp(l.depth, -5.0f, -0.6f);
                 p.lakes.push_back(l);
+            }
+        } else if (key == "river") {
+            // river=40 0 -345 8 -240 ...   the width, then points from the north to the south
+            float width = 0.0f;
+            if (numbers(in, {&width}, 24.0f, 70.0f)) {
+                p.riverWidth = width;
+                p.river.clear();
+                Point at{};
+                while (p.river.size() < 24 && numbers(in, {&at.x, &at.z}, -640.0f, 640.0f)) {
+                    p.river.push_back(at);
+                }
+                if (p.river.size() < 2) {
+                    p.river.clear();
+                }
+            }
+        } else if (key == "river_name") {
+            p.riverName = value.substr(0, 28);
+        } else if (key == "bridge" && p.bridges.size() < 8) {
+            Bridge b{};
+            if (numbers(in, {&b.x, &b.z, &b.half})) {
+                b.half = std::clamp(b.half, 20.0f, 60.0f);
+                p.bridges.push_back(b);
             }
         } else if (key == "avenue" && p.avenues.size() < 24) {
             std::string tree;

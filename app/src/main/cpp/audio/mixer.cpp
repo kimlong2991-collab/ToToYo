@@ -14,19 +14,27 @@ bool Mixer::load(const std::vector<uint8_t>& file) {
         return value;
     };
     constexpr std::size_t kHead = 12;
-    const std::size_t table = kHead + kSoundCount * 8;
-    if (file.size() < table || std::memcmp(file.data(), "TSND", 4) != 0 ||
-        number(8) != kSoundCount || number(4) < 8000 || number(4) > 96000) {
+    if (file.size() < kHead || std::memcmp(file.data(), "TSND", 4) != 0 || number(4) < 8000 || number(4) > 96000 || number(8) < 1 || number(8) > 1000) {
         return false;
     }
+    // The file comes from the server and can be newer or older than the app. New sounds are always added at
+    // the end, so the ones that both know fit together, and a missing one stays silent.
+    const std::size_t count = number(8);
+    const std::size_t table = kHead + count * 8;
+    if (file.size() < table) {
+        return false;
+    }
+    clips_ = {};
     clipRate_ = number(4);
     std::size_t total = 0;
-    for (std::size_t i = 0; i < kSoundCount; ++i) {
+    for (std::size_t i = 0; i < count; ++i) {
         const std::size_t length = number(kHead + i * 8);
         if (length < 2 || length > file.size()) {
             return false;
         }
-        clips_[i] = {total, length, number(kHead + i * 8 + 4) != 0};
+        if (i < kSoundCount) {
+            clips_[i] = {total, length, number(kHead + i * 8 + 4) != 0};
+        }
         total += length;
     }
     if (file.size() != table + total * sizeof(int16_t)) {
@@ -47,9 +55,9 @@ void Mixer::send(const Order& order) {
     written_.store(at + 1, std::memory_order_release);
 }
 
-void Mixer::play(Sound sound, float volume, float side, float pitch) {
-    if (volume > 0.004f && !clips_[static_cast<std::size_t>(sound)].repeats) {
-        send({sound, volume, side, pitch});
+void Mixer::play(Sound sound, float volume, float side, float pitch, float clear) {
+    if (volume > 0.004f && clips_[static_cast<std::size_t>(sound)].length > 0 && !clips_[static_cast<std::size_t>(sound)].repeats) {
+        send({sound, volume, side, pitch, std::clamp(clear, 0.0f, 1.0f)});
     }
 }
 
@@ -77,12 +85,12 @@ void Mixer::receive(double rateStep) {
             loops_[id].wantedPitch = order.pitch;
             continue;
         }
-        // A free voice, or else the one that is closest to its end.
+        // A free voice, or else the one that is closest to its end. A loud one counts more than a quiet one.
         Voice* best = &voices_[0];
         double leastLeft = 1e18;
         for (Voice& voice : voices_) {
             const double left =
-                voice.clip == nullptr ? -1.0 : static_cast<double>(voice.clip->length) - voice.at;
+                voice.clip == nullptr ? -1.0 : (static_cast<double>(voice.clip->length) - voice.at) * static_cast<double>(0.05f + voice.left + voice.right);
             if (left < leastLeft) {
                 leastLeft = left;
                 best = &voice;
@@ -91,6 +99,10 @@ void Mixer::receive(double rateStep) {
         best->clip = &clip;
         best->at = 0.0;
         best->speed = rateStep * order.pitch;
+        // Air swallows the high tones on a long way.
+        const float cut = 700.0f * std::pow(17.0f, order.clear);
+        best->clear = order.clear > 0.97f ? 1.0f : 1.0f - std::exp(-6.2831853f * cut * static_cast<float>(rateStep) / static_cast<float>(clipRate_));
+        best->held = 0.0f;
         // Both sides together stay equally loud wherever the sound comes from.
         const float angle = (std::clamp(order.side, -1.0f, 1.0f) + 1.0f) * 0.7853982f;
         best->left = order.volume * std::cos(angle) * 1.4142136f;
@@ -120,7 +132,8 @@ void Mixer::render(float* out, int frames, int rate) {
     receive(rateStep);
     for (Voice& voice : voices_) {
         for (int i = 0; i < frames && voice.clip != nullptr; ++i) {
-            const float sample = sampleAt(*voice.clip, voice.at);
+            voice.held += (sampleAt(*voice.clip, voice.at) - voice.held) * voice.clear;
+            const float sample = voice.held;
             out[i * 2] += sample * voice.left;
             out[i * 2 + 1] += sample * voice.right;
             voice.at += voice.speed;

@@ -14,7 +14,6 @@ local.properties
 *.keystore
 *.p12
 
-# Published in the public repo ToToYo-data, not stored here
-data/*.pak
-data/preview-*.jpg
+# The game data lives only on the game server, never on GitHub
+/content/
 server/target/

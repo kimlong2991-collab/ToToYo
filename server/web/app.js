@@ -252,7 +252,7 @@ pages.skins = async () => {
 
 // ------------------------------------------------------------------ maps
 const PLACES = { town: '#e0a060', harbor: '#5fb8e8', temple: '#e6d28a', camp: '#8fc26a', farm: '#d7c04e', lighthouse: '#ff8080', signal: '#c78bff', phum: '#f2a0c8', lake: '#4aa0ff' };
-const LISTS = ['place', 'road', 'lake', 'avenue', 'tulips', 'ring', 'lotus'];
+const LISTS = ['place', 'road', 'lake', 'avenue', 'tulips', 'ring', 'lotus', 'bridge'];
 function readMap(t) {
   const m = { values: {}, list: [] };
   for (const l of t.split('\n')) { const i = l.indexOf('='); if (i < 1 || l[0] === '#') continue; const k = l.slice(0, i), v = l.slice(i + 1).trim(); if (LISTS.includes(k)) m.list.push([k, ...v.split(/\s+/)]); else m.values[k] = v; }
@@ -274,12 +274,14 @@ pages.maps = async () => {
       const shore = add => { g.beginPath(); for (let i = 0; i <= 240; i++) { const a = i / 240 * Math.PI * 2, r = c[0] + c[1] * Math.sin(a * 3 + 1) + c[2] * Math.sin(a * 5 - .7) + c[3] * Math.sin(a * 11) + add, [x, y] = xy(Math.cos(a) * r, Math.sin(a) * r); i ? g.lineTo(x, y) : g.moveTo(x, y); } g.fill(); };
       g.fillStyle = colors('sand')[0] || '#d8c08c'; shore(0); g.fillStyle = colors('grass')[0] || '#4e9a35'; shore(-22);
       g.lineCap = 'round';
+      const flow = (m.values.river || '').split(/\s+/).map(Number);
+      if (flow.length > 4) { g.strokeStyle = '#2f7fd0'; g.lineWidth = flow[0] * scale; g.lineJoin = 'round'; g.beginPath(); for (let i = 1; i + 1 < flow.length; i += 2) i > 1 ? g.lineTo(...xy(flow[i], flow[i + 1])) : g.moveTo(...xy(flow[i], flow[i + 1])); g.stroke(); }
       for (const o of m.list) if (o[0] === 'road' || o[0] === 'avenue') { const v = o[0] === 'road' ? o.slice(1) : o.slice(2); g.strokeStyle = o === chosen ? '#fff' : o[0] === 'road' ? colors('road_colors')[0] || '#9e8159' : o[1] === 'sakura' ? '#ff9cc8' : '#a98be8'; g.lineWidth = o[0] === 'road' ? 7 : 4; g.setLineDash(o[0] === 'road' ? [] : [8, 8]); g.beginPath(); g.moveTo(...xy(v[0], v[1])); g.lineTo(...xy(v[2], v[3])); g.stroke(); g.setLineDash([]); }
       g.textAlign = 'center'; g.font = '600 16px system-ui';
       for (const o of m.list) {
         if (o[0] === 'road' || o[0] === 'avenue') continue;
         const p = o[0] === 'place', [x, y] = xy(o[p ? 2 : 1], o[p ? 3 : 2]), r = (p ? +o[4] : o[0] === 'lake' ? +o[3] : o[0] === 'lotus' ? +o[3] : 12) * scale;
-        g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = (p ? PLACES[o[1]] || '#fff' : { lake: '#4aa0ff', lotus: '#ff8fc0', tulips: '#ff6a6a', ring: '#ffb8e0' }[o[0]]) + (p ? 'bb' : '88'); g.fill();
+        g.beginPath(); g.arc(x, y, r, 0, 7); g.fillStyle = (p ? PLACES[o[1]] || '#fff' : { lake: '#4aa0ff', lotus: '#ff8fc0', tulips: '#ff6a6a', ring: '#ffb8e0', bridge: '#e2cf9a' }[o[0]]) + (p ? 'bb' : '88'); g.fill();
         g.lineWidth = o === chosen ? 4 : 1.5; g.strokeStyle = o === chosen ? '#fff' : '#0008'; g.stroke();
         if (p) { const t = o.slice(o[1] === 'town' ? 8 : 6).join(' '); g.lineWidth = 4; g.strokeStyle = '#000a'; g.strokeText(t, x, y + 5); g.fillStyle = '#fff'; g.fillText(t, x, y + 5); }
       }
@@ -287,7 +289,7 @@ pages.maps = async () => {
     const changed = () => { raw.value = writeMap(m); draw(); panel(); };
     const panel = () => {
       const v = m.values, value = (k, name, kind) => { const i = kind === 'color' ? h('input', { type: 'color', value: (v[k] || '#808080').split(' ')[0] }) : text(v[k]); i.addEventListener('change', () => { if (kind === 'color') { const two = (v[k] || '').split(' ')[1]; v[k] = i.value + ' ' + (two || i.value); } else v[k] = i.value; raw.value = writeMap(m); draw(); }); return field(name, i); };
-      const add = select('place', [['place', 'Place'], ['road', 'Road'], ['lake', 'Lake'], ['avenue', 'Street of flower trees'], ['lotus', 'Lotus on water'], ['tulips', 'Tulip field'], ['ring', 'Ring of flower trees']]);
+      const add = select('place', [['place', 'Place'], ['road', 'Road'], ['lake', 'Lake'], ['avenue', 'Street of flower trees'], ['lotus', 'Lotus on water'], ['tulips', 'Tulip field'], ['ring', 'Ring of flower trees'], ['bridge', 'Bridge over the river']]);
       let inside = h('p.soft', {}, 'Touch something on the map to change it. Drag to move it.');
       if (chosen) {
         const o = chosen, set = (i, name, more) => { const f = more || text(o[i]); f.addEventListener('change', () => { o[i] = f.value.trim() || '0'; changed(); }); return field(name, f); };
@@ -296,11 +298,11 @@ pages.maps = async () => {
           kind.addEventListener('change', () => { const n = name.value; const next = [o[0], kind.value, o[2], o[3], o[4], kind.value === 'lake' ? '-2.2' : Math.abs(+o[5]) || 5]; if (kind.value === 'town') next.push('12', '2'); o.splice(0, o.length, ...next.map(String), ...n.split(' ')); changed(); });
           name.addEventListener('change', () => { o.splice(town ? 8 : 6, 99, ...(name.value.trim() || 'Place').split(/\s+/)); changed(); });
           inside = h('div.grid', {}, field('Kind', kind), field('Name', name), set(4, 'Size'), set(5, 'Height above the sea'), town && [set(6, 'Houses'), set(7, 'Floors')]);
-        } else inside = h('div.grid', {}, { road: [], lake: [set(3, 'Water size'), set(4, 'End of the shore'), set(6, 'Depth, like -2')], avenue: [set(1, 'Trees', select(o[1], ['sakura', 'jacaranda']))], lotus: [set(3, 'Size'), set(4, 'How many')], tulips: [set(3, 'Columns'), set(4, 'Rows')], ring: [] }[o[0]]);
-        inside = h('div', {}, h('h2', {}, { place: 'Place', road: 'Road: drag its ends', lake: 'Lake', avenue: 'Street: drag its ends', lotus: 'Lotus', tulips: 'Tulips', ring: 'Ring of trees' }[o[0]]), inside, h('div.foot', {}, h('button.red', { onclick: () => { m.list.splice(m.list.indexOf(o), 1); chosen = null; changed(); } }, 'Remove')));
+        } else inside = h('div.grid', {}, { road: [], lake: [set(3, 'Water size'), set(4, 'End of the shore'), set(6, 'Depth, like -2')], avenue: [set(1, 'Trees', select(o[1], ['sakura', 'jacaranda']))], lotus: [set(3, 'Size'), set(4, 'How many')], tulips: [set(3, 'Columns'), set(4, 'Rows')], ring: [], bridge: [set(3, 'Length from the middle to an end')] }[o[0]]);
+        inside = h('div', {}, h('h2', {}, { place: 'Place', road: 'Road: drag its ends', lake: 'Lake', avenue: 'Street: drag its ends', lotus: 'Lotus', tulips: 'Tulips', ring: 'Ring of trees', bridge: 'Bridge: goes from west to east' }[o[0]]), inside, h('div.foot', {}, h('button.red', { onclick: () => { m.list.splice(m.list.indexOf(o), 1); chosen = null; changed(); } }, 'Remove')));
       }
-      side.replaceChildren(h('div.card', {}, inside), h('div.card', {}, h('h2', {}, 'Add'), h('div.row', {}, add, h('button', { onclick: () => { chosen = { place: ['place', 'camp', '0', '0', '30', '6', 'New', 'Place'], road: ['road', '-40', '0', '40', '0'], lake: ['lake', '0', '0', '14', '40', '1', '-2'], avenue: ['avenue', 'sakura', '-40', '10', '40', '10'], lotus: ['lotus', '0', '0', '30', '40'], tulips: ['tulips', '0', '0', '12', '8'], ring: ['ring', '0', '0'] }[add.value]; m.list.push(chosen); changed(); } }, 'Add in the middle'))),
-        h('div.card', {}, h('h2', {}, 'Island'), h('div.grid', {}, value('id', 'ID'), value('name', 'Name'), value('about', 'About'), value('seed', 'Seed: other hills and trees'), value('coast', 'Coast: size and 3 waves'), value('hills', 'Hills: plain, height, from'), value('trees', 'Trees, up to 1000'), value('houses', 'Lonely houses'), value('grass', 'Grass', 'color'), value('sand', 'Sand', 'color'), value('road_colors', 'Roads', 'color'), value('rock', 'Rock', 'color'))));
+      side.replaceChildren(h('div.card', {}, inside), h('div.card', {}, h('h2', {}, 'Add'), h('div.row', {}, add, h('button', { onclick: () => { chosen = { place: ['place', 'camp', '0', '0', '30', '6', 'New', 'Place'], road: ['road', '-40', '0', '40', '0'], lake: ['lake', '0', '0', '14', '40', '1', '-2'], avenue: ['avenue', 'sakura', '-40', '10', '40', '10'], lotus: ['lotus', '0', '0', '30', '40'], tulips: ['tulips', '0', '0', '12', '8'], ring: ['ring', '0', '0'], bridge: ['bridge', '0', '0', '36'] }[add.value]; m.list.push(chosen); changed(); } }, 'Add in the middle'))),
+        h('div.card', {}, h('h2', {}, 'Island'), h('div.grid', {}, value('id', 'ID'), value('name', 'Name'), value('about', 'About'), value('seed', 'Seed: other hills and trees'), value('coast', 'Coast: size and 3 waves'), value('hills', 'Hills: plain, height, from'), value('trees', 'Trees, up to 1000'), value('houses', 'Lonely houses'), value('river', 'River: width, then points x z from north to south'), value('grass', 'Grass', 'color'), value('sand', 'Sand', 'color'), value('road_colors', 'Roads', 'color'), value('rock', 'Rock', 'color'))));
     };
     const at = e => { const b = canvas.getBoundingClientRect(); return [(e.clientX - b.left) / b.width * 700 - 350, (e.clientY - b.top) / b.height * 700 - 350]; };
     canvas.addEventListener('pointerdown', e => {
@@ -318,7 +320,7 @@ pages.maps = async () => {
     }, 'Saved. Publish it under Files & update.');
     draw(); panel();
     place.replaceChildren(h('div.maps', {}, h('div', {}, canvas, h('div.foot', {}, name && h('button.red', { onclick: run(async () => { if (!confirm('Delete this map?')) return; await api('file_delete', { name }); go(); }) }, 'Delete map'), h('button.main', { onclick: save }, 'Save map'))), side),
-      h('div.card', {}, h('h2', {}, 'As text'), h('p.soft', {}, 'All settings are explained in content/HOWTO.md of the project.'), raw, h('div.foot', {}, h('button', { onclick: () => { const n = readMap(raw.value); m.values = n.values; m.list = n.list; chosen = null; changed(); } }, 'Use this text'))));
+      h('div.card', {}, h('h2', {}, 'As text'), h('p.soft', {}, 'All settings are explained in CONTENT.md of the server zip.'), raw, h('div.foot', {}, h('button', { onclick: () => { const n = readMap(raw.value); m.values = n.values; m.list = n.list; chosen = null; changed(); } }, 'Use this text'))));
   };
   which.addEventListener('change', run(async () => { await open(which.value, (await api('file', { name: which.value })).text); }));
   if (names.length) await open(names[0], (await api('file', { name: names[0] })).text); else open('', NEW_MAP);
