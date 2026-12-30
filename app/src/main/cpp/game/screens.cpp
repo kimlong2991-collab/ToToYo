@@ -256,6 +256,10 @@ void Game::drawPopup(Ui& ui) {
         drawFriends(ui);
         return;
     }
+    if (popup_ == Popup::kSense) {
+        drawSense(ui);
+        return;
+    }
     if (popup_ == Popup::kChat) {
         drawChat(ui);
         return;
@@ -305,6 +309,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kFriends:
         case Popup::kEvents:
         case Popup::kChat:
+        case Popup::kSense:
         case Popup::kControls: heading = ""; break;
         case Popup::kNotice: heading = "MESSAGE"; break;
         case Popup::kSeasonEnd: title = "SEASON " + std::to_string(seasonEnd_.number) + " IS OVER"; heading = title.c_str(); break;
@@ -401,6 +406,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kFriends:
         case Popup::kEvents:
         case Popup::kChat:
+        case Popup::kSense:
         case Popup::kControls: break;
         case Popup::kNotice:
             paragraph(ui, notice_, box.centerX(), box.y + 142.0f, box.w - 90.0f, 28.0f, colors::kSoft, Align::kCenter);
@@ -496,7 +502,11 @@ void Game::drawSettings(Ui& ui, Rect box) {
     save_.sound = row("Sound", {"Off", "Quiet", "Normal"}, save_.sound);
     save_.music = row("Home music", {"Off", "On"}, save_.music ? 1 : 0) == 1;
     save_.bots = row("Bot players", {"Easy", "Normal", "Hard"}, save_.bots);
-    save_.lookSpeed = row("Look speed", {"Slow", "Normal", "Fast"}, save_.lookSpeed);
+    ui.label("Camera", box.x + 48.0f, y + 22.5f, 26.0f);
+    if (ui.button("open sense", "SENSITIVITY AND ZOOM", {box.x + 340.0f, y, box.w - 388.0f, 45.0f}, colors::kLine.withAlpha(1.0f), 25.0f)) {
+        openPopup(Popup::kSense);
+    }
+    y += 50.0f;
     save_.aimHelp = row("Aim", {"Normal", "Help 10%", "Help 20%"}, save_.aimHelp);
     save_.smartPick = row("Smart auto pick", {"Off", "On"}, save_.smartPick ? 1 : 0) == 1;
     save_.reloadStyle = row("Reload style", {kReloadNames[0], kReloadNames[1], kReloadNames[2]}, save_.reloadStyle);

@@ -330,7 +330,7 @@ void UiRenderer::art(Art art, float centerX, float centerY, float size, float op
 }
 
 void UiRenderer::pictureCircle(float centerX, float centerY, float radius, float u, float v,
-                               float reach) {
+                               float reach, bool turned) {
     const float k = pixelsPerUnit_;
     constexpr int kSides = 64;
     const auto edge = [&](int side) {
@@ -338,7 +338,7 @@ void UiRenderer::pictureCircle(float centerX, float centerY, float radius, float
         const float c = std::cos(angle);
         const float s = std::sin(angle);
         return Vertex{(centerX + c * radius) * k, (centerY + s * radius) * k, u + c * reach,
-                      v + s * reach, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode};
+                      turned ? v - s * reach : v + s * reach, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode};
     };
     const Vertex middle{centerX * k, centerY * k, u, v, {}, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f,
                         kPictureMode};

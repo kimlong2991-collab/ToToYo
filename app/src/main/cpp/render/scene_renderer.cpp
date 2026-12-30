@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "character/gltf.h"
 #include "core/log.h"
 #include "render/pictures.h"
 
@@ -19,6 +20,7 @@ constexpr int kLeafUnit = 3;
 constexpr int kShadowUnit = 4;
 constexpr int kHeightUnit = 5;
 constexpr int kCoverUnit = 6;
+constexpr int kFinishUnit = 12;  // a picture that covers a weapon or clothes
 
 constexpr float kGrassPatch = 4.0f;  // meters per side
 
@@ -72,6 +74,7 @@ uniform vec3 uFinishDark;
 uniform vec3 uFinishMain;
 uniform vec3 uFinishLight;
 uniform vec2 uFinishForm;
+uniform sampler2D uFinishPicture;
 
 float soft(vec2 p) { return texture(uNoise, p).r; }
 
@@ -151,6 +154,7 @@ vec3 finishAt(vec2 p, out float glow) {
         glow = on * (0.65 + 0.35 * sin(uTime * 3.0 - q.x * 0.7));
         return mix(mix(uFinishDark, uFinishMain, n), uFinishLight, on);
     }
+    if (uFinish == 13) return texture(uFinishPicture, vec2(q.x + 0.5, 0.5 - q.y)).rgb;
     if (uFinish == 11) {
         vec2 cell = floor(q);
         vec2 f = fract(q) - 0.5;
@@ -372,6 +376,7 @@ layout(location = 3) in vec4 aColor;
 uniform mat4 uViewProjection;
 uniform mat4 uModel;
 uniform float uTime;
+invariant gl_Position;  // leaves are drawn twice and must meet exactly
 out vec3 vWorld;
 out vec3 vLocal;
 out vec3 vNormal;
@@ -417,6 +422,53 @@ uniform sampler2D uLeaves;
 uniform int uFinishOn;
 out vec4 fragColor;
 
+)";
+
+// Leaves lie in many layers over each other. First only their depth is drawn, with as little work as possible.
+// Then every pixel gets its color once, from the leaf that is really seen.
+constexpr char kLeafDepthFragment[] = R"(#version 300 es
+precision highp float;
+in vec3 vWorld;
+in vec2 vLeaf;
+uniform vec3 uEye;
+uniform sampler2D uLeaves;
+void main() {
+    float far = distance(uEye, vWorld);
+    // Boughs right in front of the camera become thin, so that the hero is seen in a thick forest.
+    if (far < 3.4 && fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) > smoothstep(2.0, 3.4, far)) discard;
+    // Small pictures lose their fine leaves, so far trees keep more of them.
+    if (texture(uLeaves, vLeaf).g < mix(0.42, 0.25, smoothstep(10.0, 80.0, far))) discard;
+}
+)";
+
+// The same light as for material 4 in the large shader, without everything that leaves do not need.
+constexpr char kLeafFragment[] = R"(
+in vec3 vWorld;
+in vec3 vNormal;
+in vec4 vColor;
+in vec2 vLeaf;
+uniform vec3 uEye;
+uniform vec3 uTop;
+uniform sampler2D uLeaves;
+out vec4 fragColor;
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 toEye = uEye - vWorld;
+    float far = length(toEye);
+    vec4 leaf = texture(uLeaves, vLeaf);
+    vec3 base = vColor.rgb * (0.42 + 0.86 * leaf.r);
+    base = mix(base, vec3(1.0, 0.86, 0.46), leaf.b);
+    base = mix(base, vec3(0.27, 0.20, 0.15) * (0.6 + leaf.r), leaf.a);
+    float lightStep = smoothstep(-0.41, 0.80, dot(n, uSun));
+    // What turns away from the sun is dark anyway.
+    if (lightStep > 0.02) lightStep *= sunlight(vWorld, n);
+    vec3 shade = uShadow * (0.80 + 0.26 * n.y) + vec3(0.05, 0.06, 0.02) * max(-n.y, 0.0);
+    vec3 drawn = base * mix(shade, uLight * 1.05, lightStep);
+    float edge = 1.0 - max(dot(n, toEye / far), 0.0);
+    drawn += uTop * (edge * edge * edge) * 0.16 * (0.4 + 0.6 * max(n.y + 0.3, 0.0));
+    drawn = mix(drawn, base * uLight, vColor.a);
+    fragColor = vec4(fogged(drawn, far), 1.0);
+}
 )";
 
 // Goes between the two parts of the fragment shader.
@@ -798,6 +850,8 @@ bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
         !waterProgram_.create(kWaterVertex, lit(kWaterFragment).c_str()) ||
         !surfaceProgram_.create(kSurfaceVertex, surface().c_str()) ||
         !solidProgram_.create(kSurfaceVertex, solid(surface()).c_str()) ||
+        !leafDepthProgram_.create(kSurfaceVertex, kLeafDepthFragment) ||
+        !leafProgram_.create(kSurfaceVertex, lit(kLeafFragment).c_str()) ||
         !solidDepthProgram_.create(kDepthVertex, solid(kDepthFragment).c_str()) ||
         !haloProgram_.create(kHaloVertex, kHaloFragment) ||
         !spotProgram_.create(kSpotVertex, kSpotFragment) ||
@@ -833,7 +887,7 @@ bool SceneRenderer::create(const std::vector<uint8_t>& pictures, bool small) {
 }
 
 void SceneRenderer::destroy() {
-    for (ShaderProgram* program : {&skyProgram_, &plateProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &solidDepthProgram_, &haloProgram_,
+    for (ShaderProgram* program : {&skyProgram_, &plateProgram_, &waterProgram_, &surfaceProgram_, &solidProgram_, &leafDepthProgram_, &leafProgram_, &solidDepthProgram_, &haloProgram_,
                                    &spotProgram_, &depthProgram_, &grassProgram_, &lowSurfaceProgram_, &lowSolidProgram_}) {
         program->destroy();
     }
@@ -843,6 +897,10 @@ void SceneRenderer::destroy() {
     glDeleteBuffers(1, &grassPlaces_);
     glDeleteTextures(1, &noise_);
     glDeleteTextures(1, &leaves_);
+    for (const auto& [name, picture] : finishPictures_) {
+        glDeleteTextures(1, &picture);
+    }
+    finishPictures_.clear();
     textures_.destroy();
     characters_.destroy();
     effects_.destroy();
@@ -1287,6 +1345,7 @@ void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) {
         program.set("uLeaves", kLeafUnit);
         program.set("uRelief", quality_ > 0 ? 1.0f : 0.0f);
         program.set("uFinish", 0);
+        program.set("uFinishPicture", kFinishUnit);
         program.set("uOpacity", 1.0f);
     }
     program.set("uModel", model);
@@ -1304,6 +1363,7 @@ void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) {
             program.set("uFinishMain", finish_->main.toVec3());
             program.set("uFinishLight", finish_->light.toVec3());
             program.set("uFinishForm", finish_->size, finish_->metal);
+            bindFinish(program, finish_);
         }
     }
 }
@@ -1321,11 +1381,13 @@ void SceneRenderer::character(const character::SkinnedMesh& mesh, const std::arr
         sentCharacters_ = picture_;
         characters_.newPicture();
     }
-    const auto setup = [this](const ShaderProgram& program) {
+    const Finish* finish = look.finish;
+    const auto setup = [this, finish](const ShaderProgram& program) {
         useCamera(program);
         useLight(program);
         program.set("uTop", environment_.skyTop);
         program.set("uNoise", kNoiseUnit);
+        bindFinish(program, finish);
     };
     simple = simple || quality_ == 0;
     if (!mirror_) {
@@ -1337,6 +1399,36 @@ void SceneRenderer::character(const character::SkinnedMesh& mesh, const std::arr
         turned[i] = mirrored(bones[i]);
     }
     characters_.draw(mesh, turned, look, setup, seconds_, simple);
+}
+
+void SceneRenderer::bindFinish(const ShaderProgram& program, const Finish* finish) {
+    // Always its own place, also when it is not used: two kinds of pictures at one place are an error on some phones.
+    program.set("uFinishPicture", kFinishUnit);
+    if (finish == nullptr || finish->picture == nullptr) {
+        return;
+    }
+    const auto known = finishPictures_.find(finish->picture);
+    GLuint picture = known != finishPictures_.end() ? known->second : 0;
+    if (known == finishPictures_.end()) {
+        const std::vector<uint8_t> file = loadFinish_ ? loadFinish_(finish->picture) : std::vector<uint8_t>();
+        character::GltfPicture image;
+        if (!file.empty() && character::decodePng(file.data(), file.size(), &image) && image.width <= 2048 && image.height <= 2048) {
+            glGenTextures(1, &picture);
+            bind(kFinishUnit, picture);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, image.width, image.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, image.rgba.data());
+            glGenerateMipmap(GL_TEXTURE_2D);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            // Every second copy is turned over, so no picture shows a seam.
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_MIRRORED_REPEAT);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_MIRRORED_REPEAT);
+        } else {
+            LOG_ERROR("%s is no picture for a skin", finish->picture);
+        }
+        finishPictures_[finish->picture] = picture;
+    }
+    bind(kFinishUnit, picture);
 }
 
 void SceneRenderer::finish(const Finish* finish, int material) {
@@ -1357,6 +1449,41 @@ void SceneRenderer::mesh(const Mesh& mesh, const Mat4& place) {
     mesh.draw();
 }
 
+void SceneRenderer::leafSurface() {
+    const ShaderProgram& program = pass_ == Pass::kLeafDepth ? leafDepthProgram_ : leafProgram_;
+    program.use();
+    if (leafPass_ == pass_) {
+        return;
+    }
+    leafPass_ = pass_;
+    cull(true);
+    useCamera(program);
+    if (pass_ == Pass::kLeaves) {
+        useLight(program);
+        program.set("uTop", environment_.skyTop);
+    }
+    program.set("uTime", seconds_);
+    program.set("uLeaves", kLeafUnit);
+    program.set("uModel", Mat4::identity());
+}
+
+void SceneRenderer::layers(const std::function<void(bool leaves)>& drawFields) {
+    pass_ = Pass::kSolid;
+    drawFields(false);
+    pass_ = Pass::kLeafDepth;
+    leafPass_ = Pass::kAll;
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    drawFields(true);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    pass_ = Pass::kLeaves;
+    glDepthFunc(GL_EQUAL);
+    glDepthMask(GL_FALSE);
+    drawFields(true);
+    glDepthMask(GL_TRUE);
+    glDepthFunc(GL_LEQUAL);
+    pass_ = Pass::kAll;
+}
+
 void SceneRenderer::fields(const Mesh& mesh) { fields(mesh, {}, -1.0f, 1.0e9f); }
 
 void SceneRenderer::fields(const Mesh& mesh, Vec3 eye, float from, float to) {
@@ -1370,7 +1497,15 @@ void SceneRenderer::fields(const Mesh& mesh, Vec3 eye, float from, float to) {
         if (count == 0) {
             return;
         }
-        if (drawingShadows_) {
+        if (pass_ != Pass::kAll) {
+            if (leaves) {
+                leafSurface();
+            } else if (surface != 0) {
+                surface = 0;
+                cull(true);
+                useSurface(Mat4::identity(), 1.0f, false);
+            }
+        } else if (drawingShadows_) {
             const ShaderProgram& program = leaves ? depthProgram_ : solidDepthProgram_;
             if (depth != &program) {
                 depth = &program;
@@ -1391,7 +1526,7 @@ void SceneRenderer::fields(const Mesh& mesh, Vec3 eye, float from, float to) {
     };
     for (const bool closest : {true, false}) {
         for (const Mesh::Part& part : mesh.parts()) {
-            if (around(part) != closest) {
+            if (around(part) != closest || (pass_ != Pass::kAll && part.leaves == (pass_ == Pass::kSolid))) {
                 continue;
             }
             if (from >= 0.0f || to < 1.0e8f) {

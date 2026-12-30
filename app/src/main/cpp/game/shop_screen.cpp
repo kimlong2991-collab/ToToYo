@@ -141,7 +141,7 @@ void Game::drawShop(Ui& ui) {
         ui.label(value, info.right() - 22.0f, y, 23.0f, rgb(0xA8ECFF), Align::kRight, Face::kTitle);
         y += 40.0f;
     }
-    ui.label(online_.exists() ? "Or with a top-up." : "All of them are earned by playing.", info.centerX(), info.bottom() - 28.0f, 20.0f, colors::kSoft, Align::kCenter);
+    ui.label(online_.exists() ? "Or with a top-up." : "All of them are earned by playing.", info.centerX(), info.bottom() - 28.0f, 19.0f, colors::kSoft, Align::kCenter);
     const Rect lucky{info.x, 616.0f, info.w, 120.0f};
     draw.glow(lucky, colors::kGold.withAlpha(0.2f + 0.2f * std::sin(seconds_ * 3.0f) * std::sin(seconds_ * 3.0f)), 24.0f, 8.0f);
     if (ui.button("shop lucky", "DIAMOND DRAW", lucky, colors::kGold, 34.0f)) {

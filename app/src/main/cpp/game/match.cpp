@@ -777,11 +777,15 @@ void Match::updateRadar(float stepSeconds) {
 }
 
 bool Match::scoped() const {
-    return aimOn_ && aim_ > 0.55f && battle_.bag().sight() > 0;
+    return aimOn_ && aim_ > 0.55f && isLarge(battle_.bag().current()) && battle_.bag().sight() != Inventory::kNoSight;
+}
+
+float Match::sightZoom() const {
+    return scoped() ? Inventory::kZooms[battle_.bag().sight()] : 1.0f;
 }
 
 float Match::zoom() const {
-    return scoped() ? Inventory::kZooms[battle_.bag().sight()] : 1.0f;
+    return throughLens_ ? sightZoom() : 1.0f;
 }
 
 void Match::finish(bool won) {
@@ -1109,8 +1113,17 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
         if (nearDoor_ >= 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kDoor));
         }
-        if (aimOn_ && isLarge(bag.current()) && bag.bestSight() > 0) {
+        if (aimOn_ && bag.sightCount() > 1) {
             buttons.push_back(layout_.place(ui, MatchButton::kZoom));
+        }
+        if (scoped() && bag.sightCount() > 1) {
+            for (int i = 0; i <= Inventory::kBestScope; ++i) {
+                if (!bag.canSight(i)) {
+                    continue;
+                }
+                const Rect box = sightBox(ui, i);
+                buttons.push_back({static_cast<MatchButton>(static_cast<int>(MatchButton::kSight0) + i), box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
+            }
         }
         if (bag.grenades() > 0) {
             buttons.push_back(layout_.place(ui, MatchButton::kGrenade));
@@ -1221,12 +1234,19 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
 
     // Aiming moves slower, for small corrections.
     // The more a scope enlarges, the slower.
-    const float turn = lookSpeed * (scoped() ? 0.62f / std::pow(zoom(), 0.75f) : 1.0f - 0.52f * aim_);
+    const int sense = !aimOn_ ? 0 : !scoped() ? 1 : bag.sight() < 2 ? 2 : bag.sight() < 3 ? 3 : bag.sight() < 5 ? 4 : 5;
+    const float turn = lookSpeed * sense_[static_cast<std::size_t>(sense)] * (scoped() ? 0.62f / std::pow(sightZoom(), 0.75f) : 1.0f - 0.52f * aim_);
     sinceLook_ = controls_.lookX() != 0.0f || controls_.lookY() != 0.0f ? 0.0f : sinceLook_ + stepSeconds;
     yaw_ = std::remainder(yaw_ + controls_.lookX() * 0.0042f * turn, 2.0f * kPi);
     pitch_ = std::clamp(pitch_ - controls_.lookY() * 0.0034f * turn, -1.25f, 0.95f);
     helpAim(stepSeconds);
 
+    for (int i = 0; i <= Inventory::kBestScope; ++i) {
+        if (controls_.pressed(static_cast<MatchButton>(static_cast<int>(MatchButton::kSight0) + i))) {
+            battle_.bag().setSight(i);
+            cues_.push_back({Sound::kSwitch, 0.7f, false, {}});
+        }
+    }
     if (controls_.pressed(MatchButton::kZoom)) {
         battle_.bag().nextSight();
         cues_.push_back({Sound::kSwitch, 0.7f, false, {}});
@@ -1559,8 +1579,14 @@ void Match::updateBattle(float stepSeconds) {
     } else {
         input.muzzle = Hero::muzzle(Mat4::translation(input.feet) * facing(yaw_), pose);
     }
-    input.eye = camera_.eye;
-    input.reach = cameraReach_;
+    if (scoped()) {
+        // The end of the barrel as the shooter sees it: right below a sight, and out of the picture of a scope.
+        const Vec3 right{std::cos(yaw_), 0.0f, std::sin(yaw_)};
+        input.muzzle = lens_.eye + input.look * (0.35f + GearModels::muzzleOf(battle_.bag().gun()).z) - cross(right, input.look) * (sightZoom() > 1.5f ? 0.20f : 0.10f);
+    }
+    // Through a scope the bullet goes where its middle points.
+    input.eye = scoped() ? lens_.eye : camera_.eye;
+    input.reach = scoped() ? 0.0f : cameraReach_;
     input.speed = player_.speed();
     input.steady = player_.stance() == Stance::kStand ? 1.0f : player_.stance() == Stance::kCrouch ? 0.72f : 0.50f;
     battle_.update(here(), input, stepSeconds, cues_);
@@ -1601,14 +1627,14 @@ void Match::helpAim(float stepSeconds) {
     const float yaw = yaw_ - helpYaw_;
     const float pitch = pitch_ - helpPitch_;
     const float reach = std::min(battle_.bag().data().range, 160.0f);
-    float best = 0.11f / std::max(1.0f, zoom() * 0.7f);  // about six degrees around the middle
+    float best = 0.11f / std::max(1.0f, sightZoom() * 0.7f);  // about six degrees around the middle
     float toYaw = 0.0f, toPitch = 0.0f;
     for (const Bot& bot : bots_.list()) {
         if (!bot.alive || !bot.there || bot.team == 0) {
             continue;
         }
         const Vec3 chest = bot.chest() - Vec3{0.0f, 0.12f, 0.0f};
-        const Vec3 way = chest - camera_.eye;
+        const Vec3 way = chest - (scoped() ? lens_ : camera_).eye;
         const float far = length(way);
         if (far > reach || far < 1.0f) {
             continue;
@@ -1680,19 +1706,22 @@ void Match::updateCamera(float stepSeconds) {
         height = 1.1f;
         reach = 5.5f;
     }
+    if (dance_ < 0 && !eliminated_ && player_.travel() != Travel::kPlane) {
+        reach *= viewFar_;  // from the settings
+    }
     pivotHeight_ += (height - pivotHeight_) * ease;
     // A wider view makes speed feel faster.
     const float speed = player_.speed();
     const float wide = player_.travel() == Travel::kDriving                               ? 58.0f + 0.45f * std::min(speed, 28.0f)
                        : player_.travel() == Travel::kFalling || player_.sliding() > 0.0f ? 64.0f
                        : player_.sprinting()                                              ? 63.0f
-                                                                                          : 58.0f;
+                                                                                          : viewWide_;
     const bool through = scoped();
-    const float zoomed = through ? 2.0f * std::atan(std::tan(27.0f * kPi / 180.0f) / zoom()) * 180.0f / kPi
+    const float zoomed = through ? sightZoom() > 1.5f ? 56.0f : 44.0f
                          : isLarge(battle_.bag().current()) ? 32.0f
                                                                      : 40.0f;
     camera_.verticalDegrees += (wide + (zoomed - wide) * aim_ + 3.2f * jolt_ - camera_.verticalDegrees) *
-                               (through ? 1.0f - std::exp(-stepSeconds * 22.0f) : aimOn_ ? ease : ease * 0.6f);
+                               (aimOn_ ? ease : ease * 0.6f);
 
     // Behind a vehicle the camera turns by itself when no finger moves it.
     if (const Vehicle* vehicle = driving(); vehicle != nullptr && sinceLook_ > 0.7f && std::fabs(vehicle->speed()) > 2.0f) {
@@ -1717,12 +1746,22 @@ void Match::updateCamera(float stepSeconds) {
         const float eye = player_.stance() == Stance::kStand ? 1.60f : player_.stance() == Stance::kCrouch ? 1.12f : 0.46f;
         const Vec3 middle = feet + Vec3{0.0f, eye, 0.0f};
         const Vec3 wanted = middle + side * (0.10f + lean_ * 0.36f);
-        camera_.eye = mix(middle, wanted, here().clearPath(middle, wanted, 0.12f));
-        camera_.target = camera_.eye + look * 10.0f;
-        cameraReach_ = 0.0f;
-        cameraNew_ = false;
-        return;
+        lens_.eye = mix(middle, wanted, here().clearPath(middle, wanted, 0.12f));
+        lens_.target = lens_.eye + look * 10.0f;
+        // x4 is exactly four times as large as the view without aiming.
+        const float to = 2.0f * std::atan(std::tan(29.0f * kPi / 180.0f) * lensRadius() / 450.0f / sightZoom()) * 180.0f / kPi;
+        lens_.verticalDegrees = lensOpen_ <= 0.0f ? to : lens_.verticalDegrees + (to - lens_.verticalDegrees) * (1.0f - std::exp(-stepSeconds * 18.0f));
     }
+    const bool leaves = !through && lensOpen_ > 0.0f;
+    lensOpen_ = through ? std::min(1.0f, lensOpen_ + stepSeconds * 6.0f) : 0.0f;
+    const float turnedX = std::remainder(yaw_ - lensYaw_, 2.0f * kPi) / std::max(0.004f, stepSeconds);
+    const float turnedY = (pitch_ - lensPitch_) / std::max(0.004f, stepSeconds);
+    lensYaw_ = yaw_;
+    lensPitch_ = pitch_;
+    const float strong = 22.0f * std::sqrt(sightZoom());
+    const float follow = 1.0f - std::exp(-stepSeconds * 10.0f);
+    lensSwing_.x += (std::clamp(-turnedX * strong, -24.0f, 24.0f) - lensSwing_.x) * follow;
+    lensSwing_.y += (std::clamp(turnedY * strong, -24.0f, 24.0f) - lensSwing_.y) * follow;
 
     // The body starts and stops a little before the camera does. Only landing moves it down: running
     // stays calm.
@@ -1753,6 +1792,14 @@ void Match::updateCamera(float stepSeconds) {
                        : cameraReach_ + (free - cameraReach_) * (1.0f - std::exp(-stepSeconds * 6.0f));
     camera_.eye = over - look * cameraReach_;
     camera_.eye.y = std::max(camera_.eye.y, 0.45f);  // stays above the sea
+    if (through) {
+        // Aiming is seen with the eyes of the hero, behind the sight.
+        cameraReach_ = 0.3f;
+        camera_.eye = lens_.eye;
+    } else if (leaves) {
+        cameraReach_ = std::min(free, 1.2f);
+        camera_.eye = over - look * cameraReach_;
+    }
     camera_.target = camera_.eye + look * 10.0f;
     if (shake_ > 0.01f) {
         // The ground trembles after an explosion.
@@ -1763,15 +1810,61 @@ void Match::updateCamera(float stepSeconds) {
     cameraNew_ = false;
 }
 
+// The weapon in front of the eye while it aims through a sight.
+void Match::drawOwnGun(SceneRenderer& renderer, const MatchModels& models) const {
+    const int id = battle_.bag().gun();
+    const GearModels& gear = models.battle.gear;
+    const bool open = sightZoom() < 1.5f;
+    const Vec3 look = normalize(camera_.target - camera_.eye);
+    const Vec3 right = normalize(cross(look, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
+    const Vec3 up = cross(right, look);
+    // Everything is three times as large and three times as far away. That looks the same, and nothing is cut
+    // off right before the eye.
+    constexpr float kLarge = 3.0f;
+    Mat4 place = Mat4::identity();
+    const Vec3 columns[] = {right * -kLarge, up * kLarge, look * kLarge, camera_.eye};
+    for (std::size_t c = 0; c < 4; ++c) {
+        place.m[c * 4] = columns[c].x;
+        place.m[c * 4 + 1] = columns[c].y;
+        place.m[c * 4 + 2] = columns[c].z;
+    }
+    const float rise = 1.0f - lensOpen_;
+    // The machine gun has a high front sight, so the open sight stands higher on it.
+    const float lift = id == 6 ? 0.036f : 0.0f;
+    const float breath = std::sin(pose_.breath * 1.3f) * 0.0006f;
+    const float busy = battle_.bag().reloading() ? 0.075f : 0.0f;
+    const Vec3 sight{-lensSwing_.x * 0.00012f, -lensSwing_.y * 0.00012f - rise * rise * 0.10f - busy + breath, (open ? 0.235f : 0.20f) - pose_.kick * 0.030f};
+    place = place * Mat4::translation(sight) * Mat4::rotationX(-pose_.kick * 0.020f) *
+            Mat4::translation({0.0f, open ? -0.158f - lift : -0.112f - lensRadius() * 0.00030f, 0.0f});
+    const Finish* finish = skins_.guns[static_cast<std::size_t>(id)];
+    // Always in front of the world, also close to a wall.
+    glDepthRangef(0.0f, 0.05f);
+    renderer.finish(GearModels::paintOf(id, finish));
+    if (const Gun& gun = gunOf(id); gun.magazine > 0 && gun.ammo != Ammo::kNone) {
+        renderer.mesh(gear.gunBody(id, finish), place);
+        if (!battle_.bag().reloading()) {
+            renderer.mesh(gear.gunMagazine(id, finish), place);
+        }
+    } else {
+        renderer.mesh(gear.gun(id, finish), place);
+    }
+    renderer.finish(nullptr);
+    if (open) {
+        renderer.mesh(gear[Gear::kHolo], place * Mat4::translation({0.0f, lift, 0.0f}));
+    }
+    glDepthRangef(0.0f, 1.0f);
+}
+
 void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero& hero,
-                 float aspect, float seconds, std::size_t sky, GLuint skyTexture) const {
+                 float aspect, float seconds, std::size_t sky, GLuint skyTexture, bool lens) const {
+    throughLens_ = lens;
     Environment environment = props::environmentFor(sky);
     environment.fogStart = 120.0f;
     environment.fogEnd = 1100.0f * std::max(1.0f, here().scale() * 0.85f);
-    renderer.begin(camera_, environment, aspect, seconds);
+    renderer.begin(drawnFrom(), environment, aspect, seconds);
 
     const WorldView& view = phase_ == Phase::kWaiting ? models.waiting : models.world;
-    view.hideBehindWalls(renderer, camera_.eye);
+    view.hideBehindWalls(renderer, drawnFrom().eye);
 
     const Vec3 at = player_.position();
     const bool flying = player_.travel() == Travel::kPlane;
@@ -1780,14 +1873,14 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
             const Mat4 ship = Mat4::translation(at) * facing(player_.heading());
             models.ship.draw(renderer, ship, seconds);
             hero.draw(renderer, SkyShip::deck(ship, seconds), pose_, &models.battle.gear, &skins_, true);
-        } else if ((cameraReach_ > 0.75f || renderer.drawingShadows()) && !(eliminated_ && sinceFinished_ > MagicModels::kBodySeconds)) {
+        } else if (((cameraReach_ > 0.75f && !lens) || renderer.drawingShadows()) && !(eliminated_ && sinceFinished_ > MagicModels::kBodySeconds)) {
             hero.draw(renderer, playerPlace(), pose_, &models.battle.gear, &skins_, true);
         }
         drawSword(renderer, models, player_, 0, seconds, false);
     };
     const auto drawHouse = [&] {
         for (const Landmark& mark : here().models()) {
-            const float far = length(mark.place - camera_.eye) / zoom();
+            const float far = length(mark.place - drawnFrom().eye) / zoom();
             if (!models.haunted.empty() && renderer.sees(mark.place + Vec3{0.0f, 28.0f, 0.0f}, mark.radius) && !(renderer.drawingShadows() && far > 190.0f)) {
                 constexpr float kFine[] = {14.0f, 25.0f, 42.0f};
                 const float size = models.haunted.model().height / 1.78f * mark.scale;  // the loader makes everything as high as a hero
@@ -1801,12 +1894,12 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         drawAirdrops(renderer, models, true);
         if (const Flight& flight = player_.flight(); phase_ == Phase::kPlaying && !flying && flight.length > 0.0f && flight.done < flight.length && !renderer.drawingShadows()) {
             const Vec3 ship = flight.position();
-            if (const float far = length(ship - camera_.eye); far < 900.0f && renderer.sees(ship, 24.0f)) {
+            if (const float far = length(ship - drawnFrom().eye); far < 900.0f && renderer.sees(ship, 24.0f)) {
                 models.ship.draw(renderer, Mat4::translation(ship) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds, far < 60.0f ? 0 : far < 250.0f ? 1 : 2);
             }
         }
         for (const Vehicle& vehicle : vehicles_) {
-            const float far = length(vehicle.position() - camera_.eye) / zoom();
+            const float far = length(vehicle.position() - drawnFrom().eye) / zoom();
             if (far < 260.0f && !(renderer.drawingShadows() && far > 60.0f) && renderer.seesThing(vehicle.position() + Vec3{0.0f, 0.9f, 0.0f}, vehicle.kind() == Vehicle::Kind::kBoat ? 5.0f : 2.6f)) {
                 // Only the own vehicle carries the finish of the player.
                 const Finish* finish = &vehicle == driving() && vehicle.kind() != Vehicle::Kind::kBoat ? skins_.rides[0] : nullptr;
@@ -1816,7 +1909,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         const float doorsSeen = (renderer.drawingShadows() ? 24.0f : renderer.quality() == 0 ? 55.0f : 95.0f) * zoom();
         for (std::size_t i = 0; i < doorTurn_.size(); ++i) {
             const Door& door = here().doors()[i];
-            if (length(door.hinge - camera_.eye) < doorsSeen && renderer.sees(door.hinge + Vec3{0.0f, 1.2f, 0.0f}, 2.6f) && renderer.seesThing(door.hinge + Vec3{0.0f, 1.2f, 0.0f}, 2.2f)) {
+            if (length(door.hinge - drawnFrom().eye) < doorsSeen && renderer.sees(door.hinge + Vec3{0.0f, 1.2f, 0.0f}, 2.6f) && renderer.seesThing(door.hinge + Vec3{0.0f, 1.2f, 0.0f}, 2.2f)) {
                 models.doors.draw(renderer, door, here().doorState(i), doorTurn_[i]);
             }
         }
@@ -1832,20 +1925,27 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     const float radius = high < 3.0f ? 26.0f : std::min(170.0f, 26.0f * std::pow(1.3f, std::ceil(std::log(1.0f + high * 0.042f) / std::log(1.3f))));
     const Vec3 ahead{std::sin(yaw_), 0.0f, -std::cos(yaw_)};
     const Vec3 center = seen().position() + ahead * (radius * 0.62f) + Vec3{0.0f, -high * 0.8f, 0.0f};
-    renderer.shadows(center, radius, view.version(), [&] {
-        drawHouse();
-        view.draw(renderer, renderer.shadowFocus(), 1.0f);
-    }, [&] {
-        drawPlayer();
-        drawOthers();
-        battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
-    });
+    if (lens) {
+        renderer.keepShadows();  // those of the picture before
+    } else {
+        renderer.shadows(center, radius, view.version(), [&] {
+            drawHouse();
+            view.draw(renderer, renderer.shadowFocus(), 1.0f);
+        }, [&] {
+            drawPlayer();
+            drawOthers();
+            battle_.draw(renderer, models.battle, drawnFrom().eye, seconds, packDesign_);
+        });
+    }
     renderer.startPicture();
+    if (!lens && scoped() && !eliminated_) {
+        drawOwnGun(renderer, models);
+    }
     drawPlayer();
     drawOthers();
-    battle_.draw(renderer, models.battle, camera_.eye, seconds, packDesign_);
+    battle_.draw(renderer, models.battle, drawnFrom().eye, seconds, packDesign_);
     battle_.drawFlying(renderer, models.battle, at + Vec3{0.0f, 1.1f, 0.0f}, packDesign_);
-    view.draw(renderer, camera_.eye, zoom());
+    view.draw(renderer, drawnFrom().eye, zoom());
     drawHouse();  // after its rooms, which hide most of it from the inside
     if (high < 30.0f) {
         constexpr float kGrassRange[] = {0.0f, 26.0f, 42.0f};
@@ -1860,7 +1960,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     if (renderer.quality() == 0) {
         // Without real shadows, vehicles need a dark spot too.
         for (const Vehicle& vehicle : vehicles_) {
-            if (vehicle.kind() != Vehicle::Kind::kBoat && vehicle.onGround() && length(vehicle.position() - camera_.eye) < 70.0f) {
+            if (vehicle.kind() != Vehicle::Kind::kBoat && vehicle.onGround() && length(vehicle.position() - drawnFrom().eye) < 70.0f) {
                 renderer.groundShadow(vehicle.position() + Vec3{0.0f, 0.05f, 0.0f}, vehicle.data().halfLength * 0.85f,
                                       here().groundNormalAt(vehicle.position().x, vehicle.position().z));
             }
@@ -1874,7 +1974,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         const Vec3 normal = open ? here().groundNormalAt(at.x, at.z) : Vec3{0.0f, 1.0f, 0.0f};
         renderer.groundShadow({at.x, floor + 0.04f, at.z}, spot, normal);
     }
-    view.drawGlass(renderer, camera_.eye, battle_.brokenGlass());
+    view.drawGlass(renderer, drawnFrom().eye, battle_.brokenGlass());
     if (phase_ == Phase::kPlaying) {
         drawAirdrops(renderer, models, false);
         drawZone(renderer, models, seconds);
@@ -1885,20 +1985,20 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         models.ship.drawMagic(renderer, Mat4::translation(at) * facing(player_.heading()), seconds);
     } else if (phase_ == Phase::kWaiting) {
         models.ship.drawMagic(renderer, waitingShip(), seconds);
-    } else if (const Flight& flight = player_.flight(); flight.length > 0.0f && flight.done < flight.length && length(flight.position() - camera_.eye) < 700.0f) {
+    } else if (const Flight& flight = player_.flight(); flight.length > 0.0f && flight.done < flight.length && length(flight.position() - drawnFrom().eye) < 700.0f) {
         // Everybody who jumped sees it sail on.
         models.ship.drawMagic(renderer, Mat4::translation(flight.position()) * facing(std::atan2(flight.direction.x, -flight.direction.z)), seconds);
     }
     drawSword(renderer, models, player_, 0, seconds, true);
     for (const Bot& bot : bots_.list()) {
-        if (bot.alive && bot.there && bot.body.travel() == Travel::kGliding && length(bot.body.position() - camera_.eye) < 120.0f) {
+        if (bot.alive && bot.there && bot.body.travel() == Travel::kGliding && length(bot.body.position() - drawnFrom().eye) < 120.0f) {
             drawSword(renderer, models, bot.body, bot.look + 1, seconds + bot.skill * 9.0f, true);
         }
     }
     // After the windows, so smoke covers them.
     battle_.drawFire(renderer);
     renderer.drawSparks();
-    battle_.drawEffects(renderer, models.battle, camera_.eye, seconds);
+    battle_.drawEffects(renderer, models.battle, drawnFrom().eye, seconds);
     drawComet(renderer, models, player_, dropStyle_, seconds);
     for (const Bot& bot : bots_.list()) {
         if (bot.alive && bot.there) {
@@ -1906,13 +2006,14 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
         }
     }
     drawMotes(renderer, models, seconds);
+    throughLens_ = false;
 }
 
 // A weapon with a skin of a high quality shoots light in the colors of the skin. The kick of the
 // weapon fades by itself, so it is also the age of the light.
 // Petals sail down around the camera below flowering trees. Everything follows from the time.
 void Match::drawPetals(SceneRenderer& renderer) const {
-    const Vec3 middle = camera_.eye + normalize(camera_.target - camera_.eye) * 6.0f;
+    const Vec3 middle = drawnFrom().eye + normalize(drawnFrom().target - drawnFrom().eye) * 6.0f;
     const Vec3 lying = here().petalsAt(middle.x, middle.z);
     const float amount = std::min(1.0f, lying.x + lying.y);
     if (amount < 0.05f || renderer.quality() == 0) {
@@ -1996,7 +2097,7 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
         if (!bot.there || !(bot.alive || bot.sinceDown < MagicModels::kBodySeconds)) {
             continue;
         }
-        const float far = length(bot.body.position() - camera_.eye) / zoom();
+        const float far = length(bot.body.position() - drawnFrom().eye) / zoom();
         crowd += far < 45.0f ? 1 : 0;
         if (far < kFine[quality] && renderer.seesThing(bot.body.position() + Vec3{0.0f, 1.0f, 0.0f}, 1.5f)) {
             around.push_back(far);
@@ -2014,7 +2115,7 @@ void Match::drawFighters(SceneRenderer& renderer, const MatchModels& models, flo
             continue;
         }
         const Vec3 at = bot.body.position();
-        const float far = length(at - camera_.eye) / zoom();
+        const float far = length(at - drawnFrom().eye) / zoom();
         if (far > 330.0f || (renderer.drawingShadows() && far > shadowTo) ||
             !renderer.seesThing(at + Vec3{0.0f, 1.0f, 0.0f}, travel == Travel::kGliding ? 9.0f : 1.5f)) {
             continue;
@@ -2125,7 +2226,7 @@ void Match::updateFarewells(float stepSeconds) {
 
 void Match::drawFarewells(SceneRenderer& renderer, const MatchModels& models, bool light) const {
     for (const Farewell& f : farewells_) {
-        const float far = length(f.place - camera_.eye) / zoom();
+        const float far = length(f.place - drawnFrom().eye) / zoom();
         if (light) {
             if (far < 500.0f && renderer.sees(f.place + Vec3{0.0f, 20.0f, 0.0f}, 34.0f)) {
                 models.magic.drawLeaving(renderer, f.place, f.color, f.age, f.gone, far);
@@ -2147,7 +2248,7 @@ void Match::drawComet(SceneRenderer& renderer, const MatchModels& models, const 
         return;
     }
     const Vec3 at = body.position() + Vec3{0.0f, 0.95f, 0.0f};
-    const float far = length(at - camera_.eye);
+    const float far = length(at - drawnFrom().eye);
     if (far > 420.0f) {
         return;
     }
@@ -2175,7 +2276,7 @@ void Match::drawAirdrops(SceneRenderer& renderer, const MatchModels& models, boo
     }
     for (const Airdrops::Drop& drop : airdrops_.list()) {
         const Vec3 at = drop.position();
-        const float far = length(at - camera_.eye);
+        const float far = length(at - drawnFrom().eye);
         const float turn = drop.place.x * 0.7f;
         if (solid) {
             if (drop.landed() && far < 260.0f && renderer.sees(at + Vec3{0.0f, 0.8f, 0.0f}, 1.5f)) {
@@ -2263,7 +2364,7 @@ void Match::drawZone(SceneRenderer& renderer, const MatchModels& models, float s
     if (zone.radius < 0.5f) {
         return;
     }
-    const float edge = std::fabs(zone.outside(camera_.eye));
+    const float edge = std::fabs(zone.outside(drawnFrom().eye));
     // Clearest close to it.
     const float opacity = 0.24f + 0.26f * std::exp(-edge / 60.0f) + 0.02f * std::sin(seconds * 2.0f);
     renderer.clearMesh(models.wall, Mat4::translation({zone.x, -6.0f, zone.z}) * Mat4::scaling({zone.radius, 130.0f, zone.radius}),
@@ -2525,49 +2626,6 @@ void Match::drawRadar(Ui& ui, float x, float y, float radius, float reach) const
         const float size = blip.shot ? 7.5f : 5.5f;
         draw.panel({p.x - size, p.y - size, size * 2.0f, size * 2.0f}, {red, red, colors::kInk.withAlpha(left), 1.5f, size, 0.0f});
     }
-}
-
-void Match::drawScope(Ui& ui) const {
-    // Black around a round view, with a cross inside.
-    UiRenderer& draw = ui.draw();
-    const float x = ui.width() * 0.5f;
-    const float y = ui.height() * 0.5f;
-    const float radius = ui.height() * 0.46f;
-    const float far = std::hypot(x, y) + 40.0f;
-    constexpr int kSides = 72;
-    const auto on = [&](int i, float r) {
-        const float a = static_cast<float>(i) / kSides * 2.0f * kPi;
-        return Point2{x + std::cos(a) * r, y + std::sin(a) * r};
-    };
-    const Color black{4, 5, 9, 255};
-    for (int i = 0; i < kSides; ++i) {
-        draw.polygon({on(i, radius), on(i, far), on(i + 1, far), on(i + 1, radius)}, black);
-        // The edge gets dark softly.
-        for (int k = 0; k < 5; ++k) {
-            draw.polygon({on(i, radius - 9.0f * static_cast<float>(k + 1)), on(i, radius), on(i + 1, radius),
-                          on(i + 1, radius - 9.0f * static_cast<float>(k + 1))}, black.withAlpha(0.20f));
-        }
-    }
-    circleLine(draw, {x, y}, radius + 5.0f, 5.0f, rgb(0x3A4152), [](Point2) { return true; });
-    const Color line{8, 10, 14, 235};
-    const float gap = 26.0f;
-    for (const float side : {-1.0f, 1.0f}) {
-        const auto across = [&](float from, float to, float thick) {
-            draw.panel({x + (side > 0.0f ? from : -to), y - thick * 0.5f, to - from, thick}, {line, line});
-        };
-        across(gap, radius * 0.55f, 2.0f);
-        across(radius * 0.55f, radius, 7.0f);
-    }
-    draw.panel({x - 1.0f, y + gap, 2.0f, radius * 0.55f - gap}, {line, line});
-    draw.panel({x - 3.5f, y + radius * 0.55f, 7.0f, radius * 0.45f}, {line, line});
-    draw.panel({x - 1.0f, y - radius * 0.55f, 2.0f, radius * 0.55f - gap}, {line, line});
-    for (int i = 1; i <= 4; ++i) {
-        const float wide = 22.0f - 3.0f * static_cast<float>(i);
-        draw.panel({x - wide, y + gap + 34.0f * static_cast<float>(i), wide * 2.0f, 2.0f}, {line, line});
-    }
-    const Color red = rgb(0xFF3A2A);
-    draw.panel({x - 3.0f, y - 3.0f, 6.0f, 6.0f}, {red, red, {}, 0.0f, 3.0f, 0.0f});
-    ui.title(std::to_string(static_cast<int>(zoom())) + "x", x + radius * 0.60f, y + radius * 0.62f, 34.0f, colors::kGoldLight);
 }
 
 void Match::drawSpeed(Ui& ui) const {
@@ -2936,6 +2994,12 @@ void Match::drawWeapons(Ui& ui, const Thumbnails& pictures) const {
             ui.label(quick ? "Quick Reload" : bag.reloading() && on ? "Reloading..." : gun.name, box.x + 15.0f, box.y + 57.0f, 20.0f,
                      quick ? colors::kGoldLight : colors::kWhite, Align::kLeft, Face::kTitle);
             bar({box.x + 14.0f, box.bottom() - 11.0f, box.w - 28.0f, 5.0f});
+            if (const int sight = bag.sight(slot); sight != Inventory::kNoSight) {
+                // The scope that is on it.
+                const Rect tag{box.right() - 50.0f, box.bottom() - 40.0f, 42.0f, 24.0f};
+                draw.panel(tag, {Color{8, 14, 38, 225}, Color{8, 14, 38, 225}, colors::kGold.withAlpha(0.8f), 1.5f, 6.0f, 0.0f});
+                ui.label("x" + std::to_string(sight + 1), tag.centerX(), tag.centerY(), 18.0f, colors::kGoldLight, Align::kCenter, Face::kTitle);
+            }
         } else {
             rounds(box.x + 12.0f, box.y + 31.0f, 27.0f, 18.0f);
             bar({box.x + 10.0f, box.bottom() - 10.0f, box.w - 20.0f, 4.0f});
@@ -2958,7 +3022,13 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const bool fits = bag.room(item.loot, item.amount, item.gun) > 0;
         const Color fill = held ? Color{70, 110, 190, 230} : Color{12, 22, 58, 200};
         // Rounds for the gun in the hands are green, for the other guns blue.
-        const int mine = battle_.fits(item.loot);
+        if (battle_.useless(item.loot, item.amount)) {
+            const Color red = rgb(0xFF4A44);
+            ui.draw().panel(row, {mix(fill, red, 0.26f).withAlpha(0.84f), mix(fill, red, 0.10f).withAlpha(0.80f), red.withAlpha(0.75f), 2.5f, 7.0f, 0.0f});
+            ui.draw().panel({row.x + 2.0f, row.y + 6.0f, 5.0f, row.h - 12.0f}, {red, red, {}, 0.0f, 2.5f, 0.0f});
+            continue;
+        }
+        const int mine = battle_.fits(item.loot, item.amount);
         if (mine > 0) {
             const Color tone = mine == 2 ? rgb(0x3CE07A) : rgb(0x3FA8FF);
             const float beat = mine == 2 && fits ? 0.5f + 0.5f * std::sin(played_ * 5.0f) : 0.0f;
@@ -2977,7 +3047,7 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const LootItem& item = battle_.loot()[nearby[i]];
         const Rect row = nearbyRow(ui, static_cast<int>(i));
         const Rect square{row.x + 4.0f, row.y + 1.0f, 54.0f, 54.0f};
-        const float opacity = bag.room(item.loot, item.amount, item.gun) > 0 ? 1.0f : 0.45f;
+        const float opacity = battle_.useless(item.loot, item.amount) ? 0.38f : bag.room(item.loot, item.amount, item.gun) > 0 ? 1.0f : 0.45f;
         if (item.loot == Loot::kBackpack) {
             pictures.drawPack(ui.draw(), square, packDesign_, item.amount, opacity);
         } else if (isGun(item.loot)) {
@@ -2995,15 +3065,19 @@ void Match::drawNearby(Ui& ui, const Thumbnails& pictures) const {
         const bool scope = item.loot == Loot::kScope;
         const bool pack = item.loot == Loot::kBackpack;
         const bool fits = bag.room(item.loot, item.amount, item.gun) > 0;
-        const int mine = battle_.fits(item.loot);
-        const Color ink = !fits ? colors::kSoft.withAlpha(0.65f) : mine == 2 ? rgb(0xA8FFC8) : mine == 1 ? rgb(0xBFE2FF) : colors::kWhite;
+        const int mine = battle_.fits(item.loot, item.amount);
+        const bool useless = battle_.useless(item.loot, item.amount);
+        if (useless) {
+            drawNoSign(ui.draw(), row.x + 46.0f, row.bottom() - 14.0f, 11.0f);
+        }
+        const Color ink = useless ? rgb(0xFFB4AE) : !fits ? colors::kSoft.withAlpha(0.65f) : mine == 2 ? rgb(0xA8FFC8) : mine == 1 ? rgb(0xBFE2FF) : colors::kWhite;
         std::string right;
         if (!fits) {
-            right = weapon ? "Owned" : pack || scope ? "Worse" : "Full";
+            right = weapon ? "Owned" : pack ? "Worse" : scope ? "Have 2" : "Full";
         } else if (pack) {
             right = "Lv." + std::to_string(item.amount);
         } else if (scope) {
-            right = std::to_string(static_cast<int>(Inventory::kZooms[item.amount])) + "x";
+            right = "x" + std::to_string(Inventory::scopeOf(item.amount) + 1);
         } else if (!weapon) {
             right = "x" + std::to_string(item.amount);
         }
@@ -3116,7 +3190,7 @@ void Match::drawStatus(Ui& ui) const {
     std::snprintf(text, sizeof(text), "%s %d:%02d", zone_.shrinking() ? "Zone is closing" : "Zone closes in", left / 60, left % 60);
     const Color color = zone_.shrinking() ? rgb(0xFF8A70) : colors::kWhite;
     const float width = ui.font().measure(Face::kBody, 23.0f, text) + 40.0f;
-    if (!zone_.finished()) {
+    if (!zone_.finished() && !lensOpen()) {
         // Marks for noises are right below the compass.
         const float top = onFeet() || driving_ >= 0 ? 122.0f : 78.0f;
         draw.panel({middle - width * 0.5f, top, width, 36.0f}, {Color{9, 16, 44, 150}, Color{9, 16, 44, 150}, {}, 0.0f, 6.0f, 0.0f});
@@ -3411,6 +3485,9 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     drawTeam(ui, renderer);
     drawTeamList(ui);
     drawStatus(ui);
+    if (scoped()) {
+        drawSights(ui);
+    }
     if (armsFree()) {
         drawCrosshair(ui);
         drawHits(ui, renderer);
@@ -3500,6 +3577,14 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kPick3:
             case MatchButton::kPick4:
             case MatchButton::kPick5: continue;  // drawn as a list
+            case MatchButton::kSight0:
+            case MatchButton::kSight1:
+            case MatchButton::kSight2:
+            case MatchButton::kSight3:
+            case MatchButton::kSight4:
+            case MatchButton::kSight5:
+            case MatchButton::kSight6:
+            case MatchButton::kSight7: continue;  // drawn with the lens
             case MatchButton::kDance:
             case MatchButton::kChat:
             case MatchButton::kMic:
@@ -3597,7 +3682,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             ui.title(here().doorState(static_cast<std::size_t>(nearDoor_)) == DoorState::kClosed ? "OPEN" : "CLOSE", button.x, button.y - r - 16.0f, 26.0f, colors::kGoldLight);
         }
         if (button.id == MatchButton::kZoom) {
-            ui.title(std::to_string(static_cast<int>(Inventory::kZooms[bag.sight()])) + "x", button.x, button.y - r - 14.0f, 26.0f, colors::kGoldLight);
+            ui.title("x" + std::to_string(bag.sight() + 1), button.x, button.y - r - 14.0f, 26.0f, colors::kGoldLight);
         }
         if (button.id == MatchButton::kAct) {
             ui.title(player_.travel() == Travel::kPlane ? "JUMP" : "SWORD", button.x, button.y + r + 26.0f,
@@ -3618,7 +3703,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         ui.title(player_.travel() == Travel::kFalling ? "Steer with the stick. Look down to dive. Tap for your flying sword."
                                                       : "Steer with the stick to choose where to land.",
                  middle, 200.0f, 26.0f, colors::kWhite);
-    } else if (placeShown_ > 0.0f) {
+    } else if (placeShown_ > 0.0f && !scoped()) {
         const float alpha = std::min({1.0f, placeShown_, (3.2f - placeShown_) * 4.0f});
         TextStyle style;
         style.face = Face::kTitle;

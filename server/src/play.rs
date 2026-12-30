@@ -100,9 +100,20 @@ pub fn me_message(s: &State, id: u32) -> J {
         .with("past", J::Obj(u.past.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect()))
         .with("giftDay", u.gift_day)
         .with("freeDay", u.free_day)
+        .with("spinDay", u.spin_day)
         .with("since0", u.since[0])
         .with("since1", u.since[1])
         .with("claimed", u.claimed.iter().map(|k| J::from(&k[..])).collect::<Vec<_>>())
+}
+
+/// What can come out of the wheel or a box right now. A thing that does not exist any more is left out.
+fn ready_prizes(s: &State, j: &J) -> Vec<J> {
+    j.list("prizes").iter().filter(|p| p.int("w") > 0 && (matches!(p.str("k"), "coins" | "diamonds") || s.items.contains_key(p.str("k")))).cloned().collect()
+}
+/// The wheel or a box, with all chances: players always see them.
+fn chest_message(s: &State, j: &J, at: i64) -> J {
+    let prizes = ready_prizes(s, j);
+    j.clone().with("on", active(j, at) && !prizes.is_empty()).with("prizes", prizes)
 }
 
 /// Everything that is the same for all players.
@@ -166,6 +177,10 @@ pub fn cfg_message(s: &State) -> J {
         .with("season", J::obj().with("number", season.0).with("name", season.1).with("first", season.2).with("last", season.3))
         .with("lucky0", lucky("lucky0"))
         .with("lucky1", lucky("lucky1"))
+        .with("wheel", chest_message(s, c.get("wheel"), at))
+        .with("boxes", c.list("boxes").iter().filter(|b| active(b, at)).map(|b| chest_message(s, b, at)).filter(|b| !b.list("prizes").is_empty()).collect::<Vec<_>>())
+        .with("slides", c.list("slides").iter().filter(|b| active(b, at)).cloned().collect::<Vec<_>>())
+        .with("appSlides", c.on("appSlides"))
         .with("events", events)
         .with("packs", packs)
         .with("shop", shop)
@@ -542,6 +557,70 @@ fn draw(s: &mut State, id: u32, gems: bool, count: i64, m: &J) -> Result<J, Stri
     Ok(message("wins").with("list", wins))
 }
 
+/// One turn of the wheel, or one box.
+fn open_chest(s: &mut State, id: u32, wheel: bool, m: &J) -> Result<J, String> {
+    let at = now();
+    let closed = "This is closed right now.";
+    let c = if wheel { s.cfg.get("wheel").clone() } else { s.cfg.list("boxes").iter().find(|b| b.str("id") == m.str("id")).cloned().ok_or(closed)? };
+    let prizes = ready_prizes(s, &c);
+    let total: i64 = prizes.iter().map(|p| p.int("w")).sum();
+    if !active(&c, at) || total < 1 {
+        return Err(closed.into());
+    }
+    let gems = c.str("money") == "diamonds";
+    let today = s.today(at);
+    let free = wheel && c.on("free") && m.on("free");
+    let cost = if free { 0 } else { c.int("one") };
+    // The player must have seen this price.
+    if !free && m.int("price") != cost {
+        return Err("The price has changed. Please look again.".into());
+    }
+    let mut dice = crypt::random_below(total as u32) as i64;
+    let mut slot = 0;
+    while dice >= prizes[slot].int("w") {
+        dice -= prizes[slot].int("w");
+        slot += 1;
+    }
+    let key = prizes[slot].str("k").to_string();
+    let count = prizes[slot].int("n");
+    let price = s.items.get(&key).map_or(0, |i| i.price);
+    let u = s.users.get_mut(&id).ok_or("")?;
+    if free && u.spin_day >= today {
+        return Err("The free turn of today is used.".into());
+    }
+    let purse = if gems { &mut u.diamonds } else { &mut u.coins };
+    if *purse < cost {
+        return Err("You do not have enough.".into());
+    }
+    *purse -= cost;
+    if free {
+        u.spin_day = today;
+    }
+    let (got, fresh) = match &key[..] {
+        "coins" => {
+            u.add_coins(count);
+            (count, true)
+        }
+        "diamonds" => {
+            u.add_diamonds(count);
+            (count, true)
+        }
+        _ => {
+            let fresh = u.owned.insert(key.clone());
+            let back = if fresh { 0 } else { (price / 5).max(20) };
+            u.add_coins(back);
+            (back, fresh)
+        }
+    };
+    s.save(id);
+    s.count(if wheel { "spins" } else { "boxes" }, 1);
+    if gems {
+        s.count("diamondsUsed", cost);
+    }
+    let wins = message("wins").with("list", vec![J::obj().with("k", key).with("c", got).with("f", fresh)]);
+    Ok(if wheel { wins.with("slot", slot) } else { wins })
+}
+
 fn buy(s: &mut State, id: u32, m: &J) -> Result<J, String> {
     let key = m.str("key").to_string();
     let item = s.items.get(&key).cloned().ok_or("This is not for sale.")?;
@@ -837,6 +916,10 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
         "draw" => {
             money = true;
             draw(s, me, m.on("gems"), m.int("count"), &m).map(Some)
+        }
+        "spin" | "box" => {
+            money = true;
+            open_chest(s, me, m.str("t") == "spin", &m).map(Some)
         }
         "gift" => {
             money = true;

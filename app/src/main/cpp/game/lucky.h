@@ -10,7 +10,7 @@ namespace totoyo {
 
 // The Lucky Draw. It costs only coins or diamonds that are earned in the game, never real money.
 struct Prize {
-    enum class Kind { kCoins, kFinish, kCharm, kItem };
+    enum class Kind { kCoins, kFinish, kCharm, kItem, kDiamonds };
     Kind kind = Kind::kCoins;
     Shelf shelf = Shelf::kOutfit;  // only for kItem
     std::size_t item = 0;

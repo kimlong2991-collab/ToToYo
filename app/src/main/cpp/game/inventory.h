@@ -79,9 +79,15 @@ public:
     // Space without a backpack and with one of level 1, 2 and 3.
     static constexpr int kSpace[] = {80, 130, 180, 250};
     static constexpr int kBestPack = 3;
-    // How much the rifle's sight enlarges: the red dot, then scope level 1, 2 and 3.
-    static constexpr float kZooms[] = {1.0f, 2.0f, 4.0f, 6.0f};
-    static constexpr int kBestScope = 3;
+    // How much a sight enlarges. A sight is a place in here. All have to be found, only a few guns have one built in.
+    static constexpr float kZooms[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
+    static constexpr int kBestScope = 7;
+    static constexpr int kNoSight = -1;
+    static constexpr int kMostSame = 2;  // of each scope, one for each large gun
+    // As loot, a scope has its kind as the amount. That can not be 0, so the open sight x1 is 8 there.
+    static constexpr int kOpenScope = 8;
+    static constexpr int scopeOf(int amount) { return amount >= kOpenScope ? 0 : amount < 1 ? 1 : amount; }
+    static constexpr int amountOf(int scope) { return scope == 0 ? kOpenScope : scope; }
 
     // Fists are always there.
     bool owns(Slot slot) const { return owned_[index(slot)]; }
@@ -118,10 +124,24 @@ public:
     int medkits() const { return medkits_; }
     int drinks() const { return drinks_; }
     int packLevel() const { return pack_; }
-    int scopeLevel() const { return scope_; }  // the best one that was found
-    // The sight in use, a place in kZooms. Everything up to the scope that was found is possible.
-    int sight() const { return isLarge(current_) && sight_ <= bestSight() ? sight_ : 0; }
-    void nextSight() { sight_ = sight_ >= bestSight() ? 0 : sight_ + 1; }
+    // The sight on a gun, or kNoSight. A gun with one built in uses that until a scope is put on.
+    int sight(Slot slot) const {
+        return !isLarge(slot) || !owns(slot) ? kNoSight : mounted_[index(slot)] != kNoSight ? mounted_[index(slot)] : builtIn(gun(slot));
+    }
+    int sight() const { return sight(current_); }
+    static bool scopeFits(int gun, int scope) { return takesScope(gun) && scope >= 0 && scope <= mostSight(gun); }
+    // Scopes of one kind, on guns and in the bag, and only the ones that are on a gun.
+    int scopes(int kind) const { return loose_[static_cast<std::size_t>(kind)] + scopesOnGuns(kind); }
+    int scopesOnGuns(int kind) const { return (mounted_[0] == kind ? 1 : 0) + (mounted_[1] == kind ? 1 : 0); }
+    int scopeOn(Slot slot) const { return isLarge(slot) ? mounted_[index(slot)] : kNoSight; }
+    // This sight can be used on the gun in the hands: it is on it, built in, or in the bag.
+    bool canSight(int sight) const;
+    int sightCount() const;
+    // Changes the scope on a gun. The old one goes into the bag. False if there is none that fits.
+    bool mount(Slot slot, int scope);
+    void unmount(Slot slot);
+    void setSight(int sight);
+    void nextSight();
     // How many of something are carried. For weapons 1 or 0, for the backpack its level.
     int count(Loot loot) const;
     int space() const { return kSpace[pack_]; }
@@ -142,9 +162,6 @@ public:
     int dropGun(Slot slot);
 
     bool select(Slot slot);
-    // The best sight that is possible now, from the scope that was found or built into the gun.
-    int bestSight() const;
-
     // Steps timers. Returns true when a reload has just finished.
     bool update(float stepSeconds);
     // Fires the current weapon if it is ready. Starts a reload if the magazine is empty.
@@ -184,6 +201,9 @@ public:
     void restEnergy(float amount);
 
 private:
+    static int builtIn(int gun) { return takesScope(gun) && gunOf(gun).sight > 0 ? gunOf(gun).sight : kNoSight; }
+    void fitSight(Slot slot);
+    void useScope(int kind);
     static std::size_t index(Slot slot) { return static_cast<std::size_t>(slot); }
 
     std::array<bool, kSlotCount> owned_{false, false, false, true};
@@ -197,8 +217,8 @@ private:
     int medkits_ = 0;
     int drinks_ = 0;
     int pack_ = 0;
-    int scope_ = 0;
-    int sight_ = 0;
+    std::array<int, 8> loose_{};  // scopes in the bag, by kind
+    std::array<int, 2> mounted_{kNoSight, kNoSight};  // on the two large guns
     Loot healingWith_ = Loot::kMedkit;
     float health_ = kFullHealth;
     float energy_ = kFullEnergy;

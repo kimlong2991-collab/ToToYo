@@ -28,6 +28,7 @@ void Game::drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity) {
     const Thumbnails& pictures = gpu_->match.pictures;
     switch (prize.kind) {
         case Prize::Kind::kCoins: shine::coin(draw, square.centerX(), square.centerY(), square.w * 0.55f, opacity); return;
+        case Prize::Kind::kDiamonds: gem(draw, square.centerX(), square.centerY(), square.w * 0.52f); return;
         case Prize::Kind::kFinish: pictures.drawFinish(draw, square, prize.item, opacity); return;
         case Prize::Kind::kCharm: pictures.drawCharm(draw, square, prize.item, opacity); return;
         case Prize::Kind::kItem: break;
@@ -113,12 +114,43 @@ void Game::drawLucky(Ui& ui) {
         sparkle(draw, x, y, 3.0f + 8.0f * props::chance(i * 13), mix(rgb(0xBFD0FF), rgb(0xFFE6A8), props::chance(i * 17)).withAlpha(0.65f * beat));
     }
     const float middle = width * 0.5f;
-    if (!wins_.empty()) {
+    if (!wins_.empty() && wheelTurn_ < 0.0f) {
         drawWins(ui);
         return;
     }
+    // More to try your luck with, when the server has it.
+    const Json& cfg = online_.cfg();
+    const bool wheel = account() && cfg["wheel"]["on"].yes();
+    const bool boxes = account() && !cfg["boxes"].list().empty();
+    if (wheel || boxes) {
+        std::vector<std::string_view> names{"DRAW"};
+        std::vector<LuckyPage> pages{LuckyPage::kDraw};
+        if (wheel) {
+            names.push_back("WHEEL");
+            pages.push_back(LuckyPage::kWheel);
+        }
+        if (boxes) {
+            names.push_back("BOXES");
+            pages.push_back(LuckyPage::kBoxes);
+        }
+        const auto place = std::find(pages.begin(), pages.end(), luckyPage_);
+        const int old = place == pages.end() ? 0 : static_cast<int>(place - pages.begin());
+        const float w = 150.0f * static_cast<float>(names.size());
+        const int next = wheelTurn_ >= 0.0f ? old : ui.choices("lucky page", names, old, {middle - w * 0.5f - 20.0f, 28.0f, w, 60.0f});
+        luckyPage_ = pages[static_cast<std::size_t>(next)];
+    } else {
+        luckyPage_ = LuckyPage::kDraw;
+    }
+    if (luckyPage_ == LuckyPage::kWheel) {
+        drawWheel(ui);
+        return;
+    }
+    if (luckyPage_ == LuckyPage::kBoxes) {
+        drawBoxes(ui);
+        return;
+    }
 
-    ui.title(gemDraw_ ? "DIAMOND DRAW" : "LUCKY DRAW", ui.left() + 100.0f, 58.0f, 58.0f, gemDraw_ ? rgb(0xA8ECFF) : colors::kGoldLight, Align::kLeft);
+    ui.title(gemDraw_ ? "DIAMOND DRAW" : "LUCKY DRAW", ui.left() + 100.0f, 58.0f, wheel || boxes ? 42.0f : 58.0f, gemDraw_ ? rgb(0xA8ECFF) : colors::kGoldLight, Align::kLeft);
     // The two draws. The one with diamonds has things that nothing else has.
     const int now = ui.choices("draw kind", {"Coins", "Diamonds"}, gemDraw_ ? 1 : 0, {ui.right() - 560.0f, 28.0f, 300.0f, 60.0f});
     gemDraw_ = now == 1;
@@ -331,12 +363,12 @@ void Game::drawWins(Ui& ui) {
             drawPrize(ui, win.prize, {cx - side * 0.5f, card.y + 10.0f, side, side}, 1.0f);
             const float room = w - 20.0f;
             const float big = count == 1 ? 34.0f : 24.0f;
-            const std::string_view name = win.prize.name();
+            const std::string name = prizeName(win.prize, win.coins);
             ui.label(name, cx, card.bottom() - (count == 1 ? 92.0f : 74.0f), big * std::min(1.0f, room / font_.measure(Face::kTitle, big, name)), colors::kWhite, Align::kCenter, Face::kTitle);
             ui.label(win.prize.type(), cx, card.bottom() - (count == 1 ? 58.0f : 48.0f), count == 1 ? 24.0f : 19.0f, colors::kSoft, Align::kCenter);
-            if (win.fresh && win.prize.kind != Prize::Kind::kCoins) {
+            if (win.fresh && win.prize.kind != Prize::Kind::kCoins && win.prize.kind != Prize::Kind::kDiamonds) {
                 ui.label("NEW", cx, card.bottom() - 22.0f, 23.0f, colors::kGreen, Align::kCenter, Face::kTitle);
-            } else if (win.prize.kind != Prize::Kind::kCoins) {
+            } else if (win.prize.kind != Prize::Kind::kCoins && win.prize.kind != Prize::Kind::kDiamonds) {
                 shine::coin(draw, cx - 34.0f, card.bottom() - 22.0f, 24.0f);
                 ui.label("+" + std::to_string(win.coins), cx - 16.0f, card.bottom() - 22.0f, 22.0f, colors::kGoldLight, Align::kLeft, Face::kTitle);
             }
@@ -357,6 +389,13 @@ void Game::drawWins(Ui& ui) {
     if (ui.button("lucky fine", "OK", {x - 330.0f, high - 128.0f, 310.0f, 90.0f}, colors::kLine.withAlpha(1.0f), 38.0f)) {
         wins_.clear();
         refreshPictures();
+        return;
+    }
+    if (luckyPage_ != LuckyPage::kDraw) {
+        if (ui.button("lucky more", "MORE", {x + 20.0f, high - 128.0f, 310.0f, 90.0f}, colors::kGold, 38.0f)) {
+            wins_.clear();
+            refreshPictures();
+        }
         return;
     }
     if (ui.button("lucky again", "AGAIN  " + std::to_string(count == 1 ? rules(gemDraw_).one : rules(gemDraw_).ten), {x + 20.0f, high - 128.0f, 310.0f, 90.0f}, colors::kGold, 38.0f)) {

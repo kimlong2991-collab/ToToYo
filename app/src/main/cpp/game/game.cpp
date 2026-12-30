@@ -198,12 +198,17 @@ void Game::releaseGpu() {
     gpu_->ui.destroy();
     gpu_->scene.destroy();
     gpu_->target.destroy();
+    gpu_->lens.destroy();
+    gpu_->around.destroy();
     gpu_->match.world.destroy();
     gpu_->match.waiting.destroy();
     gpu_->match.pictures.destroy();
     gpu_->backdrop.destroy();
     gpu_->badges.destroy();
     gpu_->icons.destroy();
+    for (auto& slide : gpu_->slides) {
+        slide.second.destroy();
+    }
     for (auto& card : gpu_->mapCards) {
         card.second.destroy();
     }
@@ -223,7 +228,7 @@ void Game::toast(std::string text) {
 }
 
 void Game::openPopup(Popup popup) {
-    if (popup == Popup::kSettings && popup_ != Popup::kControls) {
+    if (popup == Popup::kSettings && popup_ != Popup::kControls && popup_ != Popup::kSense) {
         settingsBack_ = popup_;
     } else if (popup == Popup::kBag && popup_ != Popup::kBag) {
         bagPage_ = BagPage::kBackpack;
@@ -360,7 +365,8 @@ bool Game::loadStep(int step) {
     const auto models = [this](const Item& clothes) { return modelOf(clothes); };
     switch (step) {
         case 0:
-            if (!gpu_->scene.create(asset("textures.bin"), save_.quality == 0) || !gpu_->target.create()) {
+            gpu_->scene.setFinishLoader([this](const std::string& name) { return content_.load(name); });
+            if (!gpu_->scene.create(asset("textures.bin"), save_.quality == 0) || !gpu_->target.create() || !gpu_->lens.create() || !gpu_->around.create()) {
                 LOG_ERROR("Could not prepare drawing");
                 cannotLoad_ = "This phone cannot draw the game.";
                 return true;
@@ -390,6 +396,7 @@ bool Game::loadStep(int step) {
             gpu_->match.vehicles.useTurtle(gpu_->turtle);
             return true;
         case 7:
+            gpu_->match.pictures.setSmall(save_.quality == 0);
             gpu_->match.pictures.build(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles);
             refreshPictures();
             return true;
@@ -636,7 +643,7 @@ void Game::handleBack() {
         typing_ = nullptr;
         popup_ = popup_ == Popup::kSettings   ? settingsBack_
                  : popup_ == Popup::kArmory   ? armoryBack_
-                 : popup_ == Popup::kControls ? Popup::kSettings
+                 : popup_ == Popup::kControls || popup_ == Popup::kSense ? Popup::kSettings
                                               : Popup::kNone;
     } else if (screen_ == Screen::kMatch && match_.watching()) {
         match_.stopWatching();
@@ -875,7 +882,13 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         ui.touch("invite card", box);
     }
     if (screen_ == Screen::kMatch) {
-        constexpr float kLookSpeeds[] = {0.65f, 1.0f, 1.5f};
+        constexpr float kLookSpeeds[] = {0.65f, 1.0f, 1.5f};  // from older versions
+        std::array<float, 6> sense{};
+        for (std::size_t i = 0; i < sense.size(); ++i) {
+            sense[i] = static_cast<float>(save_.sense[i]) / 100.0f;
+        }
+        match_.setSense(sense);
+        match_.setView(static_cast<float>(save_.viewFar) / 100.0f, static_cast<float>(save_.viewWide));
         match_.setSkins(save_.skinsNow());
         match_.setPackDesign(save_.wornOn(Shelf::kPack));
         match_.setDropStyle(save_.wornOn(Shelf::kDrop));
@@ -914,10 +927,14 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         }
     }
 
-    constexpr float kScales[] = {0.60f, 0.80f, 1.0f};
+    if (screen_ == Screen::kLobby && gpu_->match.pictures.ready()) {
+        gpu_->match.pictures.sharpen(gpu_->scene, gpu_->match.battle.gear, gpu_->match.vehicles, save_);
+    }
+
     constexpr int kSamples[] = {0, 2, 4};
     const bool automatic = save_.quality > 2;
-    if (automatic && (screen_ == Screen::kLobby || screen_ == Screen::kMatch)) {
+    governor_.hold(automatic ? -1 : save_.quality);
+    if (screen_ == Screen::kLobby || screen_ == Screen::kMatch) {
         const int fastest = std::max(30, host_.fastestScreen());
         const int chosen = save_.fps == 0 ? fastest : std::min(save_.fps, fastest);
         if (chosen != pacedFor_) {
@@ -928,17 +945,34 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
     }
     const int quality = automatic ? governor_.level() : save_.quality;
     if (screen_ == Screen::kLobby || screen_ == Screen::kMatch) {
-        float scale = automatic ? governor_.scale() : kScales[quality];
-        int samples = kSamples[quality];
+        float scale = governor_.scale();
+        // On a sharp screen nobody sees the difference between two and four samples, but the phone feels it.
+        int samples = screen.width * screen.height > 1800000 ? std::min(2, kSamples[quality]) : kSamples[quality];
         if (screen_ == Screen::kLobby) {
             // There is only one hero to draw, so it gets every pixel of the screen and smooth edges.
-            scale = quality > 0 ? std::max(scale, automatic && governor_.scale() < 0.70f ? 0.80f : 1.0f) : std::max(scale, 0.75f);
+            scale = quality > 0 ? std::max(scale, governor_.scale() < 0.70f ? 0.80f : 1.0f) : std::max(scale, 0.75f);
             samples = quality > 0 ? 4 : 2;
         }
-        gpu_->target.begin(screen.width, screen.height, scale, samples);
-        gpu_->scene.setQuality(quality);
+        const bool lens = screen_ == Screen::kMatch && match_.lensOpen();
+        if (lens) {
+            // First the small picture in the scope, then the large one.
+            constexpr float kSharp[] = {0.75f, 0.90f, 1.0f};
+            const int size = static_cast<int>(match_.lensRadius() * 2.0f / 900.0f * static_cast<float>(screen.height) * kSharp[quality]);
+            gpu_->scene.setQuality(quality);
+            const std::size_t sky = skyInUse();
+            gpu_->lens.begin(size, size, 1.0f, std::min(2, samples));
+            match_.draw(gpu_->scene, gpu_->match, gpu_->hero, 1.0f, seconds_, sky, gpu_->sky, true);
+            match_.setLensPicture(gpu_->lens.endAsPicture());
+        }
+        SceneTarget& target = lens ? gpu_->around : gpu_->target;
+        if (lens) {
+            target.begin(screen.width, screen.height, 430.0f / static_cast<float>(std::max(430, screen.height)), 0);
+        } else {
+            target.begin(screen.width, screen.height, scale, samples);
+        }
+        gpu_->scene.setQuality(lens ? std::min(quality, 1) : quality);
         drawWorld(static_cast<float>(screen.width) / static_cast<float>(screen.height));
-        gpu_->target.end(framebuffer, quality > 0);
+        target.end(framebuffer, quality > 0 && !lens, lens);
     } else {
         // Only a picture, so the phone rests.
         glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);

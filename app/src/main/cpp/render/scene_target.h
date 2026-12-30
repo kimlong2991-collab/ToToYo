@@ -16,7 +16,10 @@ public:
     // Points drawing at the off-screen picture.
     void begin(int screenWidth, int screenHeight, float scale, int samples);
     // Adds glow around bright things, finishes the colors and copies the picture to the screen.
-    void end(GLuint screen, bool glow);
+    // soft: a blurred picture, like everything that is near the eye but not in a scope.
+    void end(GLuint screen, bool glow, bool soft = false);
+    // The same, but the result stays here as a picture. No glow.
+    GLuint endAsPicture();
 
 private:
     struct Layer {
@@ -40,6 +43,7 @@ private:
     GLuint colorStore_ = 0;
     GLuint depthStore_ = 0;
     Layer full_;
+    Layer kept_;
     Layer glow_[4];  // quarter size twice, then an eighth twice
     int samples_ = -1;
     int screenWidth_ = 0;

@@ -58,6 +58,9 @@ struct MatchModels {
     void build(const ModelOf& modelOf);
 };
 
+// A red "no" sign: none of the guns can use this.
+void drawNoSign(UiRenderer& draw, float x, float y, float r);
+
 // One match: waiting for players on a small island, the flight, the jump and the fight until
 // only one team is left.
 class Match {
@@ -89,7 +92,16 @@ public:
     void update(Ui& ui, const std::vector<PointerEvent>& events, float unitsPerPixel, bool active,
                 float lookSpeed, float stepSeconds);
     void draw(SceneRenderer& renderer, const MatchModels& models, const Hero& hero, float aspect,
-              float seconds, std::size_t sky, GLuint skyTexture) const;
+              float seconds, std::size_t sky, GLuint skyTexture, bool lens = false) const;
+    // Through the scope: a second picture, only as large as the lens. It is drawn before the other one.
+    // x1 is an open sight. From x2 on the enlarged world is a picture of its own in the glass.
+    bool lensOpen() const { return lensOpen_ > 0.0f && scoped() && !eliminated_ && sightZoom() > 1.5f; }
+    float lensRadius() const;
+    void setLensPicture(GLuint picture) { lensPicture_ = picture; }
+    // Parts of the normal speed: free, aiming without scope, x1 and x2, x3, x4 and x5, x6 to x8.
+    void setSense(const std::array<float, 6>& sense) { sense_ = sense; }
+    // Distance of the camera, 1 is normal, and how wide it sees, in degrees.
+    void setView(float far, float wide) { viewFar_ = far; viewWide_ = wide; }
     // renderer is the one that has just drawn the world.
     void drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModels& models) const;
     // Puts something from the bag on the ground.
@@ -201,7 +213,8 @@ public:
     void lookTo(float yaw, float pitch) { yaw_ = yaw; pitch_ = pitch; }
     float yaw() const { return yaw_; }
     float pitch() const { return pitch_; }
-    Vec3 eye() const { return camera_.eye; }
+    // Where shots start to look from: the glass while a scope is used.
+    Vec3 eye() const { return scoped() ? lens_.eye : camera_.eye; }
 
 private:
     struct Mote {
@@ -287,9 +300,14 @@ private:
     // Weapons can be used: on the ground, and one of them while swimming.
     bool armsFree() const;
     void drawScope(Ui& ui) const;
+    void drawSights(Ui& ui) const;
     void drawSpeed(Ui& ui) const;
     void drawRadar(Ui& ui, float x, float y, float radius, float reach) const;
+    // Of the picture that is drawn now.
     float zoom() const;
+    float sightZoom() const;
+    const Camera& drawnFrom() const { return throughLens_ ? lens_ : camera_; }
+    Rect sightBox(const Ui& ui, int sight) const;
     float random();
     const WorldMap& here() const { return phase_ == Phase::kWaiting ? waiting_ : island_; }
     Bots::Scene scene();
@@ -455,6 +473,17 @@ private:
     Battle battle_;
     std::vector<SoundCue> cues_;
     Camera camera_;
+    Camera lens_;              // the eye at the scope
+    float lensOpen_ = 0.0f;
+    Point2 lensSwing_;         // how far the scope is behind the eye while it turns
+    float lensYaw_ = 0.0f;
+    float lensPitch_ = 0.0f;
+    void drawOwnGun(SceneRenderer& renderer, const MatchModels& models) const;
+    mutable bool throughLens_ = false;
+    GLuint lensPicture_ = 0;
+    std::array<float, 6> sense_{1.0f, 1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
+    float viewFar_ = 1.0f;
+    float viewWide_ = 58.0f;
     float yaw_ = 0.0f;
     float pitch_ = -0.1f;
     float cameraReach_ = 4.0f;

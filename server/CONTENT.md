@@ -2,6 +2,16 @@
 
 Players get everything here inside the game: **UPDATE > DOWNLOAD**. You do not build a new app.
 
+## The easiest way: no code
+
+On the admin page (also on a phone):
+
+- **Skin maker**: choose a picture, or colors and a pattern, and press **Make it**. It can make clothes, a backpack, a blade and hair in the same colors.
+- **Upload a zip**: put pictures, GLB models and code like below into one zip. The page finds out what everything is. Words in the name of a picture help:
+  `loading`, `slide` or `banner`, `sky`, `qr`. All other pictures become skins. A picture that the code names (`picture=skins/ruby.png`) belongs to that skin.
+- Code can also be JSON: a list of things like `{"kind": "finish", "id": "ruby", "name": "Ruby Scales", "pattern": "scales", ...}`.
+- Then press **Publish**.
+
 ## The short way
 
 All game data is on your own server. Nothing of it is on GitHub.
@@ -40,7 +50,9 @@ A thing with a mistake is left out, everything else works.
     metal=0.8
 
 - `quality`: `rare`, `epic`, `legendary` or `mythic`. It is also the chance in the Lucky Draw.
-- `pattern`: `paint` `camo` `tiger` `scales` `carbon` `metal` `marble` `galaxy` `lava` `circuit` `petals` `ice`
+- `pattern`: `paint` `camo` `tiger` `scales` `carbon` `metal` `marble` `galaxy` `lava` `circuit` `petals` `ice` `picture`
+- `picture=skins/ruby.png` with `pattern=picture`: your own picture covers everything. Best 512 x 512. `size` is then how often it fits into one meter, like 2.
+  Phones need version 0.26.0 for it.
 - `size`: large numbers make a finer pattern. `metal`: 0 is cloth, 1 is a mirror.
 - `dragon=1`: a dragon of light winds around the gun. It then comes only from the Lucky Draw.
 - `body=1` is the body of the QBZ Moon Lotus, `body=2` of the AK-47 Golden Naga. They also come only from the Lucky Draw.

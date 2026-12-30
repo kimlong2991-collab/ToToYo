@@ -246,7 +246,9 @@ public:
     static constexpr std::size_t kMostNearby = 6;
     const std::vector<std::size_t>& nearby() const { return nearby_; }
     // Is this ammo for a gun that is carried? 2: for the one in the hands, 1: for another one, 0: no.
-    int fits(Loot loot) const;
+    int fits(Loot loot, int amount = 0) const;
+    // Rounds or a scope that none of the carried guns can use. Never without any gun.
+    bool useless(Loot loot, int amount) const;
     // Something that a player would surely take: ammo for the own guns, a first gun, a better bag, things to heal.
     bool wanted(const LootItem& item) const;
     // Puts something from the bag on the ground. Returns false if there was nothing.

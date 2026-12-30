@@ -181,6 +181,47 @@ fn take(from: &J, keys: &[&str], to: &mut J) {
         }
     }
 }
+fn texts(list: Vec<String>) -> Vec<J> {
+    list.into_iter().map(J::from).collect()
+}
+fn color(text: &str) -> &str {
+    if text.len() == 7 && text.starts_with('#') && text[1..].bytes().all(|c| c.is_ascii_hexdigit()) {
+        text
+    } else {
+        "#e8a030"
+    }
+}
+fn keep_cfg(s: &mut State) {
+    let kept = s.cfg.clone();
+    s.db.put("cfg", &kept);
+}
+/// The price and the prizes of the wheel or a box. The chance of a prize is its part of all weights.
+fn read_chest(s: &State, m: &J) -> Result<J, String> {
+    let mut b = J::obj().with("on", true).with("from", 0).with("until", 0);
+    take(m, &["on", "from", "until"], &mut b);
+    if m.int("one") < 1 || m.int("one") > 99_999 {
+        return Err("The price must be 1 or more".into());
+    }
+    let mut prizes = Vec::new();
+    for p in m.list("prizes").iter().take(12) {
+        let (k, n, w) = (p.str("k"), p.int("n"), p.int("w"));
+        let money = k == "coins" || k == "diamonds";
+        if !money && !s.items.contains_key(k) {
+            return Err(format!("There is no thing with the name {}", content::one_line(k, 40)));
+        }
+        if money && !(1..=99_999).contains(&n) {
+            return Err("Coins and diamonds as a prize need a number".into());
+        }
+        if !(1..=100_000).contains(&w) {
+            return Err("Every prize needs a chance of 1 or more".into());
+        }
+        prizes.push(J::obj().with("k", k).with("n", if money { n } else { 0 }).with("w", w));
+    }
+    if prizes.len() < 2 {
+        return Err("There must be 2 prizes or more".into());
+    }
+    Ok(b.with("one", m.int("one")).with("money", if m.str("money") == "diamonds" { "diamonds" } else { "coins" }).with("prizes", prizes))
+}
 fn next_id(s: &State, prefix: &str) -> String {
     let most = s.db.starting(prefix).iter().filter_map(|(k, _)| k.parse::<u64>().ok()).max().unwrap_or(0);
     (most + 1).to_string()
@@ -443,6 +484,66 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
                 }
             }
             s.log(who, format!("changed settings: {}", content::one_line(&m.text(), 200)));
+        }
+        "chests" => return Ok(J::obj().with("wheel", s.cfg.get("wheel").clone()).with("boxes", s.cfg.get("boxes").clone()).with("now", at)),
+        "wheel_save" => {
+            let wheel = read_chest(s, m)?;
+            if wheel.list("prizes").len() < 4 || wheel.list("prizes").len() > 12 {
+                return Err("The wheel needs 4 to 12 prizes".into());
+            }
+            s.cfg.set("wheel", wheel.with("free", m.on("free")));
+            keep_cfg(s);
+            s.log(who, "saved the lucky wheel".into());
+        }
+        "box_save" | "box_delete" => {
+            let mut list = s.cfg.list("boxes").to_vec();
+            let key = m.str("id").to_string();
+            let place = list.iter().position(|b| b.str("id") == key);
+            if action == "box_delete" {
+                list.remove(place.ok_or("There is no such box")?);
+            } else {
+                let name = content::one_line(m.str("name"), 24);
+                if name.is_empty() {
+                    return Err("The box needs a name".into());
+                }
+                let b = read_chest(s, m)?.with("name", &name[..]).with("color", color(m.str("color")));
+                match place {
+                    Some(i) => list[i] = b.with("id", key),
+                    None if list.len() >= 5 => return Err("At most 5 boxes. Turn one off or change it.".into()),
+                    None => list.push(b.with("id", format!("b{}", at))),
+                }
+            }
+            s.cfg.set("boxes", list);
+            keep_cfg(s);
+            s.log(who, format!("{} box {}", if action == "box_save" { "saved" } else { "deleted" }, if m.has("name") { m.str("name") } else { m.str("id") }));
+        }
+        "slides" => return Ok(J::obj().with("list", s.cfg.get("slides").clone()).with("app", s.cfg.on("appSlides")).with("now", at)),
+        "slides_save" => {
+            let mut list = Vec::new();
+            for x in m.list("list").iter().take(8) {
+                let mut b = J::obj().with("on", true).with("from", 0).with("until", 0);
+                take(x, &["on", "from", "until"], &mut b);
+                let (picture, item) = (x.str("picture"), x.str("item"));
+                if !picture.is_empty() && s.content.read(picture).is_none() {
+                    return Err("The picture of a slide is not there".into());
+                }
+                for (k, most) in [("title", 28), ("small", 24), ("button", 12), ("go", 40)] {
+                    b.set(k, content::one_line(x.str(k), most));
+                }
+                if picture.is_empty() && b.str("title").is_empty() {
+                    return Err("A slide needs a picture or a title".into());
+                }
+                list.push(b.with("picture", picture).with("item", if s.items.contains_key(item) { item } else { "" }).with("color", color(x.str("color"))));
+            }
+            let own = m.on("app") || list.is_empty();
+            s.cfg.set("slides", list);
+            s.cfg.set("appSlides", own);
+            keep_cfg(s);
+            s.log(who, "changed the slides of the lobby".into());
+        }
+        "pending" => {
+            let (new, gone) = s.content.pending();
+            return Ok(J::obj().with("new", texts(new)).with("gone", texts(gone)).with("revision", s.content.revision()));
         }
         "events" => return Ok(J::obj().with("list", all(s, "e/")).with("now", at)),
         "event_save" => {

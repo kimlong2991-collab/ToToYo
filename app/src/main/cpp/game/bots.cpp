@@ -377,8 +377,10 @@ void Bots::leaveThings(const Inventory& bag, Vec3 feet, const WorldMap& world, B
             leave(loot, bag.count(loot), -1);
         }
     }
-    if (bag.scopeLevel() > 0) {
-        leave(Loot::kScope, bag.scopeLevel(), -1);
+    for (int kind = 0; kind <= Inventory::kBestScope; ++kind) {
+        for (int i = 0; i < bag.scopes(kind); ++i) {
+            leave(Loot::kScope, Inventory::amountOf(kind), -1);
+        }
     }
     if (bag.packLevel() > 0) {
         leave(Loot::kBackpack, bag.packLevel(), -1);
@@ -478,7 +480,11 @@ bool Bots::chooseLoot(const Scene& scene, Bot& bot, float reach) {
             case Loot::kGrenade: worth = bag.grenades() < 2 ? 20.0f : 0.0f; break;
             case Loot::kMedkit: worth = bag.medkits() < 3 ? 38.0f : 0.0f; break;
             case Loot::kDrink: worth = bag.drinks() < 3 ? 20.0f : 0.0f; break;
-            case Loot::kScope: worth = bag.owns(Slot::kMain) ? 18.0f : 6.0f; break;
+            case Loot::kScope: {
+                const int kind = Inventory::scopeOf(item.amount);
+                worth = bag.owns(Slot::kMain) && Inventory::scopeFits(bag.gun(Slot::kMain), kind) && kind > bag.sight(Slot::kMain) ? 18.0f : 0.0f;
+                break;
+            }
             default: {
                 const Slot slot = bag.owns(Slot::kMain) ? Slot::kMain : Slot::kSide;
                 const Gun& gun = gunOf(bag.gun(slot));

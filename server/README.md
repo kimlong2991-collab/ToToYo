@@ -32,7 +32,11 @@ others. Otherwise Caddy is installed. Both get a free certificate.
 
 | Page | What it does |
 | --- | --- |
-| Dashboard | Players online, new accounts, matches, top-ups |
+| Home | Players online, new accounts, matches, top-ups |
+| Slides, Loading picture | Pictures of the lobby and of the start. Any photo works, the page cuts it to size |
+| Skin maker | A skin from a picture or from colors and a pattern, with matching clothes, backpack, blade and hair |
+| Upload a zip | Pictures, GLB models and skin code (TXT or JSON) in one zip. The page sorts them, checks them and shows what it found |
+| Lucky wheel, Lucky boxes | Price, prizes, chances, dates. Players always see the chances |
 | Players | Search by name or ID, give or take coins and diamonds, block, new password |
 | Top-up orders | "Money is here" gives the diamonds. Do that only after you have seen the money |
 | Diamond packs, Shop prices, Lucky draw | Prices, chances, on, off and the date when it ends |
@@ -40,6 +44,9 @@ others. Otherwise Caddy is installed. Both get a free certificate.
 | Skins & items, Maps, Files & update | New things for the app. **Publish** sends them to all players |
 | Settings | Closed for work, message for all, text for payments, lowest app version |
 | Admins & log | Who may come in, and who changed what |
+
+When something is changed but not on the phones yet, a red bar shows **Publish**. Prices, wheel, boxes, events and the texts of slides are on the phones at
+once; new pictures, skins and maps need **Publish**. Things that are off in the shop can still be a prize of the wheel or a box: that makes them special.
 
 Texts for the game may only have English letters: the font of the game has no Khmer yet.
 

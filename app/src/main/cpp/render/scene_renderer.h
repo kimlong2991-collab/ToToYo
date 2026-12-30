@@ -5,6 +5,7 @@
 #include <functional>
 #include <string>
 #include <utility>
+#include <map>
 #include <vector>
 
 #include "character/character_renderer.h"
@@ -97,14 +98,22 @@ public:
     void water(float height, const GroundPictures* ground = nullptr);
     void mesh(const Mesh& mesh, const Mat4& model);
     // A piece of the map: only its fields in view. The field around the eye comes first.
+    // The shadows of the picture before are good enough, for a second picture of the same moment.
+    void keepShadows() { haveShadows_ = shadowMap_.size > 0 && still_.shown >= 0; }
     void fields(const Mesh& mesh);
     // Only the fields that are at least from and less than to meters away from the eye.
     void fields(const Mesh& mesh, Vec3 eye, float from, float to);
+    // Draws fields in layers: everything solid first, then the leaves so that each pixel is painted only once.
+    // drawFields is called three times and has to draw the same fields every time. leaves: only these are wanted.
+    void layers(const std::function<void(bool leaves)>& drawFields);
     // A person, moved by its bones. simple is for the distance.
     void character(const character::SkinnedMesh& mesh, const std::array<Mat4, character::kBoneCount>& bones, const character::CharacterLook& look, bool simple = false);
     // Everything drawn after this gets the finish, until it is called with nullptr. With a number
     // of a Material only these surfaces get it.
     void finish(const Finish* finish, int material = 0);
+    // Skins with a picture get it from here when they are drawn for the first time.
+    void setFinishLoader(std::function<std::vector<uint8_t>(const std::string& name)> load) { loadFinish_ = std::move(load); }
+    void bindFinish(const ShaderProgram& program, const Finish* finish);
     // Until turned off, everything is drawn upside down below the height, as a reflection.
     void mirror(bool on, float height = 0.0f);
     // A mesh that lets the picture behind it through. opacity 1 is solid.
@@ -180,6 +189,8 @@ private:
         float opacity = 1.0f;
     };
 
+    enum class Pass { kAll, kSolid, kLeafDepth, kLeaves };
+    void leafSurface();
     void useSurface(const Mat4& model, float opacity, bool holes);
     void buildGrassPatch();
     Mat4 mirrored(const Mat4& model) const;
@@ -189,6 +200,10 @@ private:
     ShaderProgram waterProgram_;
     ShaderProgram surfaceProgram_;
     ShaderProgram solidProgram_;
+    ShaderProgram leafDepthProgram_;
+    ShaderProgram leafProgram_;
+    Pass pass_ = Pass::kAll;
+    Pass leafPass_ = Pass::kAll;  // the leaf program knows this picture already
     ShaderProgram solidDepthProgram_;
     ShaderProgram haloProgram_;
     ShaderProgram spotProgram_;
@@ -199,6 +214,8 @@ private:
     character::CharacterRenderer characters_;
     Textures textures_;
     Effects effects_;
+    std::function<std::vector<uint8_t>(const std::string& name)> loadFinish_;
+    std::map<std::string, GLuint> finishPictures_;
     std::vector<DragonLight> dragons_;
     std::vector<Cloud> clouds_;
     std::vector<Spark> sparks_;  // keeps its memory from picture to picture

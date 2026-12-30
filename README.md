@@ -3,13 +3,16 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.25.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.27.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
 
 **Online.** With the server from the folder `server` the game has accounts, player IDs, friends (300 at most), invitations and
 parties, events, sales, seasons, diamond packs and an admin page. Money, prizes and rank points are then decided by the server.
+
+**No code needed.** The admin page is made for a phone. It has slides for the lobby, the loading picture, a lucky wheel, lucky boxes, a skin maker that takes
+colors from any picture, and an upload for zips that finds the place of pictures, 3D models and skin code by itself.
 
 **Real players.** With an account START looks for other players of about the same rank on the same map and team size. All meet on the
 waiting island for 25 seconds, and bots fill the free places. The bots are stronger in higher ranks. A party plays as one team. The ping and the pictures per second are at the bottom of the screen. Who loses the connection has 25 seconds to come back. Every phone moves its own fighter, one phone moves the
@@ -29,8 +32,14 @@ others. In matches with real players only the own team can be watched as long as
 **Team.** Duo and Squad show who is in it (`DUO 2/2`) and free places to invite a friend. In a match the health of the team is beside the map.
 
 **Turtles.** Giant turtles with six legs stand near every place and along the roads: RIDE to climb on, the stick to ride. They run
-up to 80 km/h, climb over low things and swim through rivers. Only players ride, not the bots. The radar on the small map shows enemies who shoot, or run nearby. Scopes with 2x, 4x and 6x
-fit on the rifle. Crouching during a sprint slides.
+up to 80 km/h, climb over low things and swim through rivers. Only players ride, not the bots. The radar on the small map shows enemies who shoot, or run nearby. Crouching during a sprint slides.
+
+**Scopes.** x1 to x8. While aiming you see with the eyes of the hero, with the gun in front of you. x1 is an open sight with a red ring. x2 to x8 are scopes with a
+large round glass; the world around it is out of focus. Every scope has to be found, also x1. It goes on the gun by itself, and in the backpack it can be put on, taken off or moved to the other gun.
+Things that no gun of yours can use are red with a "no" sign. Submachine guns take up to x3, rifles up to x6, sniper rifles up to x8. Small buttons beside the glass change between the scopes in the bag.
+
+**Sensitivity and camera.** Settings > Camera: turning speed for looking around, aiming and every group of scopes, the distance of the camera
+and how wide it sees.
 
 **Run lock.** Push the stick far up: a lock appears above it. Let go on the lock and the hero keeps running. A touch on the stick stops it.
 

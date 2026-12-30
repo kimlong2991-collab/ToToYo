@@ -333,6 +333,53 @@ static void firstStart(const std::string& assets, const std::string& folder) {
     CHECK(again.screen() == Screen::kTitle);
 }
 
+// The lucky wheel, the boxes and the slides that the admin made.
+template <typename Answer>
+static void playLuck(Game& game, TestHost& host, Tester& player, const Answer& answer) {
+    using Popup = Game::Popup;
+    const float middle = player.middle();
+    answer({R"({"t":"cfg","tz":420,"today":20820,"register":true,"shopOn":true,"revision":100001,"season":{"number":1,"name":"Sun","first":20800,"last":20874},"lucky0":{"on":true,"one":80,"ten":700,"sure":50,"chances":[62,28,8,2],"until":0},"lucky1":{"on":true,"one":40,"ten":360,"sure":10,"chances":[0,60,30,10],"until":0},"events":[],"packs":[],"shop":[],"wheel":{"on":true,"money":"coins","one":200,"free":true,"until":0,"prizes":[{"k":"coins","n":50,"w":30},{"k":"diamonds","n":2,"w":16},{"k":"coins","n":150,"w":22},{"k":"finish/sakura","n":0,"w":6},{"k":"coins","n":100,"w":12},{"k":"diamonds","n":20,"w":3},{"k":"hair/flame","n":0,"w":8},{"k":"finish/galaxy","n":0,"w":3}]},"boxes":[{"id":"sakura","name":"Sakura Box","color":"#ff7ab8","one":400,"money":"coins","until":0,"prizes":[{"k":"coins","n":150,"w":40},{"k":"hair/rose","n":0,"w":16},{"k":"drop/sakura","n":0,"w":16},{"k":"finish/sakura","n":0,"w":12},{"k":"outfit/sakura","n":0,"w":10},{"k":"charm/lotus","n":0,"w":6}]},{"id":"dragon","name":"Dragon Box","color":"#ff5a28","one":60,"money":"diamonds","until":0,"prizes":[{"k":"diamonds","n":20,"w":40},{"k":"finish/dragon","n":0,"w":24},{"k":"finish/lava","n":0,"w":16},{"k":"pack/royal","n":0,"w":10},{"k":"finish/redlight","n":0,"w":6},{"k":"finish/nagaak","n":0,"w":4}]}],"slides":[{"title":"Spin and win","small":"LUCKY WHEEL","button":"SPIN","go":"wheel","picture":"","item":"finish/galaxy","color":"#8a5aff"}],"appSlides":false})"});
+    player.wait(1.2f);
+    player.picture("69-slide");
+    player.tap(-200.0f, 250.0f);
+    CHECK(game.popup() == Popup::kLucky);
+    player.wait(0.5f);
+    player.picture("69-wheel");
+    host.sent.clear();
+    const float x = middle - 60.0f;
+    player.tap(x, 492.0f);
+    CHECK(host.sent.size() == 1 && host.hasSent(R"("free":true,"price":0,"t":"spin")"));
+    player.tap(x, 492.0f);
+    CHECK(host.sent.empty());  // it waits for the answer
+    answer({R"({"t":"wins","slot":6,"list":[{"k":"hair/flame","c":0,"f":true}]})"});
+    player.wait(4.9f);
+    CHECK(game.popup() == Popup::kLucky);
+    player.picture("69-wheel-stops");
+    player.wait(2.2f);
+    player.picture("69-wheel-won");
+    player.tap(middle + 175.0f, 815.0f);
+    answer({R"({"t":"me","id":20024792,"name":"dara7","coins":5000,"diamonds":500,"owned":[],"season":1,"points":0,"best":0,"matches":0,"wins":0,"kills":0,"allWins":0,"past":{},"giftDay":0,"freeDay":0,"spinDay":20820,"since0":0,"since1":0,"claimed":[]})"});
+    host.sent.clear();
+    player.tap(x, 492.0f);
+    CHECK(host.hasSent(R"("free":false,"price":200,"t":"spin")"));
+    answer({R"({"t":"no","why":"This is closed right now."})"});
+    player.wait(4.2f);
+    player.tap(middle + 130.0f, 58.0f);  // BOXES
+    player.wait(0.4f);
+    player.tap(200.0f, 330.0f);
+    player.picture("69-boxes");
+    host.sent.clear();
+    player.tap(middle - 30.0f, 760.0f);
+    CHECK(host.hasSent(R"("id":"dragon","price":60,"t":"box")"));
+    answer({R"({"t":"wins","list":[{"k":"finish/redlight","c":0,"f":true}]})"});
+    player.wait(3.0f);
+    player.picture("69-box-won");
+    player.tap(middle + 175.0f, 815.0f);
+    game.backPressed();
+    player.wait(0.3f);
+    CHECK(game.popup() == Popup::kNone);
+}
+
 // The same game with a server: account, friends, shop, top-up and events.
 static void playOnline(const std::string& assets, const std::string& folder) {
     std::filesystem::remove_all(folder + "/online");
@@ -463,6 +510,7 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     CHECK(game.save().coins == 987654321);
     player.wait(0.4f);
     player.picture("69-rich");
+    playLuck(game, host, player, answer);
     // START looks for other players on the server. It answers with a room.
     answer({R"({"t":"party","leader":0,"list":[]})"});
     host.sent.clear();
@@ -875,7 +923,15 @@ int main(int argc, char** argv) {
     player.tap(middle - 45.0f, 342.0f);
     CHECK(game.save().bots == 0);
     player.tap(middle + 337.0f, 392.0f);
-    CHECK(game.save().lookSpeed == 2);
+    CHECK(game.popup() == Popup::kSense);
+    player.tap(middle - 61.0f, 223.0f);
+    CHECK(game.save().sense[0] == 105);
+    CHECK(SaveData::fromText(game.save().toText()).sense[0] == 105);
+    player.picture("09-sensitivity");
+    player.tap(middle - 175.0f, 815.0f);
+    CHECK(game.save().sense[0] == 100);  // back to normal
+    player.tap(middle + 175.0f, 815.0f);
+    CHECK(game.popup() == Popup::kSettings);
     player.tap(middle + 3.0f, 292.0f);
     CHECK(!game.save().music);
     player.tap(middle + 280.0f, 292.0f);
@@ -1047,15 +1103,26 @@ int main(int argc, char** argv) {
     {
         Inventory& bag = game.match().battle().bag();
         bag.take(Loot::kMainGun, 30);
-        bag.take(Loot::kScope, 2);
         bag.select(Slot::kMain);
+        // Without a scope: aiming over the shoulder.
+        CHECK(bag.sight() == Inventory::kNoSight);
+        player.tap(-80.0f, 470.0f);
+        player.wait(0.4f);
+        CHECK(!game.match().scoped());
+        player.tap(-80.0f, 470.0f);
+        bag.take(Loot::kScope, 2);
+        bag.take(Loot::kScope, Inventory::kOpenScope);
         player.wait(0.4f);
         player.tap(-80.0f, 470.0f);
         player.wait(0.4f);
         CHECK(game.match().scoped() && bag.sight() == 2);
         player.picture("37-scope");
         player.tap(-190.0f, 440.0f);
-        CHECK(bag.sight() == 0 && !game.match().scoped());
+        CHECK(bag.sight() == 0 && game.match().scoped());  // x1 is an open sight
+        // One touch below the lens.
+        const Rect three = {player.middle() + 33.0f, 795.0f, 1.0f, 1.0f};
+        player.tap(three.x, three.y);
+        CHECK(bag.sight() == 2);
         player.tap(-190.0f, 440.0f);
         player.tap(-190.0f, 440.0f);
         CHECK(bag.sight() == 2);

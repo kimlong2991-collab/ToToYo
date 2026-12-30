@@ -11,6 +11,7 @@ enum class MatchButton {
     kFire, kFireLeft, kAim, kReload, kGrenade, kMedkit, kBag, kRifle, kRifle2, kPistol, kFists,
     kLeanLeft, kLeanRight, kStick,
     kDance, kChat, kMic, kListen,
+    kSight0, kSight1, kSight2, kSight3, kSight4, kSight5, kSight6, kSight7,       // x1 to x8, below the lens
     kPanelClose, kRange0, kRange1, kRange2,                                       // choices of the microphone and the speaker
     kDance0, kDance1, kDance2, kDance3, kDance4, kDance5, kDance6, kDance7,       // the styles
     kDrive, kDoor, kZoom, kExit, kHorn, kBrake,

@@ -2,7 +2,9 @@
 
 #include <GLES3/gl3.h>
 
+#include <array>
 #include <functional>
+#include <vector>
 
 #include "game/inventory.h"
 #include "render/scene_renderer.h"
@@ -22,6 +24,10 @@ public:
     // One portrait for each call, because these models are made only for the picture.
     // Returns true when all are there.
     bool buildSome(SceneRenderer& renderer, const ModelOf& modelOf);
+    // Pictures that were shown large get a sharp one here, one for each call. Not in a match.
+    void sharpen(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save);
+    // Phones with little memory get smaller pictures. Before build().
+    void setSmall(bool small) { little_ = small; }
     void destroy();
 
     // Draws weapons, backpacks and vehicles again with the finishes that are on them.
@@ -50,8 +56,11 @@ public:
 private:
     static constexpr int kCells = 18;    // per row
     static constexpr int kPixels = 176;  // of one cell
-    static constexpr int kLargeWide = 440;
-    static constexpr int kLargeHigh = 220;
+    static constexpr int kSharpColumns = 5;
+    static constexpr int kSharpCells = 20;
+    static constexpr int kPortraitColumns = 6;
+    int sharpPixels() const { return little_ ? 320 : 448; }
+    int largeWide() const { return little_ ? 440 : 600; }
 
     struct Sheet {
         GLuint picture = 0;
@@ -65,6 +74,13 @@ private:
         float turn = 0.0f;
         float nod = 0.0f;
     };
+    // Showpieces for the slides: finishes that are hard to get.
+    struct Show {
+        SkinKind kind;
+        std::size_t item;
+        std::size_t finish;
+    };
+    static constexpr Show kShows[] = {{SkinKind::kGun, 1, 20}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 19}, {SkinKind::kGun, 1, 16}, {SkinKind::kRide, 0, 12}};
     using Model = std::function<void(const Mat4& place)>;
 
     static Look lookOfGun(int id);
@@ -77,8 +93,25 @@ private:
     static void model(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, SkinKind kind, std::size_t item,
                       const Finish* finish, const Mat4& place);
 
+    // Everything of the small sheet except portraits, with the finishes of the player.
+    void paint(SceneRenderer& renderer, const Sheet& sheet, int place, int id, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save) const;
+    static void put(UiRenderer& ui, const Sheet& sheet, int rows, Rect square, int place, float opacity);
+
+    // The sharp picture that is in a cell, and the last time it was shown.
+    struct Sharp {
+        int id = -1;
+        unsigned seen = 0;
+    };
+
     Sheet small_;
     Sheet large_;
+    Sheet sharp_;
+    Sheet portraits_;  // sharp ones of all clothes and hairs, which take longer to make
+    int portraitRows_ = 1;
+    bool little_ = false;
+    mutable std::array<Sharp, kSharpCells> cells_{};
+    mutable std::vector<int> wanted_;
+    mutable unsigned turn_ = 1;
     int rows_ = 1;
     int largeRows_ = 1;
     int built_ = 0;

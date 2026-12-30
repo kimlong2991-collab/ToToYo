@@ -11,9 +11,9 @@ namespace totoyo {
 namespace {
 
 constexpr Gear kGear[] = {Gear::kRifleAmmo, Gear::kPistolAmmo, Gear::kGrenade, Gear::kMedkit, Gear::kDrink, Gear::kShellAmmo,
-                          Gear::kHeavyAmmo, Gear::kArrowAmmo, Gear::kCellAmmo, Gear::kRocketAmmo, Gear::kScope2, Gear::kScope4,
-                          Gear::kScope6};
-constexpr int kGearCount = 13;  // the backpacks follow after these, then the guns
+                          Gear::kHeavyAmmo, Gear::kArrowAmmo, Gear::kCellAmmo, Gear::kRocketAmmo, Gear::kScope2, Gear::kScope3,
+                          Gear::kScope4, Gear::kScope5, Gear::kScope6, Gear::kScope7, Gear::kScope8, Gear::kHolo};
+constexpr int kGearCount = 18;  // the backpacks follow after these, then the guns
 constexpr int kFirstScope = 10;
 // The other pictures follow in this order. Their numbers depend on how much was downloaded.
 int firstGun() { return kGearCount + static_cast<int>(kPacks.size()) * 3; }
@@ -38,8 +38,11 @@ constexpr GearLook kLooks[kGearCount] = {
     {{0.0f, 0.077f, 0.0f}, 0.100f, 0.35f, 0.20f}, {{0.0f, 0.09f, 0.0f}, 0.170f, 0.55f, 0.35f},
     {{0.0f, 0.09f, 0.0f}, 0.170f, 0.55f, 0.35f},  {{0.0f, 0.17f, 0.0f}, 0.200f, 0.55f, 0.25f},
     {{0.0f, 0.09f, 0.0f}, 0.170f, 0.55f, 0.35f},  {{0.0f, 0.14f, 0.0f}, 0.170f, 0.45f, 0.25f},
-    {{0.0f, 0.145f, 0.005f}, 0.105f, -1.05f, 0.22f}, {{0.0f, 0.145f, 0.025f}, 0.135f, -1.05f, 0.22f},
+    {{0.0f, 0.145f, 0.005f}, 0.105f, -1.05f, 0.22f}, {{0.0f, 0.145f, 0.012f}, 0.115f, -1.05f, 0.22f},
+    {{0.0f, 0.145f, 0.018f}, 0.125f, -1.05f, 0.22f}, {{0.0f, 0.145f, 0.025f}, 0.135f, -1.05f, 0.22f},
+    {{0.0f, 0.145f, 0.032f}, 0.145f, -1.05f, 0.22f}, {{0.0f, 0.145f, 0.038f}, 0.155f, -1.05f, 0.22f},
     {{0.0f, 0.145f, 0.045f}, 0.165f, -1.05f, 0.22f},
+    {{0.0f, 0.148f, 0.018f}, 0.092f, -0.70f, 0.22f},
 };
 
 }  // namespace
@@ -201,7 +204,12 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
     rows_ = (totoyo::pictures() + kCells - 1) / kCells;
     largeRows_ = (static_cast<int>(std::max(kFinishes.size(), kCharms.size())) + 3) / 4;
     makeSheet(&small_, kPixels, kPixels, kCells, rows_);
-    makeSheet(&large_, kLargeWide, kLargeHigh, 4, largeRows_);
+    makeSheet(&large_, largeWide(), largeWide() / 2, 4, largeRows_);
+    makeSheet(&sharp_, sharpPixels(), sharpPixels(), kSharpColumns, kSharpCells / kSharpColumns);
+    portraitRows_ = (static_cast<int>(kOutfits.size() + kHairs.size()) + kPortraitColumns - 1) / kPortraitColumns;
+    makeSheet(&portraits_, sharpPixels(), sharpPixels(), kPortraitColumns, portraitRows_);
+    cells_ = {};
+    wanted_.clear();
     for (int i = 0; i < kGearCount; ++i) {
         const GearLook& look = kLooks[i];
         render(renderer, small_, i, {look.middle, look.size, look.turn, look.nod}, [&](const Mat4& place) { renderer.mesh(gear[kGear[i]], place); });
@@ -217,13 +225,6 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
         }
     }
     dressUp(renderer, gear, vehicles, SaveData());
-    // Showpieces: finishes that are hard to get.
-    struct Show {
-        SkinKind kind;
-        std::size_t item;
-        std::size_t finish;
-    };
-    constexpr Show kShows[] = {{SkinKind::kGun, 1, 20}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 19}, {SkinKind::kGun, 1, 16}, {SkinKind::kRide, 0, 12}};
     for (int i = 0; i < 5; ++i) {
         const Show& show = kShows[i];
         render(renderer, small_, firstFeature() + i, lookOf(show.kind, show.item),
@@ -252,7 +253,9 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const ModelOf& modelOf) {
         skins.outfit = dress > 0 && dress < kFinishes.size() ? &kFinishes[dress] : nullptr;
         HeroPose pose;
         pose.bladeInHand = true;
-        render(renderer, small_, firstOutfit() + built_, lookOf(SkinKind::kOutfit, 0), [&](const Mat4& place) { hero.draw(renderer, place, pose, nullptr, &skins); });
+        const auto portrait = [&](const Mat4& place) { hero.draw(renderer, place, pose, nullptr, &skins); };
+        render(renderer, small_, firstOutfit() + built_, lookOf(SkinKind::kOutfit, 0), portrait);
+        render(renderer, portraits_, built_, lookOf(SkinKind::kOutfit, 0), portrait);
         hero.destroy();
     } else if (built_ < outfits + blades) {
         const int id = built_ - outfits;
@@ -269,7 +272,9 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const ModelOf& modelOf) {
         HeroPose pose;
         pose.bladeInHand = true;
         pose.headTurn = 0.35f;
-        render(renderer, small_, firstHair() + id, {{0.0f, 1.36f, 0.0f}, 0.46f, -2.15f, 0.04f}, [&](const Mat4& place) { hero.draw(renderer, place, pose); });
+        const Look look{{0.0f, 1.36f, 0.0f}, 0.46f, -2.15f, 0.04f};
+        render(renderer, small_, firstHair() + id, look, [&](const Mat4& place) { hero.draw(renderer, place, pose); });
+        render(renderer, portraits_, outfits + id, look, [&](const Mat4& place) { hero.draw(renderer, place, pose); });
         hero.destroy();
     } else {
         return true;
@@ -278,7 +283,72 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const ModelOf& modelOf) {
     return false;
 }
 
+void Thumbnails::paint(SceneRenderer& renderer, const Sheet& sheet, int place, int id, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save) const {
+    const auto worn = [&](SkinKind kind, std::size_t item) {
+        const std::size_t finish = save.finishOn(kind, item);
+        return finish == 0 ? nullptr : &kFinishes[finish];
+    };
+    const auto one = [&](SkinKind kind, std::size_t item, const Finish* finish) {
+        render(renderer, sheet, place, lookOf(kind, item), [&](const Mat4& at) { model(renderer, gear, vehicles, kind, item, finish, at); });
+    };
+    if (id < kGearCount) {
+        const GearLook& look = kLooks[id];
+        render(renderer, sheet, place, {look.middle, look.size, look.turn, look.nod}, [&](const Mat4& at) { renderer.mesh(gear[kGear[id]], at); });
+    } else if (id < firstGun()) {
+        const auto design = static_cast<std::size_t>((id - kGearCount) / 3);
+        const int level = (id - kGearCount) % 3 + 1;
+        if (level == 3) {
+            one(SkinKind::kPack, design, worn(SkinKind::kPack, design));
+            return;
+        }
+        Look look = lookOf(SkinKind::kPack, design);
+        const float part = GearModels::kPackHeight[level - 1] / GearModels::kPackHeight[2];
+        look.middle.y *= part;
+        look.size *= part;
+        render(renderer, sheet, place, look, [&](const Mat4& at) { renderer.mesh(gear.backpack(design, level), at); });
+    } else if (id < firstOutfit()) {
+        const auto gun = static_cast<std::size_t>(id - firstGun() + 1);
+        one(SkinKind::kGun, gun, worn(SkinKind::kGun, gun));
+    } else if (id >= firstBlade() && id < firstRide()) {
+        BladeModel blade;
+        blade.build(kBlades[static_cast<std::size_t>(id - firstBlade())]);
+        render(renderer, sheet, place, lookOf(SkinKind::kBlade, 0),
+               [&](const Mat4& at) { blade.draw(renderer, at * Mat4::translation({0.0f, 0.44f, 0.0f}) * Mat4::rotationZ(-0.75f) * Mat4::translation({0.0f, -0.44f, 0.0f}), nullptr); });
+        blade.destroy();
+    } else if (id == firstRide()) {
+        one(SkinKind::kRide, 0, worn(SkinKind::kRide, 0));
+    } else if (id >= firstFeature() && id < firstFinish()) {
+        const Show& show = kShows[id - firstFeature()];
+        one(show.kind, show.item, &kFinishes[show.finish]);
+    } else if (id >= firstFinish() && id < firstCharm()) {
+        const auto finish = static_cast<std::size_t>(id - firstFinish());
+        one(SkinKind::kGun, kDragonId, finish == 0 ? nullptr : &kFinishes[finish]);
+    } else if (id >= firstCharm() && id < firstHair()) {
+        render(renderer, sheet, place, {{0.0f, -0.050f, 0.0f}, 0.056f, 0.35f, 0.05f}, [&](const Mat4& at) { renderer.mesh(gear.charm(static_cast<std::size_t>(id - firstCharm())), at); });
+    }
+}
+
+void Thumbnails::sharpen(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save) {
+    ++turn_;
+    if (wanted_.empty() || sharp_.picture == 0) {
+        wanted_.clear();
+        return;
+    }
+    const int id = wanted_.front();
+    wanted_.clear();  // what is still shown asks again
+    std::size_t oldest = 0;
+    for (std::size_t i = 1; i < cells_.size(); ++i) {
+        oldest = cells_[i].seen < cells_[oldest].seen ? i : oldest;
+    }
+    if (turn_ - cells_[oldest].seen < 3 && cells_[oldest].id >= 0) {
+        return;  // all of them are on the screen now
+    }
+    paint(renderer, sharp_, static_cast<int>(oldest), id, gear, vehicles, save);
+    cells_[oldest] = {id, turn_};
+}
+
 void Thumbnails::dressUp(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save) {
+    cells_ = {};  // sharp ones are made again when they are shown
     const auto one = [&](SkinKind kind, std::size_t item, int id) {
         render(renderer, small_, id, lookOf(kind, item), [&](const Mat4& place) {
             const std::size_t finish = save.finishOn(kind, item);
@@ -343,19 +413,52 @@ void Thumbnails::showCharms(SceneRenderer& renderer, const GearModels& gear) {
 void Thumbnails::destroy() {
     glDeleteTextures(1, &small_.picture);
     glDeleteTextures(1, &large_.picture);
+    glDeleteTextures(1, &sharp_.picture);
+    glDeleteTextures(1, &portraits_.picture);
+    sharp_ = {};
+    portraits_ = {};
     small_ = {};
     large_ = {};
     built_ = 0;
 }
 
-void Thumbnails::cell(UiRenderer& ui, Rect square, int id, float opacity) const {
-    constexpr float kStep = 1.0f / kCells;
-    const float high = 1.0f / static_cast<float>(rows_);
-    const float u = static_cast<float>(id % kCells) * kStep;
-    const float v = static_cast<float>(id / kCells) * high;
-    ui.setPicture(small_.picture);
+void Thumbnails::put(UiRenderer& ui, const Sheet& sheet, int rows, Rect square, int place, float opacity) {
+    const float wide = 1.0f / static_cast<float>(sheet.columns);
+    const float high = 1.0f / static_cast<float>(rows);
+    // Half a pixel less on every side, so that no neighbour shines in.
+    const float edgeX = 0.5f * wide / static_cast<float>(sheet.width);
+    const float edgeY = 0.5f * high / static_cast<float>(sheet.height);
+    const float u = static_cast<float>(place % sheet.columns) * wide;
+    const float v = static_cast<float>(place / sheet.columns) * high;
+    ui.setPicture(sheet.picture);
     // OpenGL pictures start at the bottom.
-    ui.picture(square, u, v + high, u + kStep, v, Color{}.withAlpha(opacity));
+    ui.picture(square, u + edgeX, v + high - edgeY, u + wide - edgeX, v + edgeY, Color{}.withAlpha(opacity));
+}
+
+void Thumbnails::cell(UiRenderer& ui, Rect square, int id, float opacity) const {
+    if (square.w * ui.pixelsPerUnit() > static_cast<float>(kPixels) * 1.08f) {
+        // Large on the screen: the small picture would look soft.
+        const int outfits = firstBlade() - firstOutfit();
+        const int portrait = id >= firstOutfit() && id < firstBlade() ? id - firstOutfit() : id >= firstHair() ? outfits + id - firstHair() : -1;
+        if (portrait >= 0) {
+            if (built_ >= outfits + static_cast<int>(kBlades.size() + kHairs.size())) {
+                put(ui, portraits_, portraitRows_, square, portrait, opacity);
+                return;
+            }
+        } else {
+            for (std::size_t i = 0; i < cells_.size(); ++i) {
+                if (cells_[i].id == id) {
+                    cells_[i].seen = turn_;
+                    put(ui, sharp_, kSharpCells / kSharpColumns, square, static_cast<int>(i), opacity);
+                    return;
+                }
+            }
+            if (wanted_.size() < 8) {
+                wanted_.push_back(id);
+            }
+        }
+    }
+    put(ui, small_, rows_, square, id, opacity);
 }
 
 void Thumbnails::drawLarge(UiRenderer& ui, Rect rect, std::size_t which) const {
@@ -412,7 +515,7 @@ void Thumbnails::drawGun(UiRenderer& ui, Rect square, int gun, float opacity) co
     }
 }
 
-void Thumbnails::drawScope(UiRenderer& ui, Rect square, int level, float opacity) const {
+void Thumbnails::drawScope(UiRenderer& ui, Rect square, int level, float opacity) const {  // 8: the open sight x1
     cell(ui, square, kFirstScope + level - 1, opacity);
 }
 

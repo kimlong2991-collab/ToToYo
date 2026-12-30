@@ -7,6 +7,7 @@ namespace totoyo {
 const char* Prize::name() const {
     switch (kind) {
         case Kind::kCoins: return "150 coins";
+        case Kind::kDiamonds: return "Diamonds";
         case Kind::kFinish: return kFinishes[item].name;
         case Kind::kCharm: return kCharms[item].name;
         case Kind::kItem: break;
@@ -18,6 +19,7 @@ const char* Prize::type() const {
     constexpr const char* kShelves[kShelfCount] = {"Clothes (Male)", "Blade", "Pet", "Sky", "Backpack", "Drop style", "Hair (Male)"};
     switch (kind) {
         case Kind::kCoins: return "Coins";
+        case Kind::kDiamonds: return "For special things";
         case Kind::kFinish: return "Finish for all";
         case Kind::kCharm: return "Ornament";
         case Kind::kItem: break;
@@ -117,6 +119,7 @@ std::vector<Win> LuckyDraw::draw(SaveData* save, int count, bool gems) {
         const Prize& prize = win.prize;
         switch (prize.kind) {
             case Prize::Kind::kCoins: win.coins = prize.price; break;
+            case Prize::Kind::kDiamonds: break;  // only the server gives them
             case Prize::Kind::kFinish:
                 win.fresh = !save->ownsFinish(prize.item);
                 save->winFinish(prize.item);

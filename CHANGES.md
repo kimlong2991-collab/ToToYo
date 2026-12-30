@@ -1,5 +1,45 @@
 # Changes
 
+## 0.27.0
+
+- Scopes are things to find now, from x1 to x8. Only scopes that you picked up can be used. Without one, aiming is over the shoulder.
+- A scope that you pick up goes on your gun when it fits and is better. The others wait in the backpack. While aiming, one touch changes between the scopes that you have.
+- Each of the two large guns has its own scope. The weapon card shows it, like x4. When you change a gun, its scope stays with you.
+- Backpack: every scope has its own place, with "PUT ON", "TAKE OFF" and drop.
+- Colors in the backpack and in the pick list: green is for the gun in your hands, blue for the other gun, red with a pale picture and a "no" sign is for none of your guns. That is so for scopes and for ammo.
+- The smart picker leaves scopes that fit none of your guns.
+- A little more scopes and a little less ammo lie on the ground. Players with 0.26 and 0.27 do not meet in a match. The server does not need an update.
+
+**Changed files:** `game/inventory.*`, `game/battle.*`, `game/bots.cpp`, `game/match.*`, `game/match_scope.cpp`, `game/backpack_screen.cpp`, `game/game.h`, `game/play_online.cpp`, `scenes/hero.*`, `scenes/thumbnails.cpp`, `tests/battle_tests.cpp`, `tests/play_tests.cpp`.
+
+## 0.26.1
+
+- Aiming is now seen with the eyes of the hero: the camera goes behind the gun, and the gun with its skin is in front of you.
+- x1 is an open sight on the gun with a red ring and dot. Nothing covers the view.
+- x2 to x8: a large glass with a dark rubber ring, knobs on top and on both sides, and a foot on the gun. The scope comes up when you aim, moves a little when you turn and jumps when you shoot. The world around it is out of focus.
+- x4 is now really four times as large as the view without aiming, and so are all others.
+- The blurred world is drawn with far fewer points, so a scope is less work for the phone.
+- Players with 0.26.0 and 0.26.1 can play together. The server does not need an update.
+
+**Changed files:** `game/match_scope.cpp`, `game/match.*`, `game/game.*`, `render/scene_target.*`, `scenes/gear.*`, `tests/play_tests.cpp`.
+
+## 0.26.0
+
+- Smoother under many flower trees and tulips. Leaves are drawn in two steps, so a phone paints every point of a leaf only once instead of many times one over the other. Flowers that are far away or behind the player are not drawn, and far trees change to the simple form earlier. At the avenue of flower trees 7 to 14% fewer triangles are drawn with the same look; how much faster it is depends on the phone.
+- With graphics set by hand, the sharpness now also adapts when a phone gets too slow. Phones with a very large screen use a lighter edge smoothing in matches.
+- New scopes x1, x2, x3, x4, x5, x6, x7 and x8, each with its own shape and cross. The scope is a round glass on the gun, not the full screen: only the glass is enlarged. SMG up to x3, rifles up to x6, sniper rifles up to x8. Buttons beside the glass change the scope. Airdrops have x6 to x8.
+- New page "Sensitivity and camera" in the settings: turning speed for looking, aiming and every group of scopes, distance of the camera, wide view.
+- Pictures in shop, wardrobe and lucky draw are sharp: clothes and hair are drawn much finer, large cards are drawn in the exact size of the screen, one in each picture so that nothing stops.
+- New: lucky wheel with a free turn every day, and lucky boxes. The server decides, and all chances are on the screen. They need a login.
+- Slides of the lobby come from the server, with pictures, and open what the admin chose.
+- New skins with a picture of your own.
+- New admin page, made for phones: small, with signs, a bar at the bottom, and one button to publish. New pages: slides, loading picture, wheel, boxes, skin maker, upload of a zip that sorts everything by itself. All old pages are still there.
+- Players with 0.25 and 0.26 do not meet in a match, because the scopes on the ground are different. The server must be updated first.
+
+**New files:** `game/match_scope.cpp`, `game/sense_screen.cpp`, `game/wheel_screen.cpp`.
+
+**Changed files:** `render/scene_renderer.*`, `render/scene_target.*`, `render/ui_renderer.*`, `world/world_view.cpp`, `core/quality_governor.h`, `character/gltf_character.cpp`, `scenes/gear.*`, `scenes/thumbnails.*`, `ui/match_controls.h`, `game/account.cpp`, `game/airdrops.cpp`, `game/backpack_screen.cpp`, `game/battle.cpp`, `game/content.cpp`, `game/finishes.h`, `game/game.*`, `game/inventory.*`, `game/lucky.*`, `game/lucky_screen.cpp`, `game/match.*`, `game/play_online.cpp`, `game/save_data.*`, `game/screens.cpp`, `game/shop_screen.cpp`, `game/skins_screen.cpp`, `game/talk_screen.cpp`, `game/weapons.h`, `CMakeLists.txt`, `tests/*`; server: `src/admin.rs`, `src/content.rs`, `src/play.rs`, `src/state.rs`, `web/*`, `test/play.mjs`; data: `update.txt`.
+
 ## 0.25.0
 
 - New: the heroes dance. Eight styles with their own steps, music and light: Apsara, Ramvong, Wave, Groove, Robot, Whirl, Dragon and Star Party. The button with the dancer opens the picker, where a small figure shows every dance. The camera walks around to the face, and the first step ends the dance.

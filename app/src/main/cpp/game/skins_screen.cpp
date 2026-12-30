@@ -599,89 +599,141 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
 }
 
 void Game::drawSlides(Ui& ui) {
-    // Event pictures that change by themselves, or with a finger.
+    // Event pictures that change by themselves, or with a finger. The ones of the server come first.
     UiRenderer& draw = ui.draw();
     struct Slide {
-        const char* small;
-        const char* title;
-        const char* button;
-        Color dark;
+        std::string small;
+        std::string title;
+        std::string button;
+        std::string go;
+        std::string picture;
+        int own = -1;  // one of the app
         Color light;
+        Prize prize{};
     };
-    constexpr Slide kSlides[] = {{"LUCKY DRAW", "AK-47 and QBZ", "DRAW FREE", rgb(0x3A0A10), rgb(0xFF5A28)},
-                                 {"MYTHIC FINISH", "Angkor Glory", "LOOK", rgb(0x3A0C14), rgb(0xE8A030)},
-                                 {"NEW CHARACTER", "", "CHOOSE", rgb(0x2A1050), rgb(0xE86AC0)},
-                                 {"NEW HAIR", "Colors of the sky", "TRY IT", rgb(0x0C2C50), rgb(0x4AC0F0)},
-                                 {"LEGENDARY", "Frozen Heart", "LOOK", rgb(0x0E3458), rgb(0x9ADCFF)}};
-    constexpr int kCount = 5;
+    static const Slide kOwn[] = {{"LUCKY DRAW", "AK-47 and QBZ", "DRAW FREE", "lucky", "", 0, rgb(0xFF5A28)},
+                                 {"MYTHIC FINISH", "Angkor Glory", "LOOK", "finish/angkor", "", 1, rgb(0xE8A030)},
+                                 {"NEW CHARACTER", "", "CHOOSE", "", "", 2, rgb(0xE86AC0)},
+                                 {"NEW HAIR", "Colors of the sky", "TRY IT", "hair/star", "", 3, rgb(0x4AC0F0)},
+                                 {"LEGENDARY", "Frozen Heart", "LOOK", "finish/ice", "", 4, rgb(0x9ADCFF)}};
     // The last clothes that came with an update, or else the Fire Mage.
     const std::size_t newest = kOutfits.size() - 1;
+    std::vector<Slide> slides;
+    const Json& cfg = online_.cfg();
+    for (const Json& j : cfg["slides"].list()) {
+        Slide s{j["small"].text(), j["title"].text(), j["button"].text(), j["go"].text(), j["picture"].text(), -1, colorText(j["color"].text(), colors::kGold)};
+        if (!j["item"].text().empty()) {
+            s.prize = prizeOf(j["item"].text(), 0);
+        }
+        slides.push_back(std::move(s));
+    }
+    if (slides.empty() || cfg["appSlides"].yes()) {
+        slides.insert(slides.end(), std::begin(kOwn), std::end(kOwn));
+    }
+    const int count = static_cast<int>(slides.size());
+    slide_ %= count;
     const Rect box{ui.right() - 400.0f + (1.0f - arrival(3)) * 480.0f, 120.0f, 392.0f, 270.0f};
     const Ui::Touch touch = ui.touch("event slide", box);
     if (touch.held) {
         slideDrag_ += ui.fingerMove().x;
         slideTime_ = 0.0f;
     } else if (slideDrag_ != 0.0f) {
-        if (std::fabs(slideDrag_) > 60.0f) {
-            slide_ += slideDrag_ < 0.0f ? 1 : kCount - 1;
+        if (std::fabs(slideDrag_) > 60.0f && count > 1) {
+            slide_ += slideDrag_ < 0.0f ? 1 : count - 1;
             slideFrom_ = slideDrag_ < 0.0f ? 1.0f + slideDrag_ / box.w : -1.0f + slideDrag_ / box.w;
         } else {
             slideFrom_ = slideDrag_ / box.w;
         }
-        slide_ %= kCount;
+        slide_ %= count;
         slideDrag_ = 0.0f;
     }
     slideTime_ += stepSeconds_;
     if (slideTime_ > 4.5f) {
         slideTime_ = 0.0f;
-        slide_ = (slide_ + 1) % kCount;
-        slideFrom_ = 1.0f;
+        slide_ = (slide_ + 1) % count;
+        slideFrom_ = count > 1 ? 1.0f : 0.0f;
     }
     slideFrom_ *= std::exp(-stepSeconds_ * 8.0f);
     const float shift = slideFrom_ + slideDrag_ / box.w;
-    draw.glow(box, kSlides[slide_].light.withAlpha(0.45f), 20.0f, 10.0f);
+    const Color light = slides[static_cast<std::size_t>(slide_)].light;
+    draw.glow(box, light.withAlpha(0.45f), 20.0f, 10.0f);
     draw.clip(box);
+    bool loaded = false;
     for (int k = -1; k <= 1; ++k) {
         const float x = box.x + (static_cast<float>(k) + shift) * box.w;
         if (x >= box.right() || x + box.w <= box.x) {
             continue;
         }
-        const int which = (slide_ + k + kCount) % kCount;
-        const Slide& s = kSlides[which];
-        draw.panel({x, box.y, box.w, box.h}, {mix(s.dark, s.light, 0.35f), s.dark});
-        const float cx = x + box.w * 0.62f;
-        const float cy = box.y + box.h * 0.46f;
-        for (int i = 0; i < 12; ++i) {
-            const float a = seconds_ * 0.15f + static_cast<float>(i) * 0.5235988f;
-            draw.polygon({{cx, cy}, {cx + std::cos(a) * 420.0f, cy + std::sin(a) * 420.0f}, {cx + std::cos(a + 0.22f) * 420.0f, cy + std::sin(a + 0.22f) * 420.0f}}, s.light.withAlpha(0.13f));
+        const int which = (slide_ + k + count) % count;
+        const Slide& s = slides[static_cast<std::size_t>(which)];
+        const Color dark = mix(s.light, rgb(0x0A0A20), 0.78f);
+        // A picture is read once, and only one in a frame.
+        Backdrop* picture = nullptr;
+        if (!s.picture.empty()) {
+            if (const auto found = gpu_->slides.find(s.picture); found != gpu_->slides.end()) {
+                picture = &found->second;
+            } else if (!loaded && content_.has(s.picture)) {
+                loaded = true;
+                picture = &gpu_->slides[s.picture];
+                picture->show({s.picture}, [this](const std::string& name) { return content_.load(name); });
+            }
         }
-        draw.glow({cx - 60.0f, cy - 60.0f, 120.0f, 120.0f}, s.light.withAlpha(0.6f), 80.0f, 60.0f);
-        for (int i = 0; i < 12; ++i) {
-            const float t = std::fmod(seconds_ * (0.12f + 0.02f * static_cast<float>(i % 5)) + static_cast<float>(i) * 0.37f, 1.0f);
-            const float px = x + std::fmod(static_cast<float>(i) * 97.0f + t * 60.0f, box.w);
-            draw.icon(Icon::kStar, px, box.bottom() - t * box.h * 1.1f, 7.0f + static_cast<float>(i % 4) * 4.0f, mix(s.light, colors::kWhite, 0.5f).withAlpha(0.7f * (1.0f - t)));
+        const Rect whole{x, box.y, box.w, box.h};
+        if (picture != nullptr && picture->ready()) {
+            draw.panel(whole, {dark, dark});
+            picture->drawIn(draw, whole);
+        } else {
+            draw.panel(whole, {mix(dark, s.light, 0.35f), dark});
+            const float cx = x + box.w * 0.62f;
+            const float cy = box.y + box.h * 0.46f;
+            for (int i = 0; i < 12; ++i) {
+                const float a = seconds_ * 0.15f + static_cast<float>(i) * 0.5235988f;
+                draw.polygon({{cx, cy}, {cx + std::cos(a) * 420.0f, cy + std::sin(a) * 420.0f}, {cx + std::cos(a + 0.22f) * 420.0f, cy + std::sin(a + 0.22f) * 420.0f}}, s.light.withAlpha(0.13f));
+            }
+            draw.glow({cx - 60.0f, cy - 60.0f, 120.0f, 120.0f}, s.light.withAlpha(0.6f), 80.0f, 60.0f);
+            for (int i = 0; i < 12; ++i) {
+                const float t = std::fmod(seconds_ * (0.12f + 0.02f * static_cast<float>(i % 5)) + static_cast<float>(i) * 0.37f, 1.0f);
+                const float px = x + std::fmod(static_cast<float>(i) * 97.0f + t * 60.0f, box.w);
+                draw.icon(Icon::kStar, px, box.bottom() - t * box.h * 1.1f, 7.0f + static_cast<float>(i % 4) * 4.0f, mix(s.light, colors::kWhite, 0.5f).withAlpha(0.7f * (1.0f - t)));
+            }
+            const float bob = 6.0f * std::sin(seconds_ * 1.7f + static_cast<float>(which));
+            const Rect art{cx - 128.0f + shift * 60.0f, cy - 128.0f + bob, 256.0f, 256.0f};
+            const Thumbnails& pictures = gpu_->match.pictures;
+            switch (s.own) {
+                case 0: pictures.drawFeature(draw, art, 0); break;
+                case 1: pictures.drawFeature(draw, art, 1); break;
+                case 2: pictures.drawItem(draw, art, SkinKind::kOutfit, newest); break;
+                case 3: pictures.drawHair(draw, art, 8); break;
+                case 4: pictures.drawFeature(draw, art, 4); break;
+                default:
+                    if (s.prize.kind != Prize::Kind::kCoins) {
+                        drawPrize(ui, s.prize, {art.x + 28.0f, art.y + 28.0f, 200.0f, 200.0f}, 1.0f);
+                    }
+                    break;
+            }
         }
-        const float bob = 6.0f * std::sin(seconds_ * 1.7f + static_cast<float>(which));
-        const Rect art{cx - 128.0f + shift * 60.0f, cy - 128.0f + bob, 256.0f, 256.0f};
-        const Thumbnails& pictures = gpu_->match.pictures;
-        switch (which) {
-            case 0: pictures.drawFeature(draw, art, 0); break;
-            case 1: pictures.drawFeature(draw, art, 1); break;
-            case 2: pictures.drawItem(draw, art, SkinKind::kOutfit, newest); break;
-            case 3: pictures.drawHair(draw, art, 8); break;
-            default: pictures.drawFeature(draw, art, 4); break;
+        const std::string title = s.own == 2 ? std::string(kOutfits[newest].name) : s.title;
+        if (!title.empty() || !s.small.empty()) {
+            draw.panel({x, box.bottom() - 96.0f, box.w, 96.0f}, {dark.withAlpha(0.0f), dark.withAlpha(0.92f)});
         }
-        draw.panel({x, box.bottom() - 96.0f, box.w, 96.0f}, {s.dark.withAlpha(0.0f), s.dark.withAlpha(0.92f)});
-        ui.label(s.small, x + 20.0f, box.y + 30.0f, 23.0f, mix(s.light, colors::kWhite, 0.55f), Align::kLeft, Face::kTitle);
-        ui.title(which == 2 ? kOutfits[newest].name : s.title, x + 20.0f, box.bottom() - 48.0f, 36.0f, colors::kWhite, Align::kLeft);
-        const bool free = which != 0 || today() > save_.lastFreeDraw;
-        const Rect sign{x + box.w - 128.0f, box.bottom() - 108.0f, 112.0f, 34.0f};
-        draw.panel(sign, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 6.0f, 6.0f});
-        ui.label(free ? s.button : "DRAW", sign.centerX(), sign.centerY(), 18.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        if (!s.small.empty()) {
+            if (picture != nullptr) {
+                draw.panel({x, box.y, box.w, 60.0f}, {dark.withAlpha(0.8f), dark.withAlpha(0.0f)});
+            }
+            ui.label(s.small, x + 20.0f, box.y + 30.0f, 23.0f, mix(s.light, colors::kWhite, 0.55f), Align::kLeft, Face::kTitle);
+        }
+        const float wide = font_.measure(Face::kTitle, 36.0f, title);
+        ui.title(title, x + 20.0f, box.bottom() - 48.0f, 36.0f * std::min(1.0f, 350.0f / std::max(1.0f, wide)), colors::kWhite, Align::kLeft);
+        const std::string button = s.own == 0 && today() <= save_.lastFreeDraw ? "DRAW" : s.button;
+        if (!button.empty()) {
+            const Rect sign{x + box.w - 128.0f, box.bottom() - 108.0f, 112.0f, 34.0f};
+            draw.panel(sign, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 6.0f, 6.0f});
+            ui.label(button, sign.centerX(), sign.centerY(), 18.0f, colors::kInk, Align::kCenter, Face::kTitle);
+        }
     }
     draw.unclip();
-    draw.panel(box, {Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, mix(kSlides[slide_].light, colors::kWhite, 0.4f), 3.0f, 6.0f, 0.0f});
-    for (int i = 0; i < kCount; ++i) {
+    draw.panel(box, {Color{0, 0, 0, 0}, Color{0, 0, 0, 0}, mix(light, colors::kWhite, 0.4f), 3.0f, 6.0f, 0.0f});
+    for (int i = 0; i < count; ++i) {
         const bool on = i == slide_;
         const float w = on ? 26.0f : 10.0f;
         const float x = box.x + 24.0f + static_cast<float>(i) * 18.0f + (i > slide_ ? 16.0f : 0.0f);
@@ -689,29 +741,14 @@ void Game::drawSlides(Ui& ui) {
         draw.panel({x, box.bottom() - 18.0f, w, 8.0f}, {color, color, {}, 0.0f, 4.0f, 0.0f});
     }
     if (touch.clicked && ui.fingerWay() < kFinger) {
-        switch (slide_) {
-            case 0:
-                gemDraw_ = false;
-                openPopup(Popup::kLucky);
-                break;
-            case 1:
-                openWardrobe(Wardrobe::kGuns);
-                finish_ = 15;
-                break;
-            case 2:
-                save_.woman = kOutfits[newest].woman;
-                store();
-                openWardrobe(Wardrobe::kOutfits);
-                chooseItem(newest);
-                break;
-            case 3:
-                openWardrobe(Wardrobe::kHair);
-                chooseItem(8);
-                break;
-            default:
-                openWardrobe(Wardrobe::kRides);
-                finish_ = 12;
-                break;
+        const Slide& s = slides[static_cast<std::size_t>(slide_)];
+        if (s.own == 2) {
+            save_.woman = kOutfits[newest].woman;
+            store();
+            openWardrobe(Wardrobe::kOutfits);
+            chooseItem(newest);
+        } else {
+            goTo(s.go);
         }
     }
 }

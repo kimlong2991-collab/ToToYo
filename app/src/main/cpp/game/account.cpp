@@ -158,7 +158,7 @@ void Game::useAccount(const Json& me) {
     store();
     const int id = me["id"].number();
     savePath_ = host_.saveFile() + "." + std::to_string(id);
-    std::string settings = linesOf(save_.toText(), {"version=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "aimHelp=", "smartPick=", "listen=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
+    std::string settings = linesOf(save_.toText(), {"version=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "aimHelp=", "smartPick=", "listen=", "sense=", "viewFar=", "viewWide=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
     std::ifstream file(savePath_, std::ios::binary);
     if (file) {
         std::ostringstream text;
@@ -166,7 +166,7 @@ void Game::useAccount(const Json& me) {
         settings = text.str();
         if (!look_.empty()) {
             // The newest clothes may come from another phone.
-            settings = linesOf(settings, {"version=", "player=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "aimHelp=", "smartPick=", "listen=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
+            settings = linesOf(settings, {"version=", "player=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "aimHelp=", "smartPick=", "listen=", "sense=", "viewFar=", "viewWide=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
         }
     }
     accountId_ = id;
@@ -250,25 +250,64 @@ void Game::showResult(const Json& m) {
     }
 }
 
+Color Game::colorText(const std::string& text, Color usual) {
+    unsigned hex = 0;
+    return text.size() == 7 && std::sscanf(text.c_str(), "#%6x", &hex) == 1 ? rgb(hex) : usual;
+}
+
+Prize Game::prizeOf(const std::string& key, int count) {
+    if (key == "diamonds") {
+        return {Prize::Kind::kDiamonds, Shelf::kOutfit, 0, count, Quality::kLegendary};
+    }
+    for (std::size_t i = 1; i < kFinishes.size(); ++i) {
+        if (finishKey(i) == key) {
+            return {Prize::Kind::kFinish, Shelf::kOutfit, i, kFinishes[i].price, kFinishes[i].quality, kFinishes[i].diamonds};
+        }
+    }
+    for (std::size_t i = 1; i < kCharms.size(); ++i) {
+        if (charmKey(i) == key) {
+            return {Prize::Kind::kCharm, Shelf::kOutfit, i, kCharms[i].price, kCharms[i].quality};
+        }
+    }
+    for (std::size_t s = 0; s < kShelfCount; ++s) {
+        const auto shelf = static_cast<Shelf>(s);
+        const auto& items = itemsOn(shelf).items;
+        for (std::size_t i = 0; i < itemsOn(shelf).count; ++i) {
+            if (itemKey(shelf, i) == key) {
+                return {Prize::Kind::kItem, shelf, i, items[i].price, LuckyDraw::qualityOf(items[i].price), items[i].diamonds};
+            }
+        }
+    }
+    return {Prize::Kind::kCoins, Shelf::kOutfit, 0, count, Quality::kRare};
+}
+
+std::string Game::prizeName(const Prize& prize, int count) {
+    return prize.kind == Prize::Kind::kCoins ? std::to_string(count) + " coins" : prize.kind == Prize::Kind::kDiamonds ? std::to_string(count) + " diamonds" : prize.name();
+}
+
 void Game::showWins(const Json& m) {
     wins_.clear();
     for (const Json& j : m["list"].list()) {
         Win win;
         win.coins = j["c"].number();
         win.fresh = j["f"].yes();
-        win.prize = {Prize::Kind::kCoins, Shelf::kOutfit, 0, win.coins, Quality::kRare};
-        const std::string& key = j["k"].text();
-        for (const Prize& p : LuckyDraw::prizes()) {
-            const std::string mine = p.kind == Prize::Kind::kFinish ? finishKey(p.item) : p.kind == Prize::Kind::kCharm ? charmKey(p.item) : p.kind == Prize::Kind::kItem ? itemKey(p.shelf, p.item) : "coins";
-            if (mine == key) {
-                win.prize = p;
-                break;
-            }
-        }
+        win.prize = prizeOf(j["k"].text(), win.coins);
         wins_.push_back(win);
     }
     luckyTime_ = 0.0f;
     luckyFlash_ = false;
+    wheelTurn_ = -1.0f;
+    asked_ = 0.0f;
+    if (m.has("slot") && !wins_.empty()) {
+        // The wheel turns first and stops at what the server has chosen.
+        wheelTurn_ = 0.0f;
+        wheelFrom_ = std::fmod(wheelAt_, 1.0f);
+        const auto count = static_cast<float>(std::max<std::size_t>(1, online_.cfg()["wheel"]["prizes"].list().size()));
+        wheelTo_ = 6.0f - (static_cast<float>(m["slot"].number()) + 0.5f) / count;
+        luckyTime_ = 1.9f;
+        luckyFlash_ = true;
+        return;
+    }
     if (!wins_.empty()) {
         mixer_.play(Sound::kStarFall, 1.0f, 0.0f, 1.3f);
     }

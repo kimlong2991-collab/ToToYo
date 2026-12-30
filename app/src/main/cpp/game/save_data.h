@@ -20,6 +20,14 @@ constexpr std::size_t kSkinKinds = 6;
 
 constexpr int kMostPoints = 99999;
 
+// Limits of the page for sensitivity and camera.
+constexpr int kLeastSense = 10;
+constexpr int kMostSense = 300;
+constexpr int kNearestView = 70;
+constexpr int kFarthestView = 200;
+constexpr int kNarrowView = 50;
+constexpr int kWideView = 80;
+
 // Everything the game remembers between starts.
 struct SaveData {
     int coins = 1000;
@@ -35,6 +43,9 @@ struct SaveData {
     int sound = 2;                                // 0 off, 1 quiet, 2 normal
     bool music = true;                            // on the title and home screens
     int aimHelp = 0;                              // 0 normal, 1: 10 percent, 2: 20 percent
+    std::array<int, 6> sense{100, 100, 100, 100, 100, 100};  // turning speed in percent: free, aiming, x1-x2, x3, x4-x5, x6-x8
+    int viewFar = 100;                            // distance of the camera in percent
+    int viewWide = 58;                            // how wide it sees, in degrees
     int listen = 2;                               // voices in a match: 0 none, 1 the team, 2 all
     bool smartPick = false;                       // useful things are picked up by themselves
     int reloadStyle = 0;                          // a place in kReloadNames

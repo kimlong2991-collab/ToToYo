@@ -10,7 +10,7 @@ namespace totoyo {
 namespace {
 
 constexpr int kProtocol = 1;     // the same as in server/src/room.rs
-constexpr int kWorldRules = 23;  // changes when the same plan would give another island or other things on it
+constexpr int kWorldRules = 25;  // changes when the same plan would give another island or other things on it
 
 class Sum {
 public:

@@ -13,7 +13,13 @@ int Inventory::count(Loot loot) const {
         case Loot::kMedkit: return medkits_;
         case Loot::kDrink: return drinks_;
         case Loot::kBackpack: return pack_;
-        case Loot::kScope: return scope_;
+        case Loot::kScope: {
+            int sum = 0;
+            for (int i = 0; i <= kBestScope; ++i) {
+                sum += scopes(i);
+            }
+            return sum;
+        }
         default: return spareOf(ammoOf(loot));
     }
 }
@@ -39,14 +45,109 @@ int Inventory::room(Loot loot, int amount, int gun) const {
         return amount > pack_ ? 1 : 0;
     }
     if (loot == Loot::kScope) {
-        return amount > scope_ ? 1 : 0;
+        return scopes(scopeOf(amount)) < kMostSame ? 1 : 0;
     }
     return std::clamp((space() - used()) / spaceOf(loot), 0, amount);
 }
 
-int Inventory::bestSight() const {
-    const int id = gun(isLarge(current_) ? current_ : Slot::kMain);
-    return takesScope(id) ? std::max(scope_, gunOf(id).sight) : 0;
+bool Inventory::canSight(int sight) const {
+    if (!isLarge(current_) || !owns(current_) || !scopeFits(gun(), sight)) {
+        return false;
+    }
+    return mounted_[index(current_)] == sight || builtIn(gun()) == sight || loose_[static_cast<std::size_t>(sight)] > 0;
+}
+
+int Inventory::sightCount() const {
+    int sum = 0;
+    for (int i = 0; i <= kBestScope; ++i) {
+        sum += canSight(i) ? 1 : 0;
+    }
+    return sum;
+}
+
+bool Inventory::mount(Slot slot, int scope) {
+    if (!isLarge(slot) || !owns(slot) || !scopeFits(gun(slot), scope)) {
+        return false;
+    }
+    if (mounted_[index(slot)] == scope) {
+        return true;
+    }
+    int& have = loose_[static_cast<std::size_t>(scope)];
+    if (have == 0) {
+        // The other gun has it. It comes over, and that one gives nothing back.
+        const Slot other = slot == Slot::kMain ? Slot::kSecond : Slot::kMain;
+        if (mounted_[index(other)] != scope) {
+            return false;
+        }
+        unmount(other);
+    }
+    unmount(slot);
+    --have;
+    mounted_[index(slot)] = scope;
+    return true;
+}
+
+void Inventory::unmount(Slot slot) {
+    if (isLarge(slot) && mounted_[index(slot)] != kNoSight) {
+        ++loose_[static_cast<std::size_t>(mounted_[index(slot)])];
+        mounted_[index(slot)] = kNoSight;
+    }
+}
+
+void Inventory::setSight(int sight) {
+    if (!canSight(sight)) {
+        return;
+    }
+    if (loose_[static_cast<std::size_t>(sight)] == 0 && mounted_[index(current_)] != sight) {
+        unmount(current_);  // back to the one that is built in
+    } else {
+        mount(current_, sight);
+    }
+}
+
+void Inventory::nextSight() {
+    for (int i = 1; i <= kBestScope + 1; ++i) {
+        const int next = (sight() + i) % (kBestScope + 1);
+        if (canSight(next)) {
+            setSight(next);
+            return;
+        }
+    }
+}
+
+// The strongest scope that a gun gets by itself. On a rifle that is x4, or nobody would find an enemy.
+static int usualSight(int gun) { return mostSight(gun) == Inventory::kBestScope ? Inventory::kBestScope : std::min(mostSight(gun), 3); }
+
+// A new gun gets the best scope from the bag.
+void Inventory::fitSight(Slot slot) {
+    const int id = gun(slot);
+    if (!takesScope(id)) {
+        return;
+    }
+    for (int i = usualSight(id); i > builtIn(id) && i >= 0; --i) {
+        if (loose_[static_cast<std::size_t>(i)] > 0) {
+            mount(slot, i);
+            return;
+        }
+    }
+    for (int i = usualSight(id) + 1; i <= mostSight(id); ++i) {
+        if (loose_[static_cast<std::size_t>(i)] > 0) {
+            mount(slot, i);
+            return;
+        }
+    }
+}
+
+// A scope that was just found goes on the gun in the hands if it is better there, then on the other one.
+void Inventory::useScope(int kind) {
+    const Slot first = current_ == Slot::kSecond ? Slot::kSecond : Slot::kMain;
+    for (const Slot slot : {first, first == Slot::kMain ? Slot::kSecond : Slot::kMain}) {
+        const int now = sight(slot);
+        if (owns(slot) && scopeFits(gun(slot), kind) && (now == kNoSight || (kind > now && kind <= usualSight(gun(slot))))) {
+            mount(slot, kind);
+            return;
+        }
+    }
 }
 
 int Inventory::take(Loot loot, int amount, int gun) {
@@ -65,7 +166,8 @@ int Inventory::take(Loot loot, int amount, int gun) {
             owned_[i] = true;
             loaded_[i] = std::clamp(amount, 0, gunOf(gun_[i]).magazine);
             if (isLarge(slot)) {
-                sight_ = bestSight();
+                unmount(slot);  // the scope of the old gun stays here
+                fitSight(slot);
             }
             if (slot == current_) {
                 reload_ = 0.0f;
@@ -81,8 +183,8 @@ int Inventory::take(Loot loot, int amount, int gun) {
         case Loot::kDrink: drinks_ += taken; break;
         case Loot::kBackpack: pack_ = std::min(amount, kBestPack); break;
         case Loot::kScope:
-            scope_ = std::min(amount, kBestScope);
-            sight_ = bestSight();
+            ++loose_[static_cast<std::size_t>(scopeOf(amount))];
+            useScope(scopeOf(amount));
             break;
         default: spare_[static_cast<std::size_t>(ammoOf(loot))] += taken; break;
     }
@@ -108,7 +210,22 @@ int Inventory::drop(Loot loot, int amount) {
                 stopHealing();
             }
             return give(loot == Loot::kMedkit ? medkits_ : drinks_);
-        case Loot::kScope:
+        case Loot::kScope: {
+            // The one in the bag first, then the one on a gun.
+            const int kind = scopeOf(amount);
+            if (loose_[static_cast<std::size_t>(kind)] == 0) {
+                for (const Slot slot : {Slot::kSecond, Slot::kMain}) {
+                    if (mounted_[index(slot)] == kind && loose_[static_cast<std::size_t>(kind)] == 0) {
+                        unmount(slot);
+                    }
+                }
+            }
+            if (loose_[static_cast<std::size_t>(kind)] == 0) {
+                return 0;
+            }
+            --loose_[static_cast<std::size_t>(kind)];
+            return amountOf(kind);
+        }
         case Loot::kBackpack: return 0;  // only changed for a better one
         default: return give(spare_[static_cast<std::size_t>(ammoOf(loot))]);
     }
@@ -121,6 +238,7 @@ int Inventory::dropGun(Slot slot) {
     }
     const int loaded = loaded_[i];
     loaded_[i] = 0;
+    unmount(slot);
     if (slot == Slot::kMelee) {
         gun_[i] = kFistsId;
         return 0;

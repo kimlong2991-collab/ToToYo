@@ -35,7 +35,7 @@ LootText textOf(Loot loot) {
         case Loot::kGrenade: return {kRare, {"Explodes after 2.6", "seconds. Hold its button", "to aim. Needs 10 space."}};
         case Loot::kMedkit: return {kRare, {"Heals 75 health in 3", "seconds.", "Needs 15 space."}};
         case Loot::kDrink: return {kCommon, {"Heals 25 health and", "fills your energy.", "Needs 5 space."}};
-        case Loot::kScope: return {kEpic, {"Sits on your rifle. Tap", "aim to look through it,", "ZOOM to change it."}};
+        case Loot::kScope: return {kEpic, {"", "", ""}};  // its own words
         default: return {kCommon, {"", "", ""}};  // guns and backpacks have their own words
     }
 }
@@ -105,12 +105,16 @@ std::vector<Game::BagTile> Game::bagTiles() const {
     add(BagTab::kWeapon, Loot::kSideGun);
     add(BagTab::kWeapon, Loot::kMeleeGun);
     add(BagTab::kWeapon, Loot::kGrenade);
-    add(BagTab::kWeapon, Loot::kScope);
     for (std::size_t i = 0; i < kAmmoCount; ++i) {
         add(BagTab::kItem, lootOf(static_cast<Ammo>(i)));
     }
     add(BagTab::kSupply, Loot::kMedkit);
     add(BagTab::kSupply, Loot::kDrink);
+    for (int kind = 0; kind <= Inventory::kBestScope; ++kind) {
+        if (bag.scopes(kind) > 0 && (bagTab_ == BagTab::kAll || bagTab_ == BagTab::kWeapon)) {
+            tiles.push_back({BagTile::Kind::kLoot, Loot::kScope, static_cast<std::size_t>(kind), bag.scopes(kind), bag.scopesOnGuns(kind) > 0});
+        }
+    }
     if (bagTab_ == BagTab::kAll) {
         for (std::size_t i = 0; i < kPacks.size(); ++i) {
             if (i != save_.wornOn(Shelf::kPack) && save_.owns(Shelf::kPack, i)) {
@@ -121,6 +125,13 @@ std::vector<Game::BagTile> Game::bagTiles() const {
     return tiles;
 }
 
+Slot Game::scopeSlot(int kind) const {
+    const Inventory& bag = match_.battle().bag();
+    const Slot first = bag.current() == Slot::kSecond ? Slot::kSecond : Slot::kMain;
+    const Slot other = first == Slot::kMain ? Slot::kSecond : Slot::kMain;
+    return bag.owns(first) && Inventory::scopeFits(bag.gun(first), kind) ? first : other;
+}
+
 void Game::useBagTile(const BagTile& tile) {
     Inventory& bag = match_.battle().bag();
     if (tile.kind == BagTile::Kind::kPack || tile.kind == BagTile::Kind::kOutfit) {
@@ -128,6 +139,18 @@ void Game::useBagTile(const BagTile& tile) {
         store();
         applyLook();
         mixer_.play(Sound::kConfirm);
+        return;
+    }
+    if (tile.loot == Loot::kScope) {
+        // On the gun in the hands if it fits there, otherwise on the other one. Another touch takes it off.
+        const int kind = static_cast<int>(tile.item);
+        const Slot slot = scopeSlot(kind);
+        if (bag.scopeOn(slot) == kind) {
+            bag.unmount(slot);
+        } else {
+            bag.mount(slot, kind);
+        }
+        mixer_.play(Sound::kSwitch);
         return;
     }
     if (isGun(tile.loot)) {
@@ -155,6 +178,7 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
     const Rarity rarity = item != nullptr ? rarityOf(*item)
                           : isGun(tile.loot) ? kGradeLooks[static_cast<int>(gunOf(static_cast<int>(tile.item)).grade)] : text.rarity;
     const float middle = rect.centerX();
+    const bool useless = item == nullptr && match_.battle().useless(tile.loot, tile.loot == Loot::kScope ? Inventory::amountOf(static_cast<int>(tile.item)) : tile.count);
 
     // Light around the picture, and a ring it stands on.
     const float pulse = 0.5f + 0.5f * std::sin(seconds_ * 2.2f);
@@ -179,13 +203,18 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
         if (isGun(tile.loot)) {
             pictures.drawGun(draw, picture, static_cast<int>(tile.item));
         } else if (tile.loot == Loot::kScope) {
-            pictures.drawScope(draw, picture, tile.count);
+            pictures.drawScope(draw, picture, Inventory::amountOf(static_cast<int>(tile.item)), useless ? 0.45f : 1.0f);
         } else {
-            pictures.draw(draw, picture, tile.loot);
+            pictures.draw(draw, picture, tile.loot, useless ? 0.45f : 1.0f);
         }
     }
 
-    const std::string name = item != nullptr ? item->name : lootName(tile.loot, static_cast<int>(tile.item));
+    if (useless) {
+        drawNoSign(draw, middle + 92.0f, rect.y + 62.0f, 32.0f);
+    }
+    const bool scope = item == nullptr && tile.loot == Loot::kScope;
+    const int kind = static_cast<int>(tile.item);
+    const std::string name = item != nullptr ? item->name : scope ? "Scope x" + std::to_string(kind + 1) : lootName(tile.loot, static_cast<int>(tile.item));
     const float width = ui.font().measure(Face::kTitle, 31.0f, name);
     ui.label(name, rect.x + 18.0f, rect.y + 328.0f, 31.0f * std::min(1.0f, (rect.w - 36.0f) / width),
              mix(rarity.color, colors::kWhite, 0.25f), Align::kLeft, Face::kTitle);
@@ -212,10 +241,19 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
         lines[2] = "of the lobby.";
     } else {
         std::copy(std::begin(text.lines), std::end(text.lines), std::begin(lines));
+        if (scope) {
+            const Slot slot = scopeSlot(kind);
+            const bool on = bag.scopeOn(slot) == kind;
+            lines[0] = kind <= 2 ? "For SMGs, rifles and" : kind <= 3 ? "For rifles, snipers and" : kind <= 5 ? "For rifles, machine guns" : "Only for sniper rifles";
+            lines[1] = kind <= 2 ? "snipers." : kind <= 3 ? "more, not for SMGs." : kind <= 5 ? "and snipers." : "and DMRs.";
+            lines[2] = on ? std::string("On: ") + gunOf(bag.gun(slot)).name : bag.owns(slot) && Inventory::scopeFits(bag.gun(slot), kind) ? "It is in the bag." : "Find a gun for it.";
+        }
         if (isGun(tile.loot)) {
             const Gun& gun = gunOf(static_cast<int>(tile.item));
             lines[0] = gun.category;
             lines[1] = std::string("Section ") + kSectionNames[static_cast<int>(gun.section)];
+            const int sight = bag.sight(tile.slot);
+            lines[1] = sight != Inventory::kNoSight ? "With scope x" + std::to_string(sight + 1) : takesScope(static_cast<int>(tile.item)) ? "No scope yet" : lines[1];
             lines[2] = "Damage " + std::to_string(static_cast<int>(gun.damage)) + (gun.pellets > 1 ? " x " + std::to_string(gun.pellets) : "");
         }
     }
@@ -227,13 +265,20 @@ void Game::drawBagDetails(Ui& ui, Rect rect, const BagTile& tile) {
 
     // One large button for what can be done with it.
     const char* action = nullptr;
+    if (scope && !useless && match_.battle().fits(Loot::kScope, Inventory::amountOf(kind)) > 0) {
+        action = bag.scopeOn(scopeSlot(kind)) == kind ? "TAKE OFF" : "PUT ON";
+    }
     if (item != nullptr || isGun(tile.loot)) {
         action = "EQUIP";
     } else if (tile.loot == Loot::kMedkit || tile.loot == Loot::kDrink) {
         action = "USE";
     }
     const Rect button{rect.x + 16.0f, rect.bottom() - 90.0f, rect.w - 32.0f, 72.0f};
-    if (tile.inUse) {
+    if (useless) {
+        const Color red = rgb(0xFF4A44);
+        draw.panel(button, {rgb(0x4A1424), rgb(0x2E0C1A), red.withAlpha(0.8f), 2.5f, 10.0f, 0.0f});
+        ui.label("NOT FOR YOUR GUNS", button.centerX(), button.centerY(), 23.0f, rgb(0xFFB4AE), Align::kCenter, Face::kTitle);
+    } else if (tile.inUse && !scope) {
         ui.button("bag action", "IN USE", button, colors::kGreen, 34.0f);
     } else if (action != nullptr) {
         const Ui::Touch touch = ui.touch("bag action", button);
@@ -256,6 +301,10 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
                     area.y + static_cast<float>(i / kColumns) * (h + kGap), w, h};
     };
     UiRenderer& draw = ui.draw();
+    const auto fitOf = [this](const BagTile& tile) {
+        const int amount = tile.loot == Loot::kScope ? Inventory::amountOf(static_cast<int>(tile.item)) : tile.count;
+        return tile.kind != BagTile::Kind::kLoot ? 0 : match_.battle().useless(tile.loot, amount) ? -1 : match_.battle().fits(tile.loot, amount);
+    };
     const int cells = std::max(16, static_cast<int>(tiles.size()));
     for (int i = 0; i < std::min(cells, 16); ++i) {
         const Rect r = place(i);
@@ -264,8 +313,12 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
         if (chosen) {
             draw.glow(r, colors::kGold.withAlpha(0.65f), 14.0f, 8.0f);
         }
-        const Color edge = chosen ? colors::kGold : filled ? rgb(0x3C5CB4) : Color{60, 92, 180, 90};
-        draw.panel(r, {filled ? rgb(0x16265C) : Color{16, 28, 70, 130}, filled ? rgb(0x0D1740) : Color{12, 20, 54, 130}, edge,
+        // Green: for the gun in the hands. Blue: for another one. Red: for none of them.
+        const int fit = filled ? fitOf(tiles[static_cast<std::size_t>(i)]) : 0;
+        const Color tone = fit < 0 ? rgb(0xFF4A44) : fit == 2 ? rgb(0x3CE07A) : rgb(0x3FA8FF);
+        const Color edge = chosen ? colors::kGold : fit != 0 ? tone.withAlpha(0.85f) : filled ? rgb(0x3C5CB4) : Color{60, 92, 180, 90};
+        const float part = fit == 0 ? 0.0f : 0.24f;
+        draw.panel(r, {filled ? mix(rgb(0x16265C), tone, part) : Color{16, 28, 70, 130}, filled ? mix(rgb(0x0D1740), tone, part * 0.4f) : Color{12, 20, 54, 130}, edge,
                        chosen ? 4.0f : 2.5f, 7.0f, 0.0f});
         if (filled) {
             const std::string name = "bag tile " + std::to_string(i);
@@ -279,13 +332,14 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
         const BagTile& tile = tiles[i];
         const Rect r = place(static_cast<int>(i));
         const Rect square{r.centerX() - side * 0.5f, r.centerY() - side * 0.5f, side, side};
+        const float opacity = fitOf(tile) < 0 ? 0.38f : 1.0f;
         if (tile.kind == BagTile::Kind::kLoot) {
             if (isGun(tile.loot)) {
                 gpu_->match.pictures.drawGun(draw, square, static_cast<int>(tile.item));
             } else if (tile.loot == Loot::kScope) {
-                gpu_->match.pictures.drawScope(draw, square, tile.count);
+                gpu_->match.pictures.drawScope(draw, square, Inventory::amountOf(static_cast<int>(tile.item)), opacity);
             } else {
-                gpu_->match.pictures.draw(draw, square, tile.loot);
+                gpu_->match.pictures.draw(draw, square, tile.loot, opacity);
             }
         } else if (tile.kind == BagTile::Kind::kPack) {
             const int level = match_.battle().bag().packLevel();
@@ -299,10 +353,20 @@ void Game::drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles) {
             draw.icon(Icon::kShirt, r.centerX(), r.centerY(), 92.0f, mix(kOutfits[tile.item].main, colors::kWhite, 0.10f));
             draw.icon(Icon::kStar, r.centerX(), r.centerY(), 34.0f, kOutfits[tile.item].accent);
         }
+        if (fitOf(tile) < 0) {
+            drawNoSign(draw, r.right() - 24.0f, r.y + 24.0f, 15.0f);
+        }
+        const bool scope = tile.kind == BagTile::Kind::kLoot && tile.loot == Loot::kScope;
+        if (scope) {
+            ui.title("x" + std::to_string(tile.item + 1), r.x + 12.0f, r.y + 24.0f, 29.0f, colors::kGoldLight, Align::kLeft);
+        }
+        if (const int sight = tile.kind == BagTile::Kind::kLoot && isGun(tile.loot) ? match_.battle().bag().sight(tile.slot) : Inventory::kNoSight; sight != Inventory::kNoSight) {
+            ui.title("x" + std::to_string(sight + 1), r.x + 12.0f, r.y + 24.0f, 24.0f, colors::kGoldLight, Align::kLeft);
+        }
         if (tile.inUse) {
             draw.icon(Icon::kCheck, r.right() - 26.0f, r.bottom() - 24.0f, 30.0f, colors::kGold);
-        } else {
-            ui.title(tile.loot == Loot::kScope ? std::to_string(static_cast<int>(Inventory::kZooms[tile.count])) + "x" : std::to_string(tile.count), r.right() - 14.0f, r.bottom() - 24.0f, 29.0f, colors::kWhite, Align::kRight);
+        } else if (!scope || tile.count > 1) {
+            ui.title(std::to_string(tile.count), r.right() - 14.0f, r.bottom() - 24.0f, 29.0f, colors::kWhite, Align::kRight);
         }
     }
 }
@@ -424,7 +488,7 @@ void Game::drawBackpack(Ui& ui) {
     draw.panel(row.grown(5.0f), {dark, dark, {}, 0.0f, 12.0f, 0.0f});
     const Inventory& bag = match_.battle().bag();
     const bool canDrop = !tiles.empty() && bagPage_ == BagPage::kBackpack && bagTab_ != BagTab::kGift &&
-                         bagChosen_.kind == BagTile::Kind::kLoot && bagChosen_.loot != Loot::kScope;
+                         bagChosen_.kind == BagTile::Kind::kLoot;
     const auto dropButton = [&](std::string_view name, const char* text, Rect r, int amount) {
         const Ui::Touch touch = ui.touch(name, r);
         const Color ink = canDrop ? colors::kWhite : colors::kSoft.withAlpha(0.35f);
@@ -436,7 +500,7 @@ void Game::drawBackpack(Ui& ui) {
             if (isGun(bagChosen_.loot)) {
                 match_.battle().bag().select(bagChosen_.slot);  // the one that was touched
             }
-            match_.drop(bagChosen_.loot, amount);
+            match_.drop(bagChosen_.loot, bagChosen_.loot == Loot::kScope ? Inventory::amountOf(static_cast<int>(bagChosen_.item)) : amount);
         }
     };
     const bool ammo = bagChosen_.loot == Loot::kRifleAmmo || bagChosen_.loot == Loot::kPistolAmmo || bagChosen_.loot == Loot::kCellAmmo;

@@ -96,7 +96,7 @@ void SceneTarget::freeBuffers() {
     glDeleteRenderbuffers(1, &colorStore_);
     glDeleteRenderbuffers(1, &depthStore_);
     drawBuffer_ = colorStore_ = depthStore_ = 0;
-    for (Layer* layer : {&full_, &glow_[0], &glow_[1], &glow_[2], &glow_[3]}) {
+    for (Layer* layer : {&full_, &kept_, &glow_[0], &glow_[1], &glow_[2], &glow_[3]}) {
         glDeleteFramebuffers(1, &layer->buffer);
         glDeleteTextures(1, &layer->picture);
         *layer = {};
@@ -208,7 +208,16 @@ void SceneTarget::drawGlow() {
     blur(glow_[3], glow_[2], 0.0f, 1.6f);
 }
 
-void SceneTarget::end(GLuint screen, bool glow) {
+GLuint SceneTarget::endAsPicture() {
+    if (kept_.picture == 0) {
+        bool complete = true;
+        kept_ = makeLayer(full_.width, full_.height, &complete);
+    }
+    end(kept_.buffer, false);
+    return kept_.picture;
+}
+
+void SceneTarget::end(GLuint screen, bool glow, bool soft) {
     const GLenum depth = GL_DEPTH_ATTACHMENT;
     if (samples_ > 0) {
         glBindFramebuffer(GL_READ_FRAMEBUFFER, drawBuffer_);
@@ -223,6 +232,23 @@ void SceneTarget::end(GLuint screen, bool glow) {
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_BLEND);
     glDisable(GL_CULL_FACE);
+    if (soft) {
+        if (kept_.picture == 0) {
+            bool complete = true;
+            kept_ = makeLayer(full_.width, full_.height, &complete);
+        }
+        blurProgram_.use();
+        blurProgram_.set("uPicture", 0);
+        glActiveTexture(GL_TEXTURE0);
+        const Layer* ways[] = {&full_, &kept_};
+        for (int i = 0; i < 2; ++i) {
+            glBindFramebuffer(GL_FRAMEBUFFER, ways[1 - i]->buffer);
+            glViewport(0, 0, full_.width, full_.height);
+            blurProgram_.set("uStep", i == 0 ? 0.9f / static_cast<float>(full_.width) : 0.0f, i == 1 ? 0.9f / static_cast<float>(full_.height) : 0.0f);
+            glBindTexture(GL_TEXTURE_2D, ways[i]->picture);
+            fill();
+        }
+    }
     if (glow) {
         drawGlow();
     }

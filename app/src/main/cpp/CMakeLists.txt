@@ -21,6 +21,8 @@ add_library(totoyo_game STATIC
     core/json.cpp
     core/mat4.cpp
     game/backpack_screen.cpp
+    game/match_scope.cpp
+    game/sense_screen.cpp
     game/account.cpp
     game/airdrops.cpp
     game/armory.cpp
@@ -34,6 +36,7 @@ add_library(totoyo_game STATIC
     game/lobby_screen.cpp
     game/lucky.cpp
     game/lucky_screen.cpp
+    game/wheel_screen.cpp
     game/match.cpp
     game/match_net.cpp
     game/match_watch.cpp

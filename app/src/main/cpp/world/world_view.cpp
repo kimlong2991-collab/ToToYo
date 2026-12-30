@@ -325,8 +325,8 @@ void WorldView::buildPiece(const WorldMap& world, int column, int row) {
         piece.treesFar.upload(treesFar, {x0, 0.0f, z0}, kPieceSize, kFields);
     }
     if (!flowers.indices().empty()) {
-        piece.flowers.upload(flowers, {x0, 0.0f, z0}, kPieceSize, 4);
-        piece.flowersFar.upload(flowersFar, {x0, 0.0f, z0}, kPieceSize, 2);
+        piece.flowers.upload(flowers, {x0, 0.0f, z0}, kPieceSize, 8);
+        piece.flowersFar.upload(flowersFar, {x0, 0.0f, z0}, kPieceSize, 8);
     }
     if (!glass.indices().empty()) {
         piece.glass.upload(glass);
@@ -603,7 +603,7 @@ void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
         order_.push_back({std::hypot(dx, dz, std::max(0.0f, eye.y - piece.center.y - 20.0f)), &piece});
     }
     // Trees far away look the same with simple crowns. Each group of trees decides by its own distance.
-    constexpr float kTrees[] = {34.0f, 52.0f, 80.0f};
+    constexpr float kTrees[] = {30.0f, 44.0f, 62.0f};
     const float fine = renderer.drawingShadows() ? 24.0f : kTrees[renderer.quality()] * zoom;
     const auto trees = [&](float distance, const Piece& piece) {
         if (piece.trees.triangleCount() == 0) {
@@ -628,17 +628,27 @@ void WorldView::draw(SceneRenderer& renderer, Vec3 eye, float zoom) const {
     }
     // From near to far, houses before the ground: what is hidden costs almost nothing then.
     std::sort(order_.begin(), order_.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (const auto& [distance, piece] : order_) {
-        renderer.fields(distance < limit ? piece->things : piece->thingsFar);
-        trees(distance, *piece);
-    }
+    renderer.layers([&](bool leaves) {
+        for (const auto& [distance, piece] : order_) {
+            const Mesh& things = distance < limit ? piece->things : piece->thingsFar;
+            if (!leaves || things.hasLeaves()) {
+                renderer.fields(things);
+            }
+            trees(distance, *piece);
+        }
+    });
     for (const auto& [distance, piece] : order_) {
         renderer.fields(distance < limit ? piece->ground : piece->groundFar);
-        // Flowers throw no shadow, are fine only nearby, and are too small to be seen from far away.
-        constexpr float kFine[] = {10.0f, 22.0f, 34.0f};
-        constexpr float kSeen[] = {90.0f, 160.0f, 240.0f};
+        // Flowers throw no shadow, are fine only nearby, and are too small to be seen from far away. Every small
+        // field of them decides by its own distance: a whole piece of fine tulips costs more than all houses.
+        constexpr float kFine[] = {7.0f, 13.0f, 20.0f};
+        constexpr float kSeen[] = {60.0f, 100.0f, 150.0f};
         if (piece->flowers.triangleCount() > 0 && distance < kSeen[renderer.quality()] * zoom) {
-            renderer.fields(distance < kFine[renderer.quality()] * zoom ? piece->flowers : piece->flowersFar);
+            const float to = kFine[renderer.quality()] * zoom;
+            if (distance < to) {
+                renderer.fields(piece->flowers, eye, -1.0f, to);
+            }
+            renderer.fields(piece->flowersFar, eye, to, kSeen[renderer.quality()] * zoom);
         }
     }
     renderer.mesh(mountains_, Mat4::identity());

@@ -814,17 +814,36 @@ void mixerIsCleanAndCalm(const std::string& assets) {
 }
 
 void scopesAndShields(const WorldMap& world) {
+    constexpr int kNone = Inventory::kNoSight;
     Inventory bag;
-    CHECK(bag.sight() == 0);
-    CHECK(bag.take(Loot::kScope, 2) == 1);
-    CHECK(bag.sight() == 0 && bag.take(Loot::kMainGun, 30) == 1);  // it needs a gun
-    CHECK(bag.sight() == 2 && bag.scopeLevel() == 2);
-    CHECK(bag.take(Loot::kScope, 1) == 0);  // a worse one is of no use
+    CHECK(bag.sight() == kNone);
+    CHECK(bag.take(Loot::kScope, 2) == 1 && bag.sight() == kNone);  // it needs a gun
+    CHECK(bag.take(Loot::kMainGun, 30) == 1 && bag.sight() == 2 && bag.sightCount() == 1);
+    // x1 has to be found too. It does not take the place of a better one.
+    bag.setSight(0);
+    CHECK(bag.sight() == 2 && bag.take(Loot::kScope, Inventory::kOpenScope) == 1 && bag.sight() == 2);
     bag.nextSight();
-    CHECK(bag.sight() == 0);
+    CHECK(bag.sight() == 0 && bag.scopes(2) == 1 && bag.scopesOnGuns(2) == 0 && bag.scopesOnGuns(0) == 1);
     bag.nextSight();
-    CHECK(bag.sight() == 1);
-    CHECK(bag.take(Loot::kScope, 3) == 1 && bag.sight() == 3);
+    CHECK(bag.sight() == 2);
+    // x8 does not fit on a rifle, an SMG takes x3 at most.
+    CHECK(bag.take(Loot::kScope, 7) == 1 && !bag.canSight(7) && bag.sight() == 2 && !bag.mount(Slot::kMain, 7));
+    CHECK(Inventory::kZooms[7] == 8.0f && mostSight(3) == 7 && mostSight(2) == 2 && mostSight(5) == 0);
+    // x6 fits but is not put on by itself.
+    CHECK(bag.take(Loot::kScope, 5) == 1 && bag.sight() == 2 && bag.canSight(5));
+    // The second gun, a sniper rifle, takes the x8 from the bag. What is on the first one can move over.
+    CHECK(bag.take(Loot::kMainGun, 5, 3) == 1 && bag.sight(Slot::kSecond) == 7 && bag.sight(Slot::kMain) == 2);
+    CHECK(bag.mount(Slot::kSecond, 2) && bag.sight(Slot::kMain) == kNone && bag.scopes(7) == 1 && bag.scopes(2) == 1);
+    bag.unmount(Slot::kSecond);
+    CHECK(bag.sight(Slot::kSecond) == 3);  // the one that is built in
+    // A gun that is dropped leaves its scope here.
+    CHECK(bag.mount(Slot::kSecond, 7) && bag.dropGun(Slot::kSecond) >= 0 && bag.scopes(7) == 1 && bag.scopesOnGuns(7) == 0);
+    // Dropping scopes, and two of a kind at most.
+    CHECK(bag.count(Loot::kScope) == 4 && bag.drop(Loot::kScope, 7) == 7 && bag.drop(Loot::kScope, 7) == 0);
+    CHECK(bag.drop(Loot::kScope, Inventory::kOpenScope) == Inventory::kOpenScope && bag.count(Loot::kScope) == 2);
+    CHECK(bag.take(Loot::kScope, 5) == 1 && bag.take(Loot::kScope, 5) == 0);
+    Inventory fast;
+    CHECK(fast.take(Loot::kMainGun, 30, 2) == 1 && fast.take(Loot::kScope, 7) == 1 && fast.sight() == kNone && fast.take(Loot::kScope, 1) == 1 && fast.sight() == 1);
     CHECK(bag.used() == 0);
 
     // A vehicle between two fighters stops the bullet, whichever way it stands.

@@ -59,6 +59,7 @@ public:
     void begin(int screenWidth, int screenHeight, float unitsPerPixel);
     void end();
 
+    float pixelsPerUnit() const { return pixelsPerUnit_; }
     void panel(Rect rect, const PanelStyle& style);
     // Soft light or shadow around a panel.
     void glow(Rect rect, Color color, float size, float radius = 0.0f, float slant = 0.0f);
@@ -81,7 +82,8 @@ public:
     void clip(Rect rect);
     void unclip();
     // Round cut-out around a place in the picture.
-    void pictureCircle(float centerX, float centerY, float radius, float u, float v, float reach);
+    // turned: for pictures that were drawn by OpenGL, which start at the bottom.
+    void pictureCircle(float centerX, float centerY, float radius, float u, float v, float reach, bool turned = false);
 
 private:
     struct Vertex {

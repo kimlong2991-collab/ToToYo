@@ -175,12 +175,12 @@ float Match::danceMusic(Sound music) const {
 
 void Match::drawDances(SceneRenderer& renderer) const {
     if (dance_ >= 0 && !eliminated_) {
-        drawDanceLight(renderer, static_cast<std::size_t>(dance_), danceTime_, player_.position(), player_.heading(), std::min(1.0f, danceTime_ * 2.5f), length(player_.position() - camera_.eye));
+        drawDanceLight(renderer, static_cast<std::size_t>(dance_), danceTime_, player_.position(), player_.heading(), std::min(1.0f, danceTime_ * 2.5f), length(player_.position() - drawnFrom().eye));
     }
     for (const Bot& bot : bots_.list()) {
         if (bot.alive && bot.there && bot.dance >= 0 && bot.body.travel() == Travel::kGround) {
             const Vec3 at = bot.body.position();
-            const float far = length(at - camera_.eye);
+            const float far = length(at - drawnFrom().eye);
             if (far < 90.0f && renderer.sees(at + Vec3{0.0f, 1.2f, 0.0f}, 2.4f)) {
                 drawDanceLight(renderer, static_cast<std::size_t>(bot.dance), bot.danceTime, at, bot.body.heading(), std::min(1.0f, bot.danceTime * 2.5f), far);
             }

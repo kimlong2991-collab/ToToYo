@@ -84,7 +84,7 @@ constexpr std::array<Gun, kGunCount> kGuns{{
     {"Hornet SMG", "Submachine Gun", Section::kSMG, Slot::kMain, Ammo::kLight, 19, 0.056f, 40, 1.5f, 110, 0.0090f, 0.0070f, 0.0055f,
      Fire::kAuto, Shot::kBullet, Grade::kCommon, Tint::kGold, GunSound::kSmg, 1, 0, 0, 0, 0, 1.06f, 0.46f, "Fastest shots. Best below 25 m."},
     {"Snow Eagle", "Sniper Rifle", Section::kSR, Slot::kMain, Ammo::kHeavy, 128, 1.45f, 5, 2.9f, 600, 0.0004f, 0.0600f, 0.0100f,
-     Fire::kSingle, Shot::kBullet, Grade::kEpic, Tint::kWhite, GunSound::kSniper, 1, 0, 0, 0, 2, 0.94f, 0.98f, "Scope 4x is already on it."},
+     Fire::kSingle, Shot::kBullet, Grade::kEpic, Tint::kWhite, GunSound::kSniper, 1, 0, 0, 0, 3, 0.94f, 0.98f, "Scope 4x is already on it."},
     {"Falcon DMR", "Designated Marksman Rifle", Section::kDMR, Slot::kMain, Ammo::kHeavy, 58, 0.30f, 12, 2.3f, 450, 0.0011f, 0.0260f, 0.0070f,
      Fire::kSingle, Shot::kBullet, Grade::kRare, Tint::kGold, GunSound::kSniper, 1, 0, 0, 0, 1, 1.0f, 0.82f, "One tap, one exact shot."},
     {"Thunder Shotgun", "Shotgun", Section::kSG, Slot::kMain, Ammo::kShell, 30, 0.80f, 6, 2.4f, 32, 0.0750f, 0.0600f, 0.0120f,
@@ -138,7 +138,7 @@ constexpr std::array<Gun, kGunCount> kGuns{{
     {"Comet Plasma", "Plasma Weapon", Section::kSpecial, Slot::kMain, Ammo::kCell, 44, 0.24f, 24, 2.2f, 250, 0.0040f, 0.0120f, 0.0050f,
      Fire::kAuto, Shot::kPlasma, Grade::kEpic, Tint::kViolet, GunSound::kPlasma, 1, 62, 2.2f, 0, 0, 0.98f, 0.60f, "Balls of light that burst."},
     {"Meteor Rail", "Railgun", Section::kSpecial, Slot::kMain, Ammo::kCell, 155, 0.60f, 4, 2.8f, 700, 0, 0.0500f, 0,
-     Fire::kCharge, Shot::kPierce, Grade::kLegendary, Tint::kBlue, GunSound::kSniper, 1, 0, 0, 0, 2, 0.85f, 0.95f, "Goes through many enemies."},
+     Fire::kCharge, Shot::kPierce, Grade::kLegendary, Tint::kBlue, GunSound::kSniper, 1, 0, 0, 0, 3, 0.85f, 0.95f, "Goes through many enemies."},
     {"Orbit Blaster", "Sci-Fi Weapon", Section::kSpecial, Slot::kMain, Ammo::kCell, 46, 0.28f, 18, 2.0f, 180, 0.0030f, 0.0100f, 0.0040f,
      Fire::kAuto, Shot::kDisc, Grade::kEpic, Tint::kGreen, GunSound::kPlasma, 1, 42, 0, 0, 0, 1.0f, 0.55f, "Discs jump off the walls."},
     {"Sakura Spirit", "Anime Special Weapon", Section::kSpecial, Slot::kMain, Ammo::kCell, 17, 0.75f, 10, 2.2f, 120, 0.0900f, 0.0120f, 0,
@@ -167,6 +167,12 @@ constexpr bool takesScope(int id) {
     const Gun& gun = gunOf(id);
     const bool special = id == 27 || id == 28 || id == 29 || id == 30 || id == 25;
     return gun.slot == Slot::kMain && id != 7 && (special || (gun.section != Section::kSpecial && gun.section != Section::kSG));
+}
+// The strongest scope that fits, a place in Inventory::kZooms: 2 is x3 for fast close guns, 5 is x6 for rifles
+// and 7 is x8 for guns that hit far away.
+constexpr int mostSight(int id) {
+    const Gun& gun = gunOf(id);
+    return !takesScope(id) ? 0 : gun.section == Section::kSMG ? 2 : gun.section == Section::kSR || gun.section == Section::kDMR ? 7 : gun.section == Section::kAR || gun.section == Section::kLMG ? 5 : 3;
 }
 // How much of its damage a bullet still has after so many meters. Full up to the first number, then less and less
 // until the second one. Close weapons are only strong when they are close.

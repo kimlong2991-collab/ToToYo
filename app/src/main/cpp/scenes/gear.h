@@ -13,8 +13,8 @@ namespace totoyo {
 
 // Things that can be held, worn or found, except guns. Sights sit on a rifle that is held at the origin.
 enum class Gear { kGrenade, kMedkit, kRifleAmmo, kPistolAmmo, kDrink,
-                  kRedDot, kScope2, kScope4, kScope6,
-                  kShellAmmo, kHeavyAmmo, kArrowAmmo, kCellAmmo, kRocketAmmo, kArrow, kKnife, kRocket, kCrate, kCount };
+                  kRedDot, kScope2, kScope3, kScope4, kScope5, kScope6, kScope7, kScope8,
+                  kShellAmmo, kHeavyAmmo, kArrowAmmo, kCellAmmo, kRocketAmmo, kArrow, kKnife, kRocket, kCrate, kHolo, kCount };
 
 // Models of all gear. Weapons point along +z, the hand holds them at the origin.
 class GearModels {

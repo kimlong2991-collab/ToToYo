@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <map>
 #include <set>
@@ -86,8 +87,8 @@ int placeOf(const std::array<const char*, N>& words, const std::string& word) {
     return -1;
 }
 
-bool addFinish(const Entry& e) {
-    constexpr std::array<const char*, 13> kPatterns{"none", "paint", "camo", "tiger", "scales", "carbon", "metal", "marble", "galaxy", "lava", "circuit", "petals", "ice"};
+bool addFinish(const Entry& e, const std::function<bool(const std::string&)>& has) {
+    constexpr std::array<const char*, 14> kPatterns{"none", "paint", "camo", "tiger", "scales", "carbon", "metal", "marble", "galaxy", "lava", "circuit", "petals", "ice", "picture"};
     constexpr std::array<const char*, 4> kGrades{"rare", "epic", "legendary", "mythic"};
     const int pattern = placeOf(kPatterns, e.text("pattern"));
     const int grade = placeOf(kGrades, e.text("quality"));
@@ -97,6 +98,13 @@ bool addFinish(const Entry& e) {
     }
     Finish f{keep(e.text("id")), keep(e.text("name", 24)), static_cast<Quality>(grade), e.number("price", 500, 0, 99999), static_cast<Pattern>(pattern),
              e.color("dark", rgb(0x101010)), e.color("main", rgb(0x808080)), e.color("light", rgb(0xF0F0F0)), e.real("size", 8.0f, 0.5f, 80.0f), e.real("metal", 0.4f, 0.0f, 1.0f)};
+    if (f.pattern == Pattern::kPicture) {
+        const std::string file = e.text("picture");
+        if (!has(file)) {
+            return false;
+        }
+        f.picture = keep(file);
+    }
     f.dragon = e.number("dragon", 0, 0, 1) == 1;
     f.body = e.number("body", 0, 0, kGunBodies);
     f.drawOnly = e.number("draw_only", 0, 0, 1) == 1;
@@ -273,8 +281,8 @@ int Content::applyCatalog(const std::string& text) {
             continue;
         }
         if (e.kind == "finish") {
-            if (!addFinish(e)) {
-                refuse("needs a known pattern and quality");
+            if (!addFinish(e, [this](const std::string& name) { return has(name); })) {
+                refuse("needs a known pattern and quality, and a picture that is there for the pattern picture");
             }
             continue;
         }

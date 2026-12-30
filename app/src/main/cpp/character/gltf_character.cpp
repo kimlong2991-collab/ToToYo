@@ -530,6 +530,7 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
             program_.set("uFinishLight", finish->light.toVec3());
             program_.set("uFinishForm", finish->size, finish->metal);
         }
+        renderer.bindFinish(program_, finish);
     }
     if (plain_) {
         program.setVectors("uRows", rows.data(), static_cast<int>(rows.size() / 4));

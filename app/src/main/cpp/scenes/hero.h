@@ -63,7 +63,7 @@ struct HeroPose {
     float pump = 0.0f;      // 0 to 1 and back while the next shell or cartridge is brought in
     float reload = 0.0f;    // 0 to 1 while the other hand changes the magazine
     int reloadStyle = 0;    // a place in kReloadNames
-    int sight = 0;          // on the rifle: 0 red dot, 1 to 3 a scope
+    int sight = 0;          // on the rifle: -1 none, 0 the open sight, 1 to 7 a scope
     // Hands on a steering wheel or handle bar, at these places seen from the hero's own place.
     bool gripping = false;
     Vec3 grip[2];

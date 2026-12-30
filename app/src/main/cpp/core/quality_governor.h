@@ -16,6 +16,21 @@ public:
     // The pictures per second to aim for now. fastest is what the player and the screen allow.
     int pace(int fastest) const { return steady_ ? steadyOf(fastest) : fastest; }
     static int steadyOf(int fastest) { return fastest < 90 ? fastest : std::max(60, fastest / 2); }
+    // The player chose the level of detail. Then only the sharpness follows the phone: a heavy place is drawn a little
+    // softer instead of slower. -1: everything is found by itself.
+    void hold(int level) {
+        if (level == held_) {
+            return;
+        }
+        held_ = level;
+        steady_ = false;
+        good_ = 0.0f;
+        slow_ = 0;
+        if (level >= 0) {
+            level_ = level;
+            scale_ = kHeld[level];
+        }
+    }
     // Another choice in the settings: try the full speed again.
     void forgetPace() {
         steady_ = false;
@@ -52,7 +67,7 @@ public:
                 return false;  // one slow moment is not enough
             }
             slow_ = 0;
-            if (!steady_ && steadyOf(fastest) < fastest && level_ <= 1 && scale_ < 0.66f && average > targetSeconds * 1.18f) {
+            if (held_ < 0 && !steady_ && steadyOf(fastest) < fastest && level_ <= 1 && scale_ < 0.66f && average > targetSeconds * 1.18f) {
                 // Less sharp or less detail would not help enough. Even pictures do.
                 if (sincePace_ < 15.0f) {
                     pacePatience_ = std::min(600.0f, pacePatience_ * 2.5f);
@@ -92,7 +107,7 @@ private:
         const float step = times > 1.5f ? 0.20f : 0.10f;
         if (scale_ > kLeast[level_] + 0.01f) {
             scale_ = std::max(kLeast[level_], scale_ - step);
-        } else if (level_ > 0) {
+        } else if (level_ > 0 && held_ < 0) {
             --level_;
             scale_ = kFull[level_] - 0.05f;
         } else {
@@ -103,9 +118,10 @@ private:
     }
 
     bool raise() {
-        if (scale_ < kFull[level_] - 0.01f) {
-            scale_ = std::min(kFull[level_], scale_ + 0.10f);
-        } else if (level_ < 2) {
+        const float full = held_ >= 0 ? kHeld[level_] : kFull[level_];
+        if (scale_ < full - 0.01f) {
+            scale_ = std::min(full, scale_ + 0.10f);
+        } else if (level_ < 2 && held_ < 0) {
             ++level_;
             scale_ = 0.75f;
         } else {
@@ -119,6 +135,8 @@ private:
     // A sharp picture with less detail looks better than a blurred one with all of it.
     static constexpr float kLeast[3] = {0.55f, 0.60f, 0.72f};
     static constexpr float kFull[3] = {0.80f, 0.90f, 1.0f};
+    static constexpr float kHeld[3] = {0.65f, 0.85f, 1.0f};
+    int held_ = -1;
     int level_ = 1;
     float scale_ = 0.80f;
     float time_ = 0.0f;

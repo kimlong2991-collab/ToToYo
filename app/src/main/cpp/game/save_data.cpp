@@ -212,6 +212,9 @@ std::string SaveData::toText() const {
         << "music=" << (music ? 1 : 0) << "\n"
         << "reload=" << reloadStyle << "\n"
         << "aimHelp=" << aimHelp << "\n"
+        << "sense=" << sense[0] << ' ' << sense[1] << ' ' << sense[2] << ' ' << sense[3] << ' ' << sense[4] << ' ' << sense[5] << "\n"
+        << "viewFar=" << viewFar << "\n"
+        << "viewWide=" << viewWide << "\n"
         << "listen=" << listen << "\n"
         << "smartPick=" << (smartPick ? 1 : 0) << "\n"
         << "wins=" << wins << "\n"
@@ -345,6 +348,18 @@ SaveData SaveData::fromText(const std::string& text) {
             save.reloadStyle = limited(0, 2);
         } else if (key == "aimHelp") {
             save.aimHelp = limited(0, 2);
+        } else if (key == "sense") {
+            std::istringstream numbers(value);
+            for (int& s : save.sense) {
+                int read = 100;
+                if (numbers >> read) {
+                    s = std::clamp(read, kLeastSense, kMostSense);
+                }
+            }
+        } else if (key == "viewFar") {
+            save.viewFar = limited(kNearestView, kFarthestView);
+        } else if (key == "viewWide") {
+            save.viewWide = limited(kNarrowView, kWideView);
         } else if (key == "listen") {
             save.listen = limited(0, 2);
         } else if (key == "smartPick") {

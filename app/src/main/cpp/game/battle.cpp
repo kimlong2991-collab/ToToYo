@@ -81,7 +81,7 @@ const Mesh& modelOf(const BattleModels& models, Loot loot, int amount, int gun, 
         case Loot::kMedkit: return models.gear[Gear::kMedkit];
         case Loot::kDrink: return models.gear[Gear::kDrink];
         case Loot::kScope:
-            return models.gear[static_cast<Gear>(static_cast<int>(Gear::kScope2) + std::clamp(amount, 1, 3) - 1)];
+            return models.gear[Inventory::scopeOf(amount) == 0 ? Gear::kHolo : static_cast<Gear>(static_cast<int>(Gear::kScope2) + Inventory::scopeOf(amount) - 1)];
         case Loot::kBackpack: break;
     }
     return models.gear.backpack(packDesign, amount);
@@ -181,13 +181,13 @@ std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
     };
     // The parts add up to 1. The first one stands for all guns, the second for all ammo.
     constexpr std::array<Share, 7> kShares{{
-        {Loot::kMainGun, 0, 0.36f},
-        {Loot::kRifleAmmo, 0, 0.25f},
+        {Loot::kMainGun, 0, 0.33f},
+        {Loot::kRifleAmmo, 0, 0.21f},
         {Loot::kGrenade, 1, 0.08f},
         {Loot::kMedkit, 1, 0.09f},
         {Loot::kDrink, 2, 0.07f},
         {Loot::kBackpack, 1, 0.09f},
-        {Loot::kScope, 1, 0.06f},
+        {Loot::kScope, 1, 0.13f},
     }};
     // Mixes the places, so rare things are in other houses every time.
     std::vector<Vec3> spots = world.lootSpots();
@@ -254,6 +254,16 @@ std::vector<LootItem> spreadLoot(const WorldMap& world, uint32_t seed) {
             // Better backpacks and scopes are rare. One of the best is on every map.
             const float roll = random();
             amount = sure || roll > 0.85f ? 3 : roll > 0.55f ? 2 : 1;
+            if (kShares[kind].loot == Loot::kScope) {
+                // From x1 to x8.
+                constexpr float kParts[] = {0.22f, 0.21f, 0.18f, 0.16f, 0.08f, 0.07f, 0.04f};
+                float left = roll;
+                int scope = 0;
+                for (; scope < Inventory::kBestScope && left >= kParts[scope]; ++scope) {
+                    left -= kParts[scope];
+                }
+                amount = Inventory::amountOf(sure ? Inventory::kBestScope : scope);
+            }
         }
         items.push_back({kShares[kind].loot, amount, place, false});
     }
@@ -552,7 +562,18 @@ void Battle::lookAround(const WorldMap& world, Vec3 feet) {
     }
 }
 
-int Battle::fits(Loot loot) const {
+bool Battle::useless(Loot loot, int amount) const {
+    if ((loot != Loot::kScope && ammoOf(loot) == Ammo::kNone) || fits(loot, amount) > 0) {
+        return false;
+    }
+    return bag_.owns(Slot::kMain) || bag_.owns(Slot::kSecond) || bag_.owns(Slot::kSide);
+}
+
+int Battle::fits(Loot loot, int amount) const {
+    if (loot == Loot::kScope) {
+        const auto takes = [&](Slot slot) { return isLarge(slot) && bag_.owns(slot) && Inventory::scopeFits(bag_.gun(slot), Inventory::scopeOf(amount)); };
+        return takes(bag_.current()) ? 2 : takes(Slot::kMain) || takes(Slot::kSecond) ? 1 : 0;
+    }
     const Ammo ammo = ammoOf(loot);
     if (ammo == Ammo::kNone) {
         return 0;
@@ -578,8 +599,9 @@ bool Battle::wanted(const LootItem& item) const {
         case Loot::kMainGun: return !bag_.owns(Slot::kMain) || !bag_.owns(Slot::kSecond);
         case Loot::kSideGun: return !bag_.owns(Slot::kSide);
         case Loot::kMeleeGun: return bag_.gun(Slot::kMelee) == kFistsId;
-        case Loot::kBackpack:
-        case Loot::kScope: return true;
+        case Loot::kBackpack: return true;
+        // Each kind once, and nothing that no gun can use.
+        case Loot::kScope: return bag_.scopes(Inventory::scopeOf(item.amount)) == 0 && !useless(item.loot, item.amount);
         // Some of each, so that room for ammo stays.
         case Loot::kMedkit: return bag_.medkits() < 4;
         case Loot::kDrink: return bag_.drinks() < 5;
@@ -599,15 +621,16 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
             notes_.erase(notes_.begin());
         }
     };
-    const int oldPack = item.loot == Loot::kScope ? bag_.scopeLevel() : bag_.packLevel();
+    const int oldPack = bag_.packLevel();
     const Slot slot = isGun(item.loot) ? bag_.placeFor(item.loot) : Slot::kMain;
     const bool swapped = isGun(item.loot) && bag_.owns(slot) && bag_.gun(slot) != kFistsId;
     const int oldGun = bag_.gun(slot);
     const int oldLoaded = bag_.loaded(slot);
+    const int before[] = {bag_.scopeOn(Slot::kMain), bag_.scopeOn(Slot::kSecond)};
     const int taken = bag_.take(item.loot, item.amount, item.gun);
     if (taken == 0) {
         tell(item.loot == Loot::kBackpack                                ? "You have a better backpack"
-             : item.loot == Loot::kScope                                 ? "You have a better scope"
+             : item.loot == Loot::kScope                                 ? "You have two of these scopes"
              : isGun(item.loot)                                          ? "You already have this weapon"
                                                                          : "Backpack is full");
         cues.push_back({Sound::kError, 0.8f, false, {}});
@@ -617,10 +640,19 @@ void Battle::pick(std::size_t id, std::vector<SoundCue>& cues) {
     lootChanges_.push_back(id);
     picked_ = true;
     flying_.push_back({item.loot, item.amount, item.place, 0.0f, item.gun});
-    if (item.loot == Loot::kBackpack || item.loot == Loot::kScope) {
-        tell(item.loot == Loot::kBackpack
-                 ? "Backpack level " + std::to_string(item.amount)
-                 : "Scope " + std::to_string(static_cast<int>(Inventory::kZooms[item.amount])) + "x");
+    if (item.loot == Loot::kScope) {
+        const int kind = Inventory::scopeOf(item.amount);
+        const Slot other = bag_.current() == Slot::kSecond ? Slot::kMain : Slot::kSecond;
+        const Slot hands = other == Slot::kMain ? Slot::kSecond : Slot::kMain;
+        const std::string name = "Scope x" + std::to_string(kind + 1);
+        const auto changed = [&](Slot s) { return bag_.scopeOn(s) == kind && before[s == Slot::kMain ? 0 : 1] != kind; };
+        tell(changed(hands) || changed(other) ? name + " on " + gunOf(bag_.gun(changed(hands) ? hands : other)).name
+             : useless(item.loot, item.amount) ? name + " does not fit your guns" : name + " in the backpack");
+        item.taken = true;
+        return;
+    }
+    if (item.loot == Loot::kBackpack) {
+        tell("Backpack level " + std::to_string(item.amount));
         if (oldPack > 0) {
             item.amount = oldPack;  // the old one stays on the ground
         } else {
@@ -661,7 +693,7 @@ bool Battle::drop(const WorldMap& world, Loot loot, int amount, Vec3 feet, float
     Vec3 place = feet + way * free;
     place.y = world.floorAt(place.x, place.z, 0.05f, feet.y + 0.5f);
     // Joins the same thing on the ground instead of making a long list.
-    if (!weapon) {
+    if (!weapon && loot != Loot::kScope) {
         for (const std::size_t id : nearby_) {
             LootItem& item = loot_[id];
             if (!item.taken && item.loot == loot) {
@@ -1522,7 +1554,7 @@ int Battle::give(std::size_t id, Inventory* bag) {
     if (item.taken) {
         return 0;
     }
-    const int old = item.loot == Loot::kScope ? bag->scopeLevel() : bag->packLevel();
+    const int old = bag->packLevel();
     const Slot slot = isGun(item.loot) ? bag->placeFor(item.loot) : Slot::kMain;
     const bool swapped = isGun(item.loot) && bag->owns(slot) && bag->gun(slot) != kFistsId;
     const int oldGun = bag->gun(slot);
@@ -1532,7 +1564,9 @@ int Battle::give(std::size_t id, Inventory* bag) {
         return 0;
     }
     lootChanges_.push_back(id);
-    if (item.loot == Loot::kBackpack || item.loot == Loot::kScope) {
+    if (item.loot == Loot::kScope) {
+        item.taken = true;
+    } else if (item.loot == Loot::kBackpack) {
         item.taken = old == 0;
         item.amount = old > 0 ? old : item.amount;
     } else if (isGun(item.loot)) {

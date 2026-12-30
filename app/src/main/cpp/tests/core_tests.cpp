@@ -675,6 +675,22 @@ void graphicsFindTheirLevel() {
     // A strong phone keeps 120.
     const auto [strong, strongChanges] = play(0.0078f, 1.0f / 120.0f, 6.0f);
     CHECK(strong.pace(120) == 120 && strong.level() == 2 && strongChanges < 4);
+    {
+        // High graphics by the wish of the player: only the sharpness gives way, and it comes back.
+        QualityGovernor held;
+        held.hold(2);
+        CHECK(held.level() == 2 && held.scale() == 1.0f);
+        for (int i = 0; i < 600; ++i) {
+            held.update(0.016f, 1.0f / 120.0f);
+        }
+        CHECK(held.level() == 2 && held.scale() < 0.80f && held.scale() > 0.70f && held.pace(120) == 120);
+        for (int i = 0; i < 9000; ++i) {
+            held.update(1.0f / 120.0f, 1.0f / 120.0f);
+        }
+        CHECK(held.level() == 2 && held.scale() == 1.0f);
+        held.hold(-1);
+        CHECK(held.level() == 2);
+    }
     CHECK(QualityGovernor::steadyOf(144) == 72 && QualityGovernor::steadyOf(90) == 60 && QualityGovernor::steadyOf(60) == 60);
 }
 

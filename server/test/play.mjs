@@ -191,6 +191,42 @@ check('order', /^[A-Z2-9]{8}$/.test(order.code) && a.last.orders.list[0].state =
 const had = a.last.me.diamonds;
 await Promise.all([a.next('say'), admin('order_close', { id: order.code, paid: true })]);
 check('paid', a.last.me.diamonds === had + pack.diamonds + pack.bonus && (await admin('order_close', { id: order.code, paid: true })).code === 400);
+// The wheel and the boxes: price, free turn, chances, and only what is inside comes out.
+const chests = await admin('chests'), wheel = chests.wheel;
+await admin('user_money', { id: ida, coins: 100000, diamonds: 1000, why: 'test' });
+await sleep(100);
+await admin('wheel_save', { ...wheel, one: 200, money: 'coins', free: true, on: true, prizes: [{ k: 'coins', n: 7, w: 1 }, { k: 'diamonds', n: 3, w: 1 }, { k: 'coins', n: 9, w: 1 }, { k: 'hair/flame', n: 0, w: 97 }] });
+await sleep(100);
+check('phones know the wheel', a.last.cfg.wheel.on && a.last.cfg.wheel.prizes.length === 4 && a.last.cfg.wheel.prizes[3].w === 97);
+const turn = await a.ask('spin', { free: true, price: 0 }, 'wins', 'no');
+check('free turn', turn.t === 'wins' && turn.list[0].k === a.last.cfg.wheel.prizes[turn.slot].k);
+check('free turn only once', (await a.ask('spin', { free: true, price: 0 }, 'wins', 'no')).why.includes('used'));
+check('wheel at an old price', (await a.ask('spin', { price: 1 }, 'wins', 'no')).why.includes('price'));
+const slots = [0, 0, 0, 0];
+for (let i = 0; i < 30; i++) { const w2 = await a.ask('spin', { price: 200 }, 'wins', 'no'); if (w2.t !== 'wins') { check('spin ' + w2.why, w2.why.includes('slow') || w2.why.includes('fast')); break; } slots[w2.slot]++; await sleep(20); }
+check('the likely prize comes most', slots[3] >= 20);
+check('wheel needs 4 prizes', (await admin('wheel_save', { ...wheel, prizes: wheel.prizes.slice(0, 3) })).code === 400);
+check('wheel needs real things', (await admin('wheel_save', { ...wheel, prizes: [...wheel.prizes.slice(0, 4), { k: 'finish/nothing', n: 0, w: 5 }] })).code === 400);
+await admin('wheel_save', { ...wheel, on: false }); await sleep(50);
+check('closed wheel', (await a.ask('spin', { price: 200 }, 'wins', 'no')).t === 'no');
+await admin('wheel_save', wheel);
+const chest = { name: 'Test ' + tag, color: '#112233', one: 5, money: 'diamonds', on: true, prizes: [{ k: 'coins', n: 11, w: 1 }, { k: 'coins', n: 12, w: 1 }] };
+check('box saved', (await admin('box_save', chest)).code === 200);
+await sleep(100);
+const mine = a.last.cfg.boxes.find(b => b.name === chest.name), gemsBefore = a.last.me.diamonds, coinsBefore = a.last.me.coins;
+const opened = await a.ask('box', { id: mine.id, price: 5 }, 'wins', 'no');
+await sleep(50);
+check('box opened', opened.t === 'wins' && [11, 12].includes(opened.list[0].c) && a.last.me.diamonds === gemsBefore - 5 && a.last.me.coins === coinsBefore + opened.list[0].c);
+check('unknown box', (await a.ask('box', { id: 'nope', price: 5 }, 'wins', 'no')).t === 'no');
+check('box color is a color', (await admin('box_save', { ...mine, color: 'red;}' })).code === 200 && (await admin('chests')).boxes.find(b => b.id === mine.id).color === '#e8a030');
+check('box deleted', (await admin('box_delete', { id: mine.id })).code === 200);
+// Slides.
+const slidesBefore = await admin('slides');
+check('slide without its picture', (await admin('slides_save', { list: [{ title: 'x', picture: 'pictures/none.png' }], app: true })).code === 400);
+check('slide', (await admin('slides_save', { list: [{ title: 'Test', go: 'wheel', color: '#123456', on: true }], app: false })).code === 200);
+await sleep(100);
+check('phones know the slide', a.last.cfg.slides.length === 1 && a.last.cfg.slides[0].go === 'wheel' && a.last.cfg.appSlides === false);
+await admin('slides_save', { list: slidesBefore.list, app: true });
 // Content.
 check('odd file names', (await admin('file_save', { name: '../x.txt', text: 'x' })).code === 400);
 check('new skin', (await admin('entry_save', { kind: 'finish', entry: 'testskin' + tag, fields: { name: 'Test', quality: 'epic', pattern: 'camo', price: '10' } })).code === 200);

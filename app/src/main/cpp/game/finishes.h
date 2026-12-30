@@ -10,7 +10,7 @@
 namespace totoyo {
 
 // How a finish covers a surface. Same numbers as in render/scene_renderer.cpp.
-enum class Pattern { kNone, kPaint, kCamo, kTiger, kScales, kCarbon, kMetal, kMarble, kGalaxy, kLava, kCircuit, kPetals, kIce };
+enum class Pattern { kNone, kPaint, kCamo, kTiger, kScales, kCarbon, kMetal, kMarble, kGalaxy, kLava, kCircuit, kPetals, kIce, kPicture };
 
 enum class Quality { kRare, kEpic, kLegendary, kMythic };
 
@@ -36,6 +36,7 @@ struct Finish {
     bool closed = false;  // cannot be bought or won right now
     int64_t until = 0;    // when the offer ends, in milliseconds since 1970
     int was = 0;          // the price before the sale
+    const char* picture = nullptr;  // a file of the download, for the pattern kPicture
     constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 

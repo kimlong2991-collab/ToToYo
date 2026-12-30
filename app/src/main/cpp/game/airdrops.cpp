@@ -71,7 +71,8 @@ std::vector<LootItem> Airdrops::fill() {
     gun(epic[static_cast<std::size_t>(random() * static_cast<float>(epic.size()))]);
     items.push_back({Loot::kMedkit, 2, {}, false});
     items.push_back({Loot::kGrenade, 2, {}, false});
-    items.push_back({random() < 0.5f ? Loot::kBackpack : Loot::kScope, 3, {}, false});
+    const bool pack = random() < 0.5f;
+    items.push_back({pack ? Loot::kBackpack : Loot::kScope, pack ? 3 : 5 + static_cast<int>(random() * 2.99f), {}, false});
     return items;
 }
 

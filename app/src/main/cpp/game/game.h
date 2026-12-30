@@ -55,7 +55,7 @@ public:
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
                        kRank, kRankUp, kSeasonEnd, kShop,
-                       kAccount, kFriends, kEvents, kChat, kNotice, kQuit };
+                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -71,6 +71,8 @@ private:
         UiRenderer ui;
         SceneRenderer scene;
         SceneTarget target;
+        SceneTarget lens;    // the picture in a scope
+        SceneTarget around;  // the blurred world around it, small and so very cheap
         Hero hero;
         LobbyScene lobby;
         MatchModels match;
@@ -80,6 +82,7 @@ private:
         Backdrop icons;           // coin, diamond and the signs for a knockout
         Backdrop badges;          // all ranks and titles on one sheet
         Backdrop payment;         // the QR code for top-ups, if the download has one
+        std::map<std::string, Backdrop> slides;    // pictures of the slides in the lobby
         std::map<std::string, Backdrop> mapCards;  // by the id of the map
         bool sceneReady = false;  // false while only the picture can be drawn
         std::shared_ptr<const character::GltfCharacter> head;    // of the men
@@ -183,6 +186,14 @@ private:
     void drawSettings(Ui& ui, Rect box);
     // In lucky_screen.cpp.
     void drawLucky(Ui& ui);
+    void drawWheel(Ui& ui);
+    void drawBoxes(Ui& ui);
+    void drawPurse(Ui& ui, const char* title, bool gems);
+    void drawChances(Ui& ui, const Json& prizes, Rect area);
+    static Color colorText(const std::string& text, Color usual);  // like #ff8000
+    static Prize prizeOf(const std::string& key, int count);
+    static std::string prizeName(const Prize& prize, int count);
+    void goTo(const std::string& place);
     void drawWins(Ui& ui);
     void drawPrize(Ui& ui, const Prize& prize, Rect square, float opacity);
     void startDraw(int count);
@@ -231,6 +242,7 @@ private:
     // words: with a key for spaces.
     bool drawKeyboard(Ui& ui, const char* last, bool words = false);
     void openChat();
+    void drawSense(Ui& ui);
     void drawChat(Ui& ui);
     void stepTalk(float stepSeconds);
     // Below y, in lines that fit into this width. Returns where it ends.
@@ -266,6 +278,7 @@ private:
     void drawBagDetails(Ui& ui, Rect rect, const BagTile& tile);
     void drawBagGrid(Ui& ui, Rect area, const std::vector<BagTile>& tiles);
     void useBagTile(const BagTile& tile);
+    Slot scopeSlot(int kind) const;  // the gun that this scope would go on
     void drawGameData(Ui& ui, Rect box);
     void drawMessage(Ui& ui, Rect box, const std::vector<std::string>& lines);
     void drawToast(Ui& ui);
@@ -318,6 +331,15 @@ private:
     SeasonEnd seasonEnd_;
     float shopScroll_ = 0.0f;
     bool gemDraw_ = false;     // the Lucky Draw takes diamonds
+    enum class LuckyPage { kDraw, kWheel, kBoxes };
+    LuckyPage luckyPage_ = LuckyPage::kDraw;
+    float wheelTurn_ = -1.0f;  // seconds since the wheel was pushed, below 0: it stands
+    float wheelFrom_ = 0.0f;   // in turns
+    float wheelTo_ = 0.0f;
+    float wheelAt_ = 0.0f;
+    int wheelTick_ = 0;
+    int box_ = 0;              // the chosen box
+    float asked_ = 0.0f;       // seconds to wait for an answer
     bool topUp_ = false;       // the shop shows the packs of diamonds
 
     Online online_;

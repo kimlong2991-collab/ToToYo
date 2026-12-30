@@ -660,8 +660,8 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
                 dressed(coat, magazine, weapon * reload.droppedPlace);
             }
         }
-        if (rifle && !far && (pose.sight > 0 || pose.gun == kDragonId)) {
-            renderer.mesh((*gear)[pose.sight == 0 ? Gear::kRedDot
+        if (rifle && !far && (pose.sight >= 0 && (pose.sight > 0 || takesScope(pose.gun)))) {
+            renderer.mesh((*gear)[pose.sight == 0 ? Gear::kHolo
                                                   : static_cast<Gear>(static_cast<int>(Gear::kScope2) + pose.sight - 1)],
                           weapon);
         }

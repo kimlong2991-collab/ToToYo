@@ -148,6 +148,25 @@ impl Content {
         names.sort_by_key(|n| (*n != "catalog.txt", n.to_string()));
         names.iter().flat_map(|n| parse_catalog(n, &String::from_utf8_lossy(&self.read(n).unwrap_or_default()))).collect()
     }
+    /// What the admin has changed since the last update: new or changed files, and files that are gone.
+    pub fn pending(&self) -> (Vec<String>, Vec<String>) {
+        let list = self.list().unwrap_or_default();
+        let mut old: HashMap<&str, &str> = list.lines().filter_map(|l| l.strip_prefix("file=")).filter_map(|l| {
+            let mut parts = l.splitn(3, ' ');
+            let sum = parts.next()?;
+            Some((parts.nth(1)?, sum))
+        }).collect();
+        let mut new = Vec::new();
+        for name in self.files().into_keys().filter(|n| !is_note(n)) {
+            let sum = self.sum_of(&self.folder.join(&name)).unwrap_or_default();
+            if old.remove(&name[..]) != Some(&sum[..]) {
+                new.push(name);
+            }
+        }
+        let mut gone: Vec<String> = old.into_keys().map(|n| n.to_string()).collect();
+        gone.sort();
+        (new, gone)
+    }
     /// Copies what is new, then writes the list. Phones never see a list with missing files.
     pub fn publish(&self, title: &str, news: &[String]) -> Result<i64, String> {
         let revision = self.revision() + 1;
@@ -310,6 +329,7 @@ mod tests {
             assert!(c.write(wrong, b"x").is_err(), "{}", wrong);
         }
         assert_eq!(c.entries().len(), 2);
+        assert_eq!(c.pending().0.len(), 2);
         let first = c.publish("Title\nfile=evil 1 x", &["News".into()]).unwrap();
         assert_eq!(first, FIRST_REVISION + 1);
         let list = c.list().unwrap();
@@ -317,6 +337,12 @@ mod tests {
         let sum = list.lines().find(|l| l.ends_with("maps/one.txt")).unwrap()[5..69].to_string();
         assert_eq!(fs::read(c.file(&format!("{}.bin", sum)).unwrap()).unwrap(), b"id=one");
         assert!(c.file("../users.bin").is_none());
+        assert_eq!(c.pending(), (vec![], vec![]));
+        c.write("maps/one.txt", b"id=two").unwrap();
+        c.delete("catalog.txt");
+        assert_eq!(c.pending(), (vec!["maps/one.txt".to_string()], vec!["catalog.txt".to_string()]));
+        c.write("maps/one.txt", b"id=one").unwrap();
+        c.write("catalog.txt", b"[finish]\nid=a\nname=A\n").unwrap();
         assert_eq!(c.publish("x", &[]).unwrap(), first + 1);
         c.write("bad.png", b"JFIF").unwrap();
         assert!(c.publish("x", &[]).is_err());

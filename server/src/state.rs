@@ -44,6 +44,7 @@ pub struct User {
     pub past: BTreeMap<i64, i64>,
     pub gift_day: i64,
     pub free_day: i64,
+    pub spin_day: i64, // the free turn of the wheel
     pub since: [i64; 2], // draws without a good prize: coins, diamonds
     pub wins_day: (i64, i64),
     pub claimed: BTreeSet<String>, // gifts of events
@@ -94,6 +95,7 @@ impl User {
                 _ => BTreeMap::new(),
             },
             gift_day: j.int("giftDay"),
+            spin_day: j.int("spinDay"),
             free_day: j.int("freeDay"),
             since: [j.int("since0"), j.int("since1")],
             wins_day: (j.int("winsDay"), j.int("winsToday")),
@@ -132,6 +134,7 @@ impl User {
             .with("allMatches", self.all_matches)
             .with("past", J::Obj(self.past.iter().map(|(k, v)| (k.to_string(), (*v).into())).collect()))
             .with("giftDay", self.gift_day)
+            .with("spinDay", self.spin_day)
             .with("freeDay", self.free_day)
             .with("since0", self.since[0])
             .with("since1", self.since[1])
@@ -227,6 +230,13 @@ pub struct State {
     pub started: i64,
 }
 
+fn prizes(list: &[(&str, i64, i64)]) -> Vec<J> {
+    list.iter().map(|(k, n, w)| J::obj().with("k", *k).with("n", *n).with("w", *w)).collect()
+}
+fn chest(id: &str, name: &str, color: &str, one: i64, money: &str, prizes: Vec<J>) -> J {
+    J::obj().with("id", id).with("name", name).with("color", color).with("one", one).with("money", money).with("prizes", prizes).with("on", true).with("from", 0).with("until", 0)
+}
+
 pub fn usual_cfg() -> J {
     let lucky = |one: i64, ten: i64, sure: i64, c: [i64; 4]| {
         J::obj().with("on", true).with("one", one).with("ten", ten).with("sure", sure).with("chances", c.iter().map(|n| J::from(*n)).collect::<Vec<_>>()).with("from", 0).with("until", 0)
@@ -248,6 +258,22 @@ pub fn usual_cfg() -> J {
         .with("lucky0", lucky(100, 900, 50, [62, 28, 8, 2]))
         .with("lucky1", lucky(40, 360, 10, [0, 60, 30, 10]))
         .with("seasons", Vec::new())
+        .with(
+            "wheel",
+            J::obj().with("on", true).with("money", "coins").with("one", 200).with("free", true).with("from", 0).with("until", 0).with(
+                "prizes",
+                prizes(&[("coins", 50, 30), ("diamonds", 2, 16), ("coins", 150, 22), ("finish/sakura", 0, 6), ("coins", 100, 12), ("diamonds", 20, 3), ("hair/flame", 0, 8), ("finish/galaxy", 0, 3)]),
+            ),
+        )
+        .with(
+            "boxes",
+            vec![
+                chest("sakura", "Sakura Box", "#ff7ab8", 400, "coins", prizes(&[("coins", 150, 40), ("hair/rose", 0, 16), ("drop/sakura", 0, 16), ("finish/sakura", 0, 12), ("outfit/sakura", 0, 10), ("charm/lotus", 0, 6)])),
+                chest("dragon", "Dragon Box", "#ff5a28", 60, "diamonds", prizes(&[("diamonds", 20, 40), ("finish/dragon", 0, 24), ("finish/lava", 0, 16), ("pack/royal", 0, 10), ("finish/redlight", 0, 6), ("finish/nagaak", 0, 4)])),
+            ],
+        )
+        .with("slides", Vec::new())
+        .with("appSlides", true)
 }
 
 impl State {

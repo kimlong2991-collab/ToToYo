@@ -81,14 +81,36 @@ void redDot(MeshBuilder& b) {
     b.ball({0.0f, 0.150f, -0.046f}, {0.018f, 0.018f, 0.003f}, 10, 6);
 }
 
+// The open sight x1, for the view of the shooter: a frame with rounded corners on a flat foot. Its middle is at 0.158.
+void holo(MeshBuilder& b) {
+    constexpr float kMiddle = 0.158f;
+    b.material(Material::kMetal);
+    b.paint(kDark);
+    b.box({0.0f, 0.112f, 0.020f}, {0.040f, 0.016f, 0.080f});
+    b.box({0.0f, 0.1215f, 0.030f}, {0.074f, 0.009f, 0.034f});
+    for (const float side : {-1.0f, 1.0f}) {
+        b.box({side * 0.0405f, kMiddle - 0.002f, 0.030f}, {0.0045f, 0.058f, 0.026f});
+        b.tube({{side * 0.0405f, kMiddle + 0.025f, 0.030f}, {side * 0.036f, kMiddle + 0.033f, 0.030f}, {side * 0.027f, kMiddle + 0.036f, 0.030f}}, [](float) { return 0.0030f; }, 8);
+    }
+    b.box({0.0f, kMiddle + 0.036f, 0.030f}, {0.056f, 0.0045f, 0.026f});
+    b.paint(kSteel);
+    b.box({0.0f, 0.103f, 0.020f}, {0.046f, 0.006f, 0.066f});
+    b.cylinder({0.028f, 0.108f, 0.010f}, 0.010f, 0.005f, 0.005f, 10);
+    b.box({0.0f, 0.121f, -0.004f}, {0.024f, 0.005f, 0.014f});
+    b.paintGlowing(rgb(0xFF4A3A));
+    b.box({0.012f, 0.114f, -0.0205f}, {0.004f, 0.003f, 0.002f});
+}
+
 // Longer and wider with every level.
 void scope(MeshBuilder& b, int level) {
-    const float size = static_cast<float>(level - 1) * 0.5f;  // 0 to 1
+    const float size = static_cast<float>(level - 1) / 6.0f;  // 0 to 1
     const float back = -0.075f - 0.030f * size;
     const float front = 0.085f + 0.105f * size;
     const float bell = 0.029f + 0.012f * size;
     const float y = 0.158f + 0.006f * size;
-    const Color lens = level == 1 ? rgb(0x5FE8FF) : level == 2 ? rgb(0x8A7BFF) : rgb(0xFF7A4F);
+    // Every scope has the color of its cross, so they can be told apart on the ground.
+    constexpr Color kLens[] = {rgb(0x3C8CFF), rgb(0xFF4438), rgb(0xFFC83C), rgb(0x4CE84A), rgb(0xBFE4FF), rgb(0xF2F4F8), rgb(0x28C8FF)};
+    const Color lens = kLens[level - 1];
     b.material(Material::kMetal);
     b.paint(kDark);
     // Two mounts, the tube, and the wider ends.
@@ -101,7 +123,7 @@ void scope(MeshBuilder& b, int level) {
     b.paint(kSteel);
     b.cylinder({0.0f, y + 0.016f, 0.004f}, 0.024f, 0.011f, 0.011f, 10);
     b.box({0.020f, y, 0.004f}, {0.024f, 0.018f, 0.018f});
-    b.paint(kRed);
+    b.paint(lens);
     b.tube({{0.0f, y, front - 0.040f}, {0.0f, y, front - 0.032f}}, [bell](float) { return bell + 0.0015f; }, 14);
     b.paintGlowing(lens);
     b.ball({0.0f, y, front}, {bell * 0.86f, bell * 0.86f, 0.004f}, 12, 6);
@@ -742,9 +764,10 @@ void GearModels::build() {
         shape(specials_[2][at], [=](MeshBuilder& b) { buildSpecialMagazine(b, body); });
     }
     make(Gear::kRedDot, redDot);
-    make(Gear::kScope2, [](MeshBuilder& b) { scope(b, 1); });
-    make(Gear::kScope4, [](MeshBuilder& b) { scope(b, 2); });
-    make(Gear::kScope6, [](MeshBuilder& b) { scope(b, 3); });
+    make(Gear::kHolo, holo);
+    for (int level = 1; level <= 7; ++level) {
+        make(static_cast<Gear>(static_cast<int>(Gear::kScope2) + level - 1), [level](MeshBuilder& b) { scope(b, level); });
+    }
     make(Gear::kGrenade, grenade);
     make(Gear::kMedkit, medkit);
     make(Gear::kRifleAmmo, [](MeshBuilder& b) { ammoBox(b, rgb(0x4F6B45), true); });
