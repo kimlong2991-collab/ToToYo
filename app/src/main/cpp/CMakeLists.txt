@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Shared by the phone build and the desktop tests.
 add_library(totoyo_game STATIC
+    platform/content_store.cpp
     audio/mixer.cpp
     audio/voice.cpp
     character/character_clothing.cpp
@@ -95,7 +96,34 @@ target_compile_options(totoyo_game PRIVATE -Wall -Wextra)
 set(TOTOYO_VERSION "test" CACHE STRING "Version shown on the title screen")
 target_compile_definitions(totoyo_game PRIVATE TOTOYO_VERSION="${TOTOYO_VERSION}")
 
-if(ANDROID)
+if(CMAKE_SYSTEM_NAME STREQUAL "iOS")
+    # The iPhone app. scripts/build_ipa.sh puts the program, the files of the app and the icons together.
+    enable_language(OBJCXX)
+    set(CMAKE_OBJCXX_STANDARD 17)
+    set(CMAKE_OBJCXX_STANDARD_REQUIRED ON)
+    # iPhones still have OpenGL ES 3.0, Apple only says that it will not get anything new.
+    target_compile_definitions(totoyo_game PUBLIC GLES_SILENCE_DEPRECATION)
+    target_include_directories(totoyo_game BEFORE PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/platform/ios/include)
+
+    add_executable(totoyo
+        platform/ios/ios_host.mm
+        platform/ios/ios_main.mm
+        platform/ios/ios_net.mm
+        platform/ios/ios_sound.mm)
+    set_target_properties(totoyo PROPERTIES MACOSX_BUNDLE OFF OUTPUT_NAME ToToYo)
+    target_compile_definitions(totoyo PRIVATE TOTOYO_VERSION="${TOTOYO_VERSION}")
+    target_compile_options(totoyo PRIVATE -Wall -Wextra -Wno-unused-parameter -Wno-deprecated-declarations -fobjc-arc)
+    target_link_libraries(totoyo PRIVATE
+        totoyo_game
+        "-framework AudioToolbox"
+        "-framework AVFoundation"
+        "-framework CoreGraphics"
+        "-framework Foundation"
+        "-framework Network"
+        "-framework OpenGLES"
+        "-framework QuartzCore"
+        "-framework UIKit")
+elseif(ANDROID)
     set_target_properties(totoyo_game PROPERTIES POSITION_INDEPENDENT_CODE ON)
     target_link_libraries(totoyo_game PUBLIC GLESv3 log)
 

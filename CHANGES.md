@@ -1,5 +1,25 @@
 # Changes
 
+## 0.33.0 (app and server)
+
+**iPhone and iPad**
+
+- The same game as an iPhone app: iOS 15 or newer, landscape, up to 120 pictures per second, sound, voice chat, online, downloads that go on where they stopped.
+- `bash push-totoyo.sh ios` pushes the code, builds the app on GitHub and saves `ToToYo-ios.ipa` in Downloads. If it fails, it saves the log.
+- Optional: signed with your own Apple certificate from GitHub secrets.
+- iPhones and Android phones play together.
+- Not there: the update screen for the app itself. Apple does not allow it.
+
+**Server**
+
+- Knows iPhones. New switch in **Anti-cheat**: "iPhones may always come in". It matters only when unknown apps are kept out.
+
+The Android app plays the same as 0.32. Old apps can go on.
+
+**Changed files, app:** `platform/content_store.{h,cpp}`, `platform/ios/` (all new), `core/sha256.h`, `CMakeLists.txt`, `tests/core_tests.cpp`, `app/build.gradle.kts`, `ios/`, `scripts/build_ipa.sh`, `tools/build_ios_icons.py`, `.github/workflows/ios.yml` (new), `.gitignore`, `README.md`.
+
+**Changed files, server:** `src/{guard,admin}.rs`, `web/studio.js`, `test/play.mjs`, `Cargo.toml`, `README.md`. **Script:** `push-totoyo.sh`.
+
 ## 0.32.0 (app and server)
 
 **Team play**

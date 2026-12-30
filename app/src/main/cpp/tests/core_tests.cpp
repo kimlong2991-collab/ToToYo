@@ -1,9 +1,15 @@
 #include <algorithm>
+#include <atomic>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <map>
+#include <mutex>
+#include <set>
 #include <string>
+#include <thread>
 
 #include "character/character_parts.h"
 #include "character/gltf.h"
@@ -14,6 +20,8 @@
 #include "game/net_play.h"
 #include "core/frame_clock.h"
 #include "core/mat4.h"
+#include "core/sha256.h"
+#include "platform/content_store.h"
 #include "core/quality_governor.h"
 #include "render/occlusion.h"
 #include "audio/voice.h"
@@ -203,6 +211,158 @@ void saveFileIsWritten(const std::string& folder) {
     CHECK(readSave(path).coins == 777);
     CHECK(!writeSave(folder + "/no/such/folder/save", save));
     CHECK(readSave(folder + "/nothing here").coins == SaveData().coins);
+}
+
+// The download of the iPhone app, with a pretended server.
+void downloadsGoOnWhereTheyStopped(const std::string& folder) {
+    using State = DownloadStatus::State;
+    CHECK(sha256("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    CHECK(sha256("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    CHECK(sha256(std::string(1000000, 'a')) == "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
+    for (const std::size_t size : {55u, 56u, 63u, 64u, 65u, 119u, 120u}) {
+        const std::string text(size, 'x');
+        Sha256 pieces;
+        for (const char& c : text) {
+            pieces.add(&c, 1);
+        }
+        CHECK(pieces.text() == sha256(text));
+    }
+
+    const std::string place = folder + "/store_test";
+    std::filesystem::remove_all(place);
+    std::map<std::string, std::string> web;
+    std::mutex lock;
+    std::atomic<bool> online{true};
+    std::atomic<int> breaks{0};      // so often the line is cut in the middle
+    std::atomic<bool> ranges{true};  // the server can go on in the middle of a file
+    std::atomic<int> slow{0};
+    std::atomic<long> sent{0};
+    const WebGet get = [&](const WebRequest& request, const std::atomic<bool>& stop) {
+        std::string body;
+        {
+            const std::lock_guard<std::mutex> guard(lock);
+            const auto at = web.find(request.url);
+            if (!online) {
+                return false;
+            }
+            if (at == web.end()) {
+                request.begin(404, "");
+                return false;
+            }
+            body = at->second;
+        }
+        const bool part = request.from > 0 && ranges;
+        if (!request.begin(part ? 206 : 200, part ? "bytes " + std::to_string(request.from) + "-" + std::to_string(body.size() - 1) + "/" + std::to_string(body.size()) : "")) {
+            return false;
+        }
+        const bool cut = body.size() > 1000 && breaks > 0 && breaks-- > 0;
+        for (std::size_t i = part ? static_cast<std::size_t>(request.from) : 0; i < body.size(); i += 1000) {
+            const std::size_t size = std::min<std::size_t>(1000, body.size() - i);
+            if (stop || (cut && i > body.size() / 2) || !request.data(body.data() + i, size)) {
+                return false;
+            }
+            sent += static_cast<long>(size);
+            if (slow > 0) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(slow));
+            }
+        }
+        return true;
+    };
+    const auto publish = [&](int revision, const std::vector<std::pair<std::string, std::string>>& files, bool damaged = false) {
+        const std::lock_guard<std::mutex> guard(lock);
+        std::string list = "totoyo-content=1\nrevision=" + std::to_string(revision) + "\ntitle=Test\n";
+        for (const auto& [name, bytes] : files) {
+            list += "file=" + sha256(bytes) + " " + std::to_string(bytes.size()) + " " + name + "\n";
+            web["https://s/content/files/" + sha256(bytes) + ".bin"] = damaged ? std::string(bytes.size(), '?') : bytes;
+        }
+        web["https://s/content/content-1.txt"] = list;
+    };
+    const std::string big(40000, 'b');
+    const std::string sound(9000, 's');
+    const auto until = [](const ContentStore& store, State state) {
+        for (int i = 0; i < 800 && store.status().state != state; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+        return store.status().state == state;
+    };
+    const std::set<std::string> needed{"textures.bin", "sounds.bin"};
+    {
+        ContentStore store(place, "https://s/content", needed, get);
+        // Nothing is published, or something without the needed files: it is not used.
+        store.refresh();
+        store.finish();
+        CHECK(store.status().state == State::kIdle && store.status().total == 0);
+        publish(3, {{"textures.bin", big}});
+        store.look();
+        store.finish();
+        CHECK(store.status().total == 0);
+        publish(4, {{"textures.bin", big}, {"sounds.bin", sound}, {"again.bin", sound}});
+        store.look();
+        store.finish();
+        CHECK(store.status().state == State::kIdle && store.status().total == 49000 && store.status().revision == 4 && store.status().done == 0);
+        // Paused in the middle.
+        slow = 5;
+        store.start();
+        for (int i = 0; i < 400 && store.status().done < 10000; ++i) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        store.pause();
+        CHECK(until(store, State::kPaused));
+        CHECK(store.status().done >= 10000 && store.status().done < 49000);
+        CHECK(!std::filesystem::exists(place + "/installed.txt"));
+    }
+    slow = 0;
+    {
+        // The next start of the app knows of it, also without internet, and goes on instead of beginning again.
+        online = false;
+        ContentStore store(place, "https://s/content", needed, get);
+        store.refresh();
+        store.finish();
+        CHECK(store.status().state == State::kPaused && store.status().done >= 10000 && store.status().revision == 4);
+        online = true;
+        breaks = 2;
+        sent = 0;
+        store.start();
+        CHECK(until(store, State::kReady));
+        CHECK(sent < 42000 && store.status().done == 49000);
+        store.finish();
+        Content content;
+        CHECK(content.open(place) && content.revision() == 4 && content.load("sounds.bin").size() == sound.size());
+        // Damaged files are never used, and what was there stays.
+        const std::string next(5000, 'n');
+        publish(5, {{"textures.bin", big}, {"sounds.bin", next}}, true);
+        store.look();
+        store.finish();
+        CHECK(store.status().state == State::kIdle && store.status().total == 5000);
+        store.start();
+        CHECK(until(store, State::kFailed));
+        store.finish();
+        CHECK(content.open(place) && content.revision() == 4);
+        // The right ones, from a server that cannot go on in the middle. Old files are gone the time after.
+        ranges = false;
+        breaks = 1;
+        publish(5, {{"textures.bin", big}, {"sounds.bin", next}});
+        store.start();
+        CHECK(until(store, State::kReady));
+        store.look();
+        store.finish();
+        CHECK(store.status().state == State::kReady && store.status().revision == 5 && content.open(place) && content.revision() == 5);
+        CHECK(!std::filesystem::exists(place + "/" + sha256(sound) + ".bin") && std::filesystem::exists(place + "/" + sha256(next) + ".bin"));
+        // Only the list has changed: it is used without a question.
+        publish(6, {{"textures.bin", big}, {"sounds.bin", next}, {"more.bin", next}});
+        store.look();
+        store.finish();
+        CHECK(store.status().state == State::kReady && store.status().revision == 6);
+        // Strange lists are not followed.
+        {
+            const std::lock_guard<std::mutex> guard(lock);
+            web["https://s/content/content-1.txt"] = "totoyo-content=1\nrevision=9\nfile=../../evil 5 textures.bin\nfile=x 5 sounds.bin\n";
+        }
+        store.look();
+        store.finish();
+        CHECK(store.status().state == State::kReady && store.status().revision == 6);
+    }
+    CHECK(!std::filesystem::exists(folder + "/evil"));
 }
 
 void matchmakingFillsAndCancels() {
@@ -1128,6 +1288,7 @@ int main(int argc, char** argv) {
     charactersLoadFromFiles();
     saveFileIsWritten(folder);
     matchmakingFillsAndCancels();
+    downloadsGoOnWhereTheyStopped(argv[1]);
     updatesAreReadWithCare(folder);
     mapsAreReadWithCare();
     if (argc > 2) {

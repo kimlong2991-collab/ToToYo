@@ -26,6 +26,8 @@ pub enum App {
     /// Older than 0.31, or somebody who only speaks like the app.
     Silent,
     Good,
+    /// On an iPhone. There the signature belongs to whoever installed the app, so it proves nothing.
+    Apple,
     /// Signed with a key that is not known here.
     Changed,
     /// A debugger or a tool for cheats is in it. Which one, as bits.
@@ -61,12 +63,20 @@ pub fn read_app(s: &State, nonce: &str, app: &J) -> App {
     if bits != 0 {
         return App::Tools(bits);
     }
+    if key == "ios" {
+        return App::Apple;
+    }
     let known = known_keys(s);
     if known.is_empty() || known.iter().any(|k| *k == plain(key)) {
         App::Good
     } else {
         App::Changed
     }
+}
+/// Open for iPhones, also when only known apps may come in. So it is until the admin says something else.
+fn iphones(s: &State) -> bool {
+    let rules = s.cfg.get("guard");
+    !rules.has("ios") || rules.on("ios")
 }
 /// Why this app may not come in, if the admin wants only real ones.
 pub fn refuses(s: &State, app: App) -> Option<&'static str> {
@@ -75,6 +85,9 @@ pub fn refuses(s: &State, app: App) -> Option<&'static str> {
     }
     match app {
         App::Good => None,
+        // Somebody could say this without having one, so the admin can close this door too.
+        App::Apple if iphones(s) => None,
+        App::Apple => Some("The game is closed for iPhones right now."),
         App::Silent => Some("This version is too old for the server. Please install the newest version of the game."),
         App::Tools(_) => Some("Close other tools and start the game again."),
         App::Changed | App::Wrong => Some("This is not the real game. Please install it from the official page."),
@@ -82,7 +95,7 @@ pub fn refuses(s: &State, app: App) -> Option<&'static str> {
 }
 pub fn mark_app(user: u32, app: App) -> Option<Mark> {
     let (kind, points, text) = match app {
-        App::Silent | App::Good => return None,
+        App::Silent | App::Good | App::Apple => return None,
         App::Tools(bits) => ("tools", 12, format!("{} in the app", [(1, "debugger"), (2, "hook tool"), (4, "cheat tool")].iter().filter(|b| bits & b.0 != 0).map(|b| b.1).collect::<Vec<_>>().join(", "))),
         App::Changed => ("app", 6, "the app is signed by somebody else".to_string()),
         App::Wrong => ("app", 6, "the app gave a wrong answer".to_string()),

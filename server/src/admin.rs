@@ -697,7 +697,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             if keys.iter().any(|k| k.as_str().len() != 64) || keys.len() > 8 {
                 return Err("A key is a SHA-256 with 64 letters and numbers, like AB:CD:12:...".into());
             }
-            s.cfg.set("guard", J::obj().with("auto", auto).with("days", days).with("app", app).with("keys", keys));
+            s.cfg.set("guard", J::obj().with("auto", auto).with("days", days).with("app", app).with("ios", !m.has("ios") || m.on("ios")).with("keys", keys));
             keep_cfg(s);
             s.log(who, format!("anti-cheat: {}, {}", auto, app));
         }

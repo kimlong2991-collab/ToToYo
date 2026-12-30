@@ -1,9 +1,9 @@
 # ToToYo - Anime Battle Royale
 
-A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
-Kotlin host that uses GameActivity.
+A 3D game for Android, and for iPhone and iPad. The game is C++17 with OpenGL ES 3.0. On Android it is built as `libtotoyo.so`, inside a thin
+Kotlin host that uses GameActivity. On iPhones a thin Objective-C++ host runs the same code.
 
-**Version 0.32.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.33.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -163,6 +163,28 @@ To start a build by hand: **Actions > Android > Run workflow**.
 
 The phone needs Android 8.0 or newer and OpenGL ES 3.0.
 
+## iPhone and iPad
+
+    bash push-totoyo.sh ios
+
+This pushes the code, starts the workflow **iOS** on GitHub, waits, and saves `ToToYo-ios.ipa` in Downloads. If the build fails, it saves the log as
+`totoyo-ios-log.txt`. `ios get` only fetches the last build, `ios again` builds the same code once more. The token needs the rights `repo` and `workflow`.
+On github.com the same is **Actions > iOS > Run workflow**.
+
+- It needs iOS 15 or newer: iPhone 6s and later. Players of iPhones and Android phones meet in the same matches.
+- Minutes on a Mac count about ten times on GitHub, so this workflow never starts by itself.
+- **Install.** `ToToYo-ios.ipa` has no signature of Apple. Sideloadly or AltStore (with a computer) or ESign (on the phone) sign it with an Apple ID or a
+  certificate and install it. With a free Apple ID the app runs for 7 days, then it must be signed again. The coins stay on the server.
+- **Own certificate.** With an Apple Developer account put three secrets into the repo (Settings > Secrets and variables > Actions). Then the workflow makes
+  `ToToYo-ios-signed.ipa` too: `TOTOYO_IOS_P12_BASE64` (the certificate as .p12, as base64), `TOTOYO_IOS_P12_PASSWORD`, `TOTOYO_IOS_PROFILE_BASE64` (the
+  .mobileprovision file, as base64). An ad-hoc profile must name the iPhones. Never put these files into the repo.
+- **Problems.** The app writes `totoyo-log.txt`, and `totoyo-log-before.txt` from the start before. They are in the app **Files > On My iPhone > ToToYo**.
+- **Not on iPhones:** the update screen for the app itself, because only Apple may install apps there. Skins, maps and pictures update like on Android.
+  The App Store has its own rules for selling diamonds, and this build is not made for it.
+- The signature of an iPhone app belongs to the one who installs it, so the server cannot check it. See **Anti-cheat** in the admin page.
+
+The program is built by CMake alone, there is no Xcode project: `scripts/build_ipa.sh` puts it together with `ios/Info.plist`, `ios/icons` and the assets.
+
 ## Build on a computer
 
 Needs JDK 17 and the Android SDK with `platforms;android-36`, `build-tools;36.0.0`,
@@ -306,12 +328,14 @@ own coins and skins.
 | `app/src/main/cpp/world` | Both islands, collisions, player movement, vehicles, path finding and the safe zone |
 | `app/src/main/cpp/ui` | Buttons, menus and the touch controls of the match |
 | `app/src/main/cpp/game` | Game flow, screens, match, bots, weapons, loot, save file, lists of skins, downloaded content |
-| `app/src/main/cpp/platform` | Android window, input, sound output and main loop. `pc` holds the Linux version |
+| `app/src/main/cpp/platform` | Android window, input, sound output and main loop. `pc` holds the Linux version, `ios` the iPhone version |
+| `ios` | Facts and icons of the iPhone app. `tools/build_ios_icons.py` draws the icons |
 | `app/src/main/cpp/tests` | Tests that run on a computer |
 | `app/src/main/kotlin` | Kotlin host and the downloader |
 | `content` | Not in the repo, only in `ToToYo-server.zip`: textures, sounds, characters, skins, maps, skies and pictures |
 | `tools` | Scripts that make the font file, the sounds, the painted textures, the skies and the characters |
 | `scripts/make_content.sh` | Checks `content` and writes what phones download |
 | `scripts/build_apk.sh` | Runs Gradle on GitHub, repeats failed downloads and shows why a build failed |
+| `scripts/build_ipa.sh` | Builds the iPhone app on a Mac |
 | `scripts/check_apk.sh` | Checks the finished APK |
 | `scripts/make_keystore.sh` | Makes the signing key and gives it to GitHub |

@@ -4,15 +4,19 @@
 .cxx/
 build/
 build-host/
+build-ios/
+dist/
 local.properties
 *.iml
 *.apk
 *.aab
+*.ipa
 
 # Never commit signing keys
 *.jks
 *.keystore
 *.p12
+*.mobileprovision
 
 # The game data lives only on the game server, never on GitHub
 /content/

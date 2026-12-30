@@ -1,0 +1,80 @@
+name: iOS
+
+# Minutes on a Mac cost about ten times as much as others, so this runs only when it is asked for:
+#   bash push-totoyo.sh ios
+# or on github.com: Actions, iOS, Run workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build IPA
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - name: Build IPA
+        run: bash scripts/build_ipa.sh
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ToToYo-ios-ipa
+          path: dist/ToToYo-ios.ipa
+          if-no-files-found: error
+          retention-days: 30
+
+      # Only for somebody with an Apple Developer account who has put a certificate into the secrets.
+      - name: Look for an Apple certificate
+        id: signing
+        env:
+          P12: ${{ secrets.TOTOYO_IOS_P12_BASE64 }}
+          PASSWORD: ${{ secrets.TOTOYO_IOS_P12_PASSWORD }}
+          PROFILE: ${{ secrets.TOTOYO_IOS_PROFILE_BASE64 }}
+        run: |
+          if [[ -n "$P12" && -n "$PASSWORD" && -n "$PROFILE" ]]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Not signed by Apple::Install ToToYo-ios.ipa with Sideloadly, AltStore or ESign."
+          fi
+
+      - name: Build signed IPA
+        if: steps.signing.outputs.ready == 'true'
+        env:
+          P12: ${{ secrets.TOTOYO_IOS_P12_BASE64 }}
+          PASSWORD: ${{ secrets.TOTOYO_IOS_P12_PASSWORD }}
+          PROFILE: ${{ secrets.TOTOYO_IOS_PROFILE_BASE64 }}
+          TOTOYO_IOS_KEYCHAIN: ${{ runner.temp }}/totoyo.keychain-db
+          TOTOYO_IOS_PROFILE: ${{ runner.temp }}/totoyo.mobileprovision
+        run: |
+          trap 'security delete-keychain "$TOTOYO_IOS_KEYCHAIN" || true; rm -f "$RUNNER_TEMP/totoyo.p12" "$TOTOYO_IOS_PROFILE"' EXIT
+          printf '%s' "$P12" | base64 --decode > "$RUNNER_TEMP/totoyo.p12"
+          printf '%s' "$PROFILE" | base64 --decode > "$TOTOYO_IOS_PROFILE"
+          KEY="$(uuidgen)"
+          security create-keychain -p "$KEY" "$TOTOYO_IOS_KEYCHAIN"
+          security set-keychain-settings -lut 3600 "$TOTOYO_IOS_KEYCHAIN"
+          security unlock-keychain -p "$KEY" "$TOTOYO_IOS_KEYCHAIN"
+          security import "$RUNNER_TEMP/totoyo.p12" -k "$TOTOYO_IOS_KEYCHAIN" -P "$PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEY" "$TOTOYO_IOS_KEYCHAIN" > /dev/null
+          security list-keychains -d user -s "$TOTOYO_IOS_KEYCHAIN" login.keychain-db
+          TOTOYO_IOS_IDENTITY="$(security find-identity -v -p codesigning "$TOTOYO_IOS_KEYCHAIN" | awk 'NR == 1 { print $2 }')"
+          export TOTOYO_IOS_IDENTITY
+          bash scripts/build_ipa.sh
+
+      - name: Upload signed IPA
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ToToYo-ios-signed-ipa
+          path: dist/ToToYo-ios-signed.ipa
+          if-no-files-found: error
+          retention-days: 30

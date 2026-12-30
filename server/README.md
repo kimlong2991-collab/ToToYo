@@ -118,6 +118,8 @@ data already plays offline. `CONTENT.md` explains how to make skins, maps and pi
   40 points: a ban for some days, if you choose it. Skins that are not owned are not shown to anybody.
 - **App key.** The app tells the SHA-256 of its signing key. The server knows the keys of the APKs under App update, and the ones you add (Google Play signs
   again: Play Console, App signing). "Do not let it in" closes the door for other apps, also for all before 0.31. A clever cheater can lie here too.
+- **iPhones.** Every iPhone app is signed by the one who installs it, so it says only "ios" and nothing can be checked. They may always come in. A cheater could
+  pretend to be one: with "Do not let it in" you can take the mark away from "iPhones may always come in", then no iPhone plays.
 - Effects are only math: no loops without an end, no pictures from outside, and a limit for the work. The server checks that, also for zips.
 - The admin page has its own login, a strict browser policy and a log of all changes. Use a long password.
 - The service runs as its own user and may write only its own folder.

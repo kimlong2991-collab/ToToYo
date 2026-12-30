@@ -308,6 +308,10 @@ check('rules', (await admin('guard_save', { auto: 'ban', app: 'block', days: 3, 
 const door = await phone(); const shut = await door.ask('login', { name: B, pass: 'other-long-pass' }, 'in', 'no', 'out'); check('old app stays outside', shut.t === 'no' && shut.why.includes('too old')); door.ws.close();
 const real = await phone(); await sleep(50); const q2 = real.got.find(m => m.t === 'hi').nonce, key2 = 'ab'.repeat(32); real.send('app', { key: key2, bits: 0, proof: sha(`${q2}|${key2}|0|ToToYo guard 1`) });
 const tool = await phone(); await sleep(50); const q3 = tool.got.find(m => m.t === 'hi').nonce; tool.send('app', { key: key2, bits: 4, proof: sha(`${q3}|${key2}|4|ToToYo guard 1`) });
+const apple = await phone(); await sleep(50); const q4 = apple.got.find(m => m.t === 'hi').nonce; apple.send('app', { key: 'ios', bits: 0, proof: sha(`${q4}|ios|0|ToToYo guard 1`) });
+await admin('guard_save', { auto: 'ban', app: 'block', ios: false, days: 3, keys: ['AB:'.repeat(31) + 'AB'] }); check('closed for iPhones', (await admin('guard')).rules.ios === false && (await apple.ask('login', { name: B, pass: 'other-long-pass' }, 'in', 'no')).why?.includes('closed for iPhones'));
+await admin('guard_save', { auto: 'ban', app: 'block', ios: true, days: 3, keys: ['AB:'.repeat(31) + 'AB'] });
+const fruit = await apple.ask('register', { name: 'Ios' + tag, pass: 'other-long-pass' }, 'in', 'no'); await sleep(100); check('iPhones come in', fruit.t === 'in' && !(await points(apple.last.me?.id))); apple.ws.close();
 check('app with a cheat tool', (await tool.ask('login', { name: B, pass: 'other-long-pass' }, 'in', 'no')).t === 'no'); tool.ws.close();
 await admin('guard_save', { auto: 'kick', app: 'note', days: 7, keys: [] });
 await admin('guard_clear', { id: ida }); check('points are gone', !(await points(ida))); real.ws.close();
