@@ -258,6 +258,7 @@ void Match::beginFlight() {
     flash_ = 1.0f;
     const Flight flight = Flight::across(static_cast<float>(seed_ % 1000) / 1000.0f, island_.scale(), static_cast<float>(seed_ / 1000 % 201) / 100.0f - 1.0f);
     battle_.start(island_, seed_);
+    battle_.giveDropGun();
     netCars_.clear();
     // The same cars at the same places on every phone.
     state_ = seed_ * 747796405u | 1u;

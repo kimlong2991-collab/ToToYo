@@ -2,6 +2,13 @@
 
 ## Next (app)
 
+**A gun when you drop from the ship**
+
+- Every player starts the match with a Dragon AR and 120 bullets (30 loaded, 90 in the bag), with the own gun skin.
+- In the air it hangs on the back. After the landing it is in the hands.
+- A level 1 backpack comes with it, so that all the bullets fit.
+- Bots still have to find their guns.
+
 **Your gun on the home screen**
 
 - The character in the lobby now holds a gun, with its skin. The first one is the Dragon AR.

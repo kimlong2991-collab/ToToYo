@@ -527,6 +527,14 @@ void Battle::start(const WorldMap& world, uint32_t seed, bool practice) {
     }
 }
 
+void Battle::giveDropGun() {
+    const int loaded = gunOf(kDragonId).magazine;
+    // Without a bag not all the rounds fit: the small one comes with the gun.
+    bag_.take(Loot::kBackpack, 1);
+    bag_.take(Loot::kMainGun, loaded, kDragonId);
+    bag_.take(Loot::kRifleAmmo, kDropRounds - loaded);
+}
+
 void Battle::hurtPlayer(float damage, std::vector<SoundCue>& cues) {
     if (damage <= 0.0f || practice_) {
         return;

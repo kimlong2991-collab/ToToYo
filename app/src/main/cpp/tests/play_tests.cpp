@@ -763,6 +763,12 @@ static void playTeam(const std::string& assets, const std::string& folder) {
     match.start(77u, 4, match.level_);
     game.popup_ = Popup::kNone;
     match.beginFlight();
+    {
+        const Inventory& bag = match.battle().bag();
+        CHECK(bag.current() == Slot::kMain && bag.gun() == kDragonId);
+        CHECK(bag.loaded(Slot::kMain) == 30 && bag.spare(Slot::kMain) == 90);
+        CHECK(bag.used() <= bag.space());
+    }
     player.wait(0.2f);
     const Bot& guide = match.bots().list()[1];
     CHECK(guide.team == 0 && match.follows() < 0);
@@ -1935,7 +1941,9 @@ int main(int argc, char** argv) {
         player.wait(0.1f);
     }
     CHECK(game.match().phase() == Match::Phase::kPlaying);
-    CHECK(!battle.bag().owns(Slot::kMain) && battle.bag().health() == Inventory::kFullHealth);
+    // Only the gun for the drop: the practice grenade is gone.
+    CHECK(battle.bag().gun(Slot::kMain) == kDragonId && !battle.bag().owns(Slot::kSide) && battle.bag().grenades() == 0);
+    CHECK(battle.bag().spare(Slot::kMain) == 90 && battle.bag().health() == Inventory::kFullHealth);
     CHECK(game.match().fightersAlive() == 32);
     player.keepAlive = true;  // bots may shoot during the next steps
     const Player& hero = game.match().player();
