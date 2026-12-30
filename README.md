@@ -3,7 +3,7 @@
 A 3D game for Android, and for iPhone and iPad. The game is C++17 with OpenGL ES 3.0. On Android it is built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity. On iPhones a thin Objective-C++ host runs the same code.
 
-**Version 0.33.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.34.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -165,25 +165,37 @@ The phone needs Android 8.0 or newer and OpenGL ES 3.0.
 
 ## iPhone and iPad
 
+The iPhone app is built only by [codemagic.io](https://codemagic.io), with `codemagic.yaml`. GitHub builds only the Android app.
+
+**Once:**
+
+1. Open codemagic.io and log in with GitHub. Stay on the personal account: teams have no free minutes.
+2. **Add application > GitHub > Install GitHub App**, choose the repo `ToToYo`, project type **iOS App** (or Other), **Finish: Add application**.
+3. **Account settings > API token > Show**. Keep this token like a password.
+
+**Each time:**
+
     bash push-totoyo.sh ios
 
-This pushes the code, starts the workflow **iOS** on GitHub, waits, and saves `ToToYo-ios.ipa` in Downloads. If the build fails, it saves the log as
-`totoyo-ios-log.txt`. `ios get` only fetches the last build, `ios again` builds the same code once more. The token needs the rights `repo` and `workflow`.
-On github.com the same is **Actions > iOS > Run workflow**.
+It asks for the GitHub token and the Codemagic token, pushes the code, starts the build, waits, and saves `ToToYo-ios.ipa` in Downloads. If the build
+fails, it saves the log as `totoyo-ios-log.txt`. `ios get` only fetches the last build. `ios again` builds the code on GitHub once more. Both need only the
+Codemagic token. Without the script: open the app on codemagic.io, **Start new build**, workflow **ToToYo iPhone**.
 
-- It needs iOS 15 or newer: iPhone 6s and later. Players of iPhones and Android phones meet in the same matches.
-- Minutes on a Mac count about ten times on GitHub, so this workflow never starts by itself.
+- A personal account has 250 free minutes each month on the Mac mini M2 (December 2026). Nothing is built by itself, so none are lost.
+- The app needs iOS 15 or newer: iPhone 6s and later. Players of iPhones and Android phones meet in the same matches.
 - **Install.** `ToToYo-ios.ipa` has no signature of Apple. Sideloadly or AltStore (with a computer) or ESign (on the phone) sign it with an Apple ID or a
   certificate and install it. With a free Apple ID the app runs for 7 days, then it must be signed again. The coins stay on the server.
-- **Own certificate.** With an Apple Developer account put three secrets into the repo (Settings > Secrets and variables > Actions). Then the workflow makes
-  `ToToYo-ios-signed.ipa` too: `TOTOYO_IOS_P12_BASE64` (the certificate as .p12, as base64), `TOTOYO_IOS_P12_PASSWORD`, `TOTOYO_IOS_PROFILE_BASE64` (the
-  .mobileprovision file, as base64). An ad-hoc profile must name the iPhones. Never put these files into the repo.
+- **Own certificate.** With an Apple Developer account: on codemagic.io open the app, **Environment variables**, and make the group `ios_signing` with three
+  variables, all marked **Secret**: `TOTOYO_IOS_P12_BASE64` (the certificate as .p12, as base64), `TOTOYO_IOS_P12_PASSWORD`, `TOTOYO_IOS_PROFILE_BASE64` (the
+  .mobileprovision file, as base64). Then `bash push-totoyo.sh ios signed` makes `ToToYo-ios-signed.ipa`. An ad-hoc profile must name the iPhones. Never put
+  these files into the repo.
 - **Problems.** The app writes `totoyo-log.txt`, and `totoyo-log-before.txt` from the start before. They are in the app **Files > On My iPhone > ToToYo**.
 - **Not on iPhones:** the update screen for the app itself, because only Apple may install apps there. Skins, maps and pictures update like on Android.
   The App Store has its own rules for selling diamonds, and this build is not made for it.
 - The signature of an iPhone app belongs to the one who installs it, so the server cannot check it. See **Anti-cheat** in the admin page.
 
 The program is built by CMake alone, there is no Xcode project: `scripts/build_ipa.sh` puts it together with `ios/Info.plist`, `ios/icons` and the assets.
+`codemagic.yaml` asks for Xcode 26.6, because newer ones want apps to be started in another way.
 
 ## Build on a computer
 
@@ -336,6 +348,8 @@ own coins and skins.
 | `tools` | Scripts that make the font file, the sounds, the painted textures, the skies and the characters |
 | `scripts/make_content.sh` | Checks `content` and writes what phones download |
 | `scripts/build_apk.sh` | Runs Gradle on GitHub, repeats failed downloads and shows why a build failed |
+| `codemagic.yaml` | Tells Codemagic how to build the iPhone app |
 | `scripts/build_ipa.sh` | Builds the iPhone app on a Mac |
+| `scripts/build_signed_ipa.sh` | The same, signed with your own Apple certificate |
 | `scripts/check_apk.sh` | Checks the finished APK |
 | `scripts/make_keystore.sh` | Makes the signing key and gives it to GitHub |

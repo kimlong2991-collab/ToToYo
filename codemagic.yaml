@@ -1,0 +1,32 @@
+# Builds the iPhone and iPad app on codemagic.io. Nothing starts by itself, only when you ask for it:
+#   bash push-totoyo.sh ios          (or on codemagic.io: Start new build)
+# Android is built by GitHub, see .github/workflows/android.yml.
+workflows:
+  ios:
+    name: ToToYo iPhone
+    instance_type: mac_mini_m2   # the machine with free minutes
+    max_build_duration: 30
+    environment:
+      xcode: 26.6
+    scripts:
+      - name: Build IPA
+        script: bash scripts/build_ipa.sh
+    artifacts:
+      - dist/*.ipa
+      - dist/*.txt
+
+  # Only with an Apple Developer account. The certificate is in the variable group "ios_signing", see README.md.
+  ios-signed:
+    name: ToToYo iPhone, signed
+    instance_type: mac_mini_m2
+    max_build_duration: 30
+    environment:
+      xcode: 26.6
+      groups:
+        - ios_signing
+    scripts:
+      - name: Build signed IPA
+        script: bash scripts/build_signed_ipa.sh
+    artifacts:
+      - dist/*.ipa
+      - dist/*.txt

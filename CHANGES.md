@@ -1,5 +1,13 @@
 # Changes
 
+## 0.34.0 (app)
+
+- The iPhone app is built only on codemagic.io. GitHub builds only the Android app, the workflow `ios.yml` is gone.
+- `bash push-totoyo.sh ios` pushes the code, starts the build on Codemagic and saves the IPA in Downloads, or the log if it fails. New: `ios signed`.
+- The game itself is the same as 0.33. The server needs no update.
+
+**Changed files:** `codemagic.yaml`, `scripts/build_signed_ipa.sh` (new), `scripts/build_ipa.sh`, `.github/workflows/ios.yml` (deleted), `app/build.gradle.kts`, `README.md`. **Script:** `push-totoyo.sh`.
+
 ## 0.33.0 (app and server)
 
 **iPhone and iPad**
@@ -15,6 +23,8 @@
 - Knows iPhones. New switch in **Anti-cheat**: "iPhones may always come in". It matters only when unknown apps are kept out.
 
 The Android app plays the same as 0.32. Old apps can go on.
+
+The server tests on GitHub (`server/test/{play,login}.mjs`) no longer depend on a fast computer.
 
 **Changed files, app:** `platform/content_store.{h,cpp}`, `platform/ios/` (all new), `core/sha256.h`, `CMakeLists.txt`, `tests/core_tests.cpp`, `app/build.gradle.kts`, `ios/`, `scripts/build_ipa.sh`, `tools/build_ios_icons.py`, `.github/workflows/ios.yml` (new), `.gitignore`, `README.md`.
 

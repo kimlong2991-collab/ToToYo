@@ -9,18 +9,37 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Everything that is said here is kept in a file too. The last lines name the mistakes, if there are any.
+if [ -z "${TOTOYO_IOS_LOG:-}" ]; then
+  export TOTOYO_IOS_LOG="$PWD/dist/totoyo-ios-log.txt"
+  mkdir -p dist
+  if bash scripts/build_ipa.sh 2>&1 | tee "$TOTOYO_IOS_LOG"; then rm -f "$TOTOYO_IOS_LOG"; exit 0; fi
+  echo "---- What went wrong ----" | tee -a "$TOTOYO_IOS_LOG"
+  grep -E "error:|Error:|^Missing" "$TOTOYO_IOS_LOG" | head -n 20 || true
+  exit 1
+fi
+
 BUNDLE_ID="${TOTOYO_IOS_BUNDLE_ID:-com.totoyo.game}"
 MIN_IOS="15.0"
-BUILD="${GITHUB_RUN_NUMBER:-1}"
+BUILD="${PROJECT_BUILD_NUMBER:-1}"
 VERSION="$(sed -n 's/^val appVersion = "\(.*\)"$/\1/p' app/build.gradle.kts)"
 [ -n "$VERSION" ] || { echo "The version is missing in app/build.gradle.kts"; exit 1; }
-[ "$(uname)" = Darwin ] || { echo "An iPhone app can only be built on a Mac. GitHub does it:  bash push-totoyo.sh ios"; exit 1; }
+[ "$(uname)" = Darwin ] || { echo "An iPhone app can only be built on a Mac. Codemagic does it:  bash push-totoyo.sh ios"; exit 1; }
 
 # Newer kits than the one of Xcode 26 want apps to be started in another way.
 if [ "$(xcrun --sdk iphoneos --show-sdk-version | cut -d. -f1)" -gt 26 ]; then
-  OLDER="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -n 1)"
-  [ -n "$OLDER" ] && export DEVELOPER_DIR="$OLDER/Contents/Developer"
+  OLDER="$(ls -d /Applications/Xcode[-_]26*.app 2>/dev/null | sort -V | tail -n 1 || true)"
+  if [ -n "$OLDER" ]; then export DEVELOPER_DIR="$OLDER/Contents/Developer"; fi
 fi
+
+# Codemagic has CMake only inside the Android tools.
+if ! command -v cmake >/dev/null; then
+  for sdk in "${ANDROID_SDK_ROOT:-}" "${ANDROID_HOME:-}" "$HOME/programs/android-sdk-macosx" "$HOME/Library/Android/sdk"; do
+    FOUND="$(ls -d "$sdk"/cmake/*/bin 2>/dev/null | sort -V | tail -n 1 || true)"
+    [ -n "$sdk" ] && [ -x "$FOUND/cmake" ] && { export PATH="$PATH:$FOUND"; break; }
+  done
+fi
+command -v cmake >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install cmake
 
 echo "ToToYo $VERSION ($BUILD) for iOS $MIN_IOS or newer, $(xcodebuild -version | tr '\n' ' ')"
 OUT="build-ios"
