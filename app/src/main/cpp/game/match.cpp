@@ -164,7 +164,7 @@ Bots::Scene Match::scene() {
     scene.battle = &battle_;
     scene.zone = waiting ? nullptr : &zone_;
     scene.hero = &player_;
-    scene.heroAlive = !eliminated_;
+    scene.heroAlive = stands(0);
     scene.watchedFrom = seen().position();
     return scene;
 }
@@ -191,7 +191,10 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     flash_ = 1.0f;
     played_ = sinceFinished_ = 0.0f;
     kills_ = rank_ = 0;
-    won_ = eliminated_ = false;
+    won_ = eliminated_ = teamWon_ = outcome_ = told_ = watchedOnce_ = false;
+    knock_ = {};
+    helpTarget_ = -1;
+    helpCrouch_ = lastKillDown_ = false;
     endedBy_.clear();
     ender_ = {};
     watched_ = 0;
@@ -768,6 +771,10 @@ void Match::finish(bool won) {
     controls_.unlockRun();
     leanTo_ = 0;
     if (won) {
+        if (knock_.on) {
+            knock_ = {};
+            battle_.bag().standUp();
+        }
         rank_ = 1;
         cues_.push_back({Sound::kMatchFound, 1.0f, false, {}});
         for (std::size_t i = 0; i < kDrops.size(); ++i) {
@@ -796,22 +803,7 @@ Icon Match::iconFor(int gun, bool grenade, bool vehicle) {
 
 // A bot of this phone was hit.
 void Match::takeHit(const Hit& hit, float part) {
-    const Bot& victim = bots_.list()[static_cast<std::size_t>(hit.victim - 1)];
-    const Vec3 place = victim.body.position() + Vec3{0.0f, 1.0f, 0.0f};
-    if (!bots_.hurt(hit.victim, hit.damage * part, hit.by, scene())) {
-        return;
-    }
-    if (net_ != nullptr) {
-        netDown(hit.victim, hit.by, hit.gun, (hit.head ? NetEvent::kHead : 0) | (hit.grenade ? NetEvent::kGrenade : 0) | (hit.vehicle ? NetEvent::kVehicle : 0));
-    }
-    if (hit.by == 0) {
-        countKnockout(victim.name, hit.head);
-        burst(place, dropStyle_, 14, 3.5f);
-    } else if (hit.by > 0) {
-        ++bots_.list()[static_cast<std::size_t>(hit.by - 1)].kills;
-    }
-    cues_.push_back({Sound::kTargetDown, 1.0f, true, place});
-    feed_.push_back({nameOf(hit.by), victim.name, iconFor(hit.gun, hit.grenade, hit.vehicle), hit.by == 0 ? 1 : 0, 0.0f, hit.head});
+    harm(hit.victim, hit.damage * part, hit.by, hit.gun, (hit.head ? NetEvent::kHead : 0) | (hit.grenade ? NetEvent::kGrenade : 0) | (hit.vehicle ? NetEvent::kVehicle : 0));
 }
 
 void Match::countKnockout(const std::string& victim, bool head) {
@@ -819,6 +811,7 @@ void Match::countKnockout(const std::string& victim, bool head) {
     battle_.confirmKnockout(head);
     lastVictim_ = victim;
     lastKillHead_ = head;
+    lastKillDown_ = false;
     sinceKill_ = 0.0f;
 }
 
@@ -917,12 +910,8 @@ void Match::updateZone(float stepSeconds) {
     auto& list = bots_.list();
     for (std::size_t i = 0; i < list.size(); ++i) {
         const Bot& bot = list[i];
-        if (bot.alive && !bot.remote && bot.body.travel() != Travel::kPlane && zone_.now().outside(bot.body.position()) > 0.0f &&
-            bots_.hurt(static_cast<int>(i) + 1, zone_.damage() * stepSeconds, -1, scene())) {
-            feed_.push_back({"Zone", bot.name, Icon::kTarget, 0, 0.0f});
-            if (net_ != nullptr) {
-                netDown(static_cast<int>(i) + 1, -2, 0, 0);
-            }
+        if (bot.alive && !bot.remote && bot.body.travel() != Travel::kPlane && zone_.now().outside(bot.body.position()) > 0.0f) {
+            harm(static_cast<int>(i) + 1, zone_.damage() * stepSeconds, -2, 0, 0);
         }
     }
 }
@@ -1008,7 +997,7 @@ bool Match::onFeet() const {
 }
 
 bool Match::armsFree() const {
-    return onFeet() || (player_.travel() == Travel::kSwimming && battle_.bag().gun() == kHarpoonId);
+    return !knock_.on && (onFeet() || (player_.travel() == Travel::kSwimming && battle_.bag().gun() == kHarpoonId));
 }
 
 float Match::natureVolume() const {
@@ -1118,7 +1107,16 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
             buttons.push_back({i == 0 ? MatchButton::kRifle : MatchButton::kRifle2, box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
         }
     }
+    if (helpTarget_ >= 0 && !knock_.on) {
+        // First in the list: nothing else gets this touch.
+        buttons.insert(buttons.begin(), {MatchButton::kHelp, ui.width() * 0.5f, 700.0f, 44.0f, 170.0f});
+    }
     MatchControls::Button stick = layout_.place(ui, MatchButton::kStick);
+    if (knock_.on) {
+        // Only looking around is left.
+        buttons = {{MatchButton::kMap, left + 128.0f, 138.0f, 122.0f, 0.0f}, layout_.place(ui, MatchButton::kPause)};
+        stick.x = -9000.0f;
+    }
     if (watching()) {
         buttons = watchButtons(ui);
         stick.x = -9000.0f;  // the whole screen looks around
@@ -1165,6 +1163,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     updateMotes(stepSeconds);
     updateFarewells(stepSeconds);
     updateFighters(stepSeconds);
+    updateKnocks(stepSeconds);
     updateDances(stepSeconds);
     for (std::size_t i = 0; i < bots_.list().size(); ++i) {
         const Bot& bot = bots_.list()[i];
@@ -1179,6 +1178,7 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
     updateRadar(stepSeconds);
     updateDoors(stepSeconds);
+    updateOutcome();
     if (eliminated_) {
         // Lies still while the others play on.
         if (!watching()) {
@@ -1255,6 +1255,26 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     input.crouch = controls_.pressed(MatchButton::kCrouch);
     input.prone = controls_.pressed(MatchButton::kProne);
     const bool firing = controls_.held(MatchButton::kFire) || controls_.held(MatchButton::kFireLeft);
+    if (knock_.on) {
+        aimOn_ = sprintOn_ = false;
+        controls_.unlockRun();
+        input.crouch = player_.travel() == Travel::kGround && player_.stance() == Stance::kStand;
+    } else if (const int low = helps(); low >= 0) {
+        // Down to the friend. Everything else ends the help.
+        if (std::fabs(input.moveX) + std::fabs(input.moveY) > 0.25f || controls_.wantsSprint() || input.jump || input.prone || input.crouch || firing ||
+            controls_.pressed(MatchButton::kAim) || controls_.pressed(MatchButton::kHelp) || controls_.pressed(MatchButton::kMedkit) || controls_.pressed(MatchButton::kGrenade)) {
+            askHelp(low, 0, false);
+        } else if (player_.stance() == Stance::kStand && player_.travel() == Travel::kGround && player_.speed() < 1.5f) {
+            input.crouch = helpCrouch_ = true;
+        }
+    } else if (helpTarget_ >= 0 && controls_.pressed(MatchButton::kHelp)) {
+        askHelp(helpTarget_, 0, true);
+        cues_.push_back({Sound::kConfirm, 0.7f, false, {}});
+    } else if (helpCrouch_) {
+        // Up again when it is done.
+        input.crouch = input.crouch || player_.stance() == Stance::kCrouch;
+        helpCrouch_ = false;
+    }
     if (dance_ >= 0) {
         // Everything else is more important than dancing.
         const bool busy = std::fabs(input.moveX) + std::fabs(input.moveY) > 0.15f || input.jump || input.crouch || input.prone || firing ||
@@ -1393,6 +1413,15 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     hands.hurt = battle_.sinceHurt() <= stepSeconds;
     hands.won = won_;
     hands.dead = eliminated_;
+    if (knock_.on) {
+        hands.low = true;
+        hands.held = HeroPose::Held::kNothing;
+        hands.aiming = false;
+        hands.reload = 0.0f;
+        hands.healing = 0;
+    } else if (helps() >= 0) {
+        hands.healing = 1;
+    }
     hands.dance = player_.stance() == Stance::kStand ? dance_ : -1;
     hands.danced = danceTime_;
     pose_ = motion_.update(player_, hands, stepSeconds);
@@ -1410,21 +1439,14 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
     if (phase_ == Phase::kPlaying && !finished()) {
         if (bag.health() <= 0.0f) {
-            const int by = battle_.lastHurtBy();
-            if (endedBy_.empty() && by > 0 && battle_.sinceHurt() < 0.35f) {
-                endedBy_ = nameOf(by);
-                ++bots_.list()[static_cast<std::size_t>(by - 1)].kills;
-                rememberEnder(by, battle_.lastHurt());
+            const Hit& last = battle_.lastHurt();
+            const int by = endedBy_ == "the zone" ? -2 : battle_.lastHurtBy() > 0 && battle_.sinceHurt() < 0.35f ? battle_.lastHurtBy() : -1;
+            const int flags = (last.head ? NetEvent::kHead : 0) | (last.grenade ? NetEvent::kGrenade : 0) | (last.vehicle ? NetEvent::kVehicle : 0);
+            if (mayKnock(0)) {
+                knockDown(0, by, last.gun, flags, true);
+            } else {
+                playerOut(by, last.gun, flags, true);
             }
-            feed_.push_back({endedBy_.empty() ? "Fall" : endedBy_ == "the zone" ? "Zone" : endedBy_, "You",
-                             iconFor(battle_.lastHurt().gun, battle_.lastHurt().grenade, battle_.lastHurt().vehicle), 2, 0.0f, battle_.lastHurt().head});
-            if (net_ != nullptr) {
-                const Hit& last = battle_.lastHurt();
-                netDown(0, by > 0 && endedBy_ == nameOf(by) ? by : endedBy_ == "the zone" ? -2 : -1, last.gun,
-                        (last.head ? NetEvent::kHead : 0) | (last.grenade ? NetEvent::kGrenade : 0) | (last.vehicle ? NetEvent::kVehicle : 0));
-                Bots::leaveThings(battle_.bag(), player_.position(), here(), battle_);
-            }
-            finish(false);
         } else if (net_ != nullptr ? winner_ : bots_.teamsAlive(true) == 1) {
             finish(true);
         }
@@ -1484,7 +1506,7 @@ void Match::hearSteps() {
 void Match::updateBattle(float stepSeconds) {
     const Inventory& bag = battle_.bag();
     BattleInput input;
-    const bool alive = !eliminated_;
+    const bool alive = !eliminated_ && !knock_.on;
     input.fire = alive && (controls_.held(MatchButton::kFire) || controls_.held(MatchButton::kFireLeft));
     input.fireNew = alive && (controls_.pressed(MatchButton::kFire) || controls_.pressed(MatchButton::kFireLeft));
     // A tap can start and end within one frame.
@@ -1673,6 +1695,10 @@ void Match::updateCamera(float stepSeconds) {
     if (eliminated_) {
         height = 1.1f;
         reach = 5.5f;
+    } else if (knock_.on) {
+        height = 1.25f;
+        reach = 3.3f;
+        shoulder = 0.0f;
     }
     if (dance_ < 0 && !eliminated_ && player_.travel() != Travel::kPlane) {
         reach *= viewFar_;  // from the settings
@@ -3339,8 +3365,8 @@ void Match::drawKnockout(Ui& ui) const {
     }
     draw.setLight(false);
     draw.art(lastKillHead_ ? Art::kHeadshot : Art::kKnockout, x, y, 104.0f * (1.0f + 1.1f * std::exp(-t * 13.0f)), alpha);
-    ui.title((lastKillHead_ ? "Headshot!  " : "You knocked out  ") + lastVictim_, x, y + 64.0f, 25.0f, colors::kWhite.withAlpha(alpha));
-    ui.title(std::to_string(kills_) + (kills_ == 1 ? " KILL" : " KILLS"), x, y + 94.0f, 30.0f, mix(fire, colors::kWhite, 0.25f).withAlpha(alpha));
+    ui.title((lastKillDown_ ? "You knocked down  " : lastKillHead_ ? "Headshot!  " : "You knocked out  ") + lastVictim_, x, y + 64.0f, 25.0f, colors::kWhite.withAlpha(alpha));
+    ui.title(lastKillDown_ ? std::string("Friends can still help") : std::to_string(kills_) + (kills_ == 1 ? " KILL" : " KILLS"), x, y + 94.0f, 30.0f, mix(fire, colors::kWhite, 0.25f).withAlpha(alpha));
 }
 
 // The ping itself is at the bottom of the screen, see Game::drawNetLine.
@@ -3381,6 +3407,21 @@ void Match::drawTeam(Ui& ui, const SceneRenderer& renderer) const {
             continue;
         }
         const float far = length(bot.body.position() - seen().position());
+        if (bot.knock.on) {
+            // Seen from far: somebody needs help, and how long there is time.
+            const float left = std::clamp(bot.bag.health() / Inventory::kLowHealth, 0.0f, 1.0f);
+            const float beat = 0.5f + 0.5f * std::sin(played_ * 8.0f);
+            const float cx = x * ui.width();
+            const float cy = y * ui.height();
+            const Rect sign{cx - 22.0f, cy - 66.0f, 44.0f, 44.0f};
+            ui.draw().glow(sign, rgb(0xFF2A2A).withAlpha(0.35f + 0.35f * beat), 22.0f, 22.0f);
+            ui.draw().panel(sign, {rgb(0xF04040), rgb(0xA81020), colors::kWhite, 2.5f, 22.0f, 0.0f});
+            ui.draw().icon(Icon::kMedkit, cx, cy - 44.0f, 30.0f, colors::kWhite);
+            ui.draw().panel({cx - 46.0f, cy + 14.0f, 92.0f, 8.0f}, {Color{0, 0, 0, 170}, Color{0, 0, 0, 170}, {}, 0.0f, 4.0f, 0.0f});
+            ui.draw().panel({cx - 45.0f, cy + 15.0f, 90.0f * left, 6.0f}, {rgb(0xFF6A5A), rgb(0xE5202B), {}, 0.0f, 3.0f, 0.0f});
+            ui.title(bot.name + "  " + std::to_string(static_cast<int>(far)) + " m", cx, cy, 22.0f, rgb(0xFF8A7A));
+            continue;
+        }
         ui.title(bot.name + "  " + std::to_string(static_cast<int>(far)) + " m", x * ui.width(), y * ui.height(), 22.0f, colors::kGreen);
         if (net_ != nullptr && talk_ != nullptr && talk_->speaks(net_->slotOf(static_cast<int>(&bot - bots_.list().data()) + 1))) {
             ui.draw().icon(Icon::kSpeaker, x * ui.width(), y * ui.height() - 32.0f, 34.0f, colors::kGreen);
@@ -3474,7 +3515,7 @@ void Match::drawTeamList(Ui& ui) const {
     ui.title((teamSize_ == 2 ? "DUO " : "SQUAD ") + std::to_string(there) + "/" + std::to_string(all), x + 2.0f, y, 21.0f, there == all ? colors::kGreen : colors::kGoldLight, Align::kLeft);
     y += 18.0f;
     int number = 1;
-    const auto row = [&](const std::string& name, float health, bool alive) {
+    const auto row = [&](const std::string& name, float health, bool alive, const Knock& knock) {
         constexpr Color kNumbers[] = {{255, 196, 48, 255}, {79, 224, 138, 255}, {88, 188, 255, 255}, {255, 122, 176, 255}};
         const Rect box{x, y, 206.0f, 36.0f};
         const Color back{9, 16, 44, 150};
@@ -3486,18 +3527,21 @@ void Match::drawTeamList(Ui& ui) const {
         ui.label(name, box.x + 36.0f, box.y + 13.0f, size, alive ? colors::kWhite : colors::kSoft.withAlpha(0.6f));
         const Rect bar{box.x + 36.0f, box.y + 25.0f, 160.0f, 6.0f};
         draw.panel(bar, {Color{0, 0, 0, 150}, Color{0, 0, 0, 150}, {}, 0.0f, 3.0f, 0.0f});
-        const float part = alive ? std::clamp(health / Inventory::kFullHealth, 0.0f, 1.0f) : 0.0f;
+        const float part = alive ? std::clamp(health / (knock.on ? Inventory::kLowHealth : Inventory::kFullHealth), 0.0f, 1.0f) : 0.0f;
+        if (alive && knock.on) {
+            ui.label(knock.helper >= 0 ? "HELP" : "DOWN", box.right() - 8.0f, box.y + 13.0f, 15.0f, knock.helper >= 0 ? colors::kGreen : rgb(0xFF8A7A), Align::kRight, Face::kTitle);
+        }
         if (part > 0.02f) {
-            const Color full = part < 0.3f ? rgb(0xFF5A4A) : rgb(0x7FE6A2);
+            const Color full = part < 0.3f || knock.on ? rgb(0xFF5A4A) : rgb(0x7FE6A2);
             draw.panel({bar.x, bar.y, bar.w * part, bar.h}, {full, full, {}, 0.0f, 3.0f, 0.0f});
         }
         ++number;
         y += 40.0f;
     };
-    row("You", battle_.bag().health(), !eliminated_);
+    row("You", battle_.bag().health(), !eliminated_, knock_);
     for (const Bot& bot : bots_.list()) {
         if (bot.team == 0) {
-            row(bot.name, bot.bag.health(), bot.alive);
+            row(bot.name, bot.bag.health(), bot.alive, bot.knock);
         }
     }
 }
@@ -3575,7 +3619,9 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         drawSpeed(ui);
         drawHits(ui, renderer);
     }
-    if (onFeet() || player_.travel() == Travel::kSwimming || driving_ >= 0) {
+    if (knock_.on) {
+        drawKnocked(ui);
+    } else if (onFeet() || player_.travel() == Travel::kSwimming || driving_ >= 0) {
         drawHealth(ui);
     }
     drawCompass(ui);
@@ -3587,7 +3633,8 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     drawMiniMap(ui, (phase_ == Phase::kWaiting ? models.waiting : models.world).mapPicture());
     UiRenderer& draw = ui.draw();
 
-    const bool steers = player_.travel() != Travel::kPlane;
+    drawHelping(ui);
+    const bool steers = player_.travel() != Travel::kPlane && !knock_.on;
     if (steers) {
         const Point2 center = controls_.stickCenter();
         const float r = controls_.stickRadius();
@@ -3613,6 +3660,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kWatchBack:
             case MatchButton::kWatchNext:
             case MatchButton::kWatchEnd:
+            case MatchButton::kHelp:           // drawn with the time that it takes
             case MatchButton::kMap: continue;  // the small map is its own button
             case MatchButton::kPause: icon = Icon::kPause; break;
             case MatchButton::kJump: icon = Icon::kJump; break;
@@ -3781,7 +3829,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
         ui.title(player_.travel() == Travel::kFalling ? "Steer with the stick. Look down to dive. Tap for your flying sword."
                                                       : "Steer with the stick to choose where to land.",
                  middle, 200.0f, 26.0f, colors::kWhite);
-    } else if (placeShown_ > 0.0f && !scoped()) {
+    } else if (placeShown_ > 0.0f && !scoped() && !knock_.on) {
         const float alpha = std::min({1.0f, placeShown_, (3.2f - placeShown_) * 4.0f});
         TextStyle style;
         style.face = Face::kTitle;

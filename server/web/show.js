@@ -5,7 +5,7 @@
 const Show = (() => {
   let gl = null, broken = '', index = null, dummy = null;
   const canvas = document.createElement('canvas'), files = new Map(), programs = [], models = new Map(), pictures = new Map(), views = new Set();
-  const PATTERN = ['none', 'paint', 'camo', 'tiger', 'scales', 'carbon', 'metal', 'marble', 'galaxy', 'lava', 'circuit', 'petals', 'ice', 'picture'];
+  const PATTERN = ['none', 'paint', 'camo', 'tiger', 'scales', 'carbon', 'metal', 'marble', 'galaxy', 'lava', 'circuit', 'petals', 'ice', 'picture', 'code'];
   const UNIT = { uColorPicture: 0, uNormalPicture: 1, uMetalPicture: 2, uGlowPicture: 3, uNoise: 4, uLeaves: 5, uFace1: 6, uFace2: 7, uIris: 8, uThreads: 9, uFinishPicture: 10, uShadowMap: 11, uBones: 12 };
   const light = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
 
@@ -27,7 +27,7 @@ const Show = (() => {
     const g = canvas.getContext('webgl2', { alpha: true, antialias: true, premultipliedAlpha: true, preserveDrawingBuffer: false });
     if (!g) { broken = 'This browser cannot show 3D.'; throw new Error(broken); }
     gl = g;
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; programs.length = 0; models.clear(); pictures.clear(); });
+    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); gl = null; programs.length = 0; for (const k of Object.keys(programs)) delete programs[k]; models.clear(); pictures.clear(); effects.clear(); });
     dummy = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + UNIT.uShadowMap); gl.bindTexture(gl.TEXTURE_2D, dummy);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT16, 1, 1, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_SHORT, null);
     for (const [k, v] of [[gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE], [gl.TEXTURE_MIN_FILTER, gl.NEAREST], [gl.TEXTURE_MAG_FILTER, gl.NEAREST]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
@@ -83,6 +83,11 @@ const Show = (() => {
     if (!painted.has(from)) { const c = document.createElement('canvas'), s = Math.min(from.width, from.height); c.width = c.height = 512; c.getContext('2d').drawImage(from, (from.width - s) / 2, (from.height - s) / 2, s, s, 0, 0, 512, 512); painted.set(from, texture(c, true)); }
     return painted.get(from);
   };
+
+  // Effects of skins: code that is on the server, or that is being written now.
+  const effects = new Map(), texts = new Map(); let known = null;
+  const effectText = async id => { if (texts.has(id)) return texts.get(id); known = known || api('effects').then(r => { for (const e of r.list) if (!texts.has(e.id)) texts.set(e.id, e.text); }).finally(() => { known = null; }); await known; return texts.get(id); };
+  const effectOf = async finish => { const text = finish.code ?? (finish.effect && await effectText(finish.effect)); if (!text) return null; if (!effects.has(text)) { if (effects.size > 30) effects.clear(); effects.set(text, Fx.make(gl, text)); } return effects.get(text); };
 
   function shape(points, indices, stride, attributes) {
     const array = gl.createVertexArray(), buffer = gl.createBuffer(), order = gl.createBuffer(); gl.bindVertexArray(array);
@@ -182,7 +187,8 @@ const Show = (() => {
     if (tint) { const main = light(tint.main), accent = light(tint.accent); places.forEach((p, i) => { const c = (p - at.filter(o => o <= p).at(-1)) % 4; if (c > 2) return; for (let k = 0; k < n; k++) { const base = all[i * n + k], a = all[(places.length + i) * n + k], b = all[(2 * places.length + i) * n + k]; bytes[k * part.stride + p] = Math.max(0, Math.min(255, base + (a - base) * main[c] + (b - base) * accent[c])); } }); }
     gl.bindBuffer(gl.ARRAY_BUFFER, part.shape.buffer); gl.bufferData(gl.ARRAY_BUFFER, bytes, gl.STATIC_DRAW);
   }
-  function draw(m, spec, cover, w, h, view, seconds) {
+  function draw(m, spec, cover, w, h, view, seconds, effect, power = 0) {
+    if (effect && spec.finish.pattern === 'code') cover = Fx.paint(effect, spec.finish, seconds, power);
     cover = cover || white();
     if (canvas.width < w || canvas.height < h) { canvas.width = Math.max(canvas.width, w); canvas.height = Math.max(canvas.height, h); }
     gl.viewport(0, canvas.height - h, w, h); gl.disable(gl.SCISSOR_TEST); gl.depthMask(true); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
@@ -214,6 +220,7 @@ const Show = (() => {
       gl.bindVertexArray(part.shape.array); gl.drawElements(gl.TRIANGLES, part.shape.count, part.shape.wide ? gl.UNSIGNED_INT : gl.UNSIGNED_SHORT, 0);
     }
     gl.bindVertexArray(null); gl.depthMask(true);
+    if (effect) Fx.sparks(effect, spec.finish, seconds, power, look, h * .5 * f, long ? 0 : spec.model === 'blade' ? 2 : 1, long ? m.middle + m.size * .42 : 1.85);
   }
 
   // ---------------------------------------------------------------- which model belongs to a thing
@@ -221,7 +228,7 @@ const Show = (() => {
   const startOf = name => { const [yaw, nod] = START[name.split('-')[0]] || START.clothes; return { yaw, nod, zoom: 1 }; };
   const finishOf = (id, more) => { const e = (more || []).find(x => x.kind === 'finish' && x.fields.id === id); if (e) return finishFrom(e.fields); const f = index.looks['finish/' + id]; return f && { ...f, pattern: PATTERN[f.pattern] }; };
   const GRADE = { rare: 0, epic: 1, legendary: 2, mythic: 3 };
-  const finishFrom = f => ({ pattern: PATTERN.includes(f.pattern) ? f.pattern : 'paint', dark: hue(f.dark, '#101010'), main: hue(f.main, '#808080'), light: hue(f.light, '#ffffff'), size: +(f.size || 6), metal: +(f.metal || .3), quality: GRADE[f.quality] ?? 0, dragon: +f.dragon === 1 ? 1 : 0, body: +(f.body || 0), picture: f.pattern === 'picture' ? f.picture : undefined });
+  const finishFrom = f => ({ pattern: PATTERN.includes(f.pattern) ? f.pattern : 'paint', dark: hue(f.dark, '#101010'), main: hue(f.main, '#808080'), light: hue(f.light, '#ffffff'), size: +(f.size || 6), metal: +(f.metal || .3), quality: GRADE[f.quality] ?? 0, dragon: +f.dragon === 1 ? 1 : 0, body: +(f.body || 0), picture: f.pattern === 'picture' ? f.picture : undefined, effect: f.effect || undefined, code: f.code });
   const hue = (c, other) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : other;
   // kind and fields as in the catalog; entries: all own things, for clothes that wear an own skin.
   async function specOf(kind, fields, entries, on) {
@@ -254,7 +261,7 @@ const Show = (() => {
 
   // ---------------------------------------------------------------- live views and still pictures
   const size2 = c => { const r = Math.min(2, devicePixelRatio || 1), w = Math.max(16, Math.round(c.clientWidth * r)), h = Math.max(16, Math.round(c.clientHeight * r)); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; } return [w, h]; };
-  async function ready(spec) { await getIndex(); await start(); const m = await model(spec.model), cover = spec.finish && spec.finish.picture ? await skinPicture(spec.finish.picture) : null; return [m, cover]; }
+  async function ready(spec) { await getIndex(); await start(); const m = await model(spec.model), cover = spec.finish && spec.finish.picture ? await skinPicture(spec.finish.picture) : null, effect = spec.finish ? await effectOf(spec.finish) : null; return [m, cover, effect]; }
   let running = 0;
   function loop(now) {
     running = 0; let any = false;
@@ -265,7 +272,7 @@ const Show = (() => {
       const box = v.canvas.getBoundingClientRect(); if (box.bottom < 0 || box.top > innerHeight) continue;
       v.last = now;
       if (!v.held && !v.touched) v.view.yaw += .004;
-      const [w, h] = size2(v.canvas); draw(v.model, v.spec, v.cover, w, h, v.view, now / 1000);
+      const [w, h] = size2(v.canvas); draw(v.model, v.spec, v.cover, w, h, v.view, now / 1000, v.effect, v.shot ? Math.max(0, 1 - (now - v.shot) / 260) : 0);
       const g = v.canvas.getContext('2d'); g.clearRect(0, 0, w, h); g.drawImage(canvas, 0, 0, w, h, 0, 0, w, h);
     }
     if (any) running = requestAnimationFrame(loop);
@@ -282,9 +289,10 @@ const Show = (() => {
     canvas2.addEventListener('dblclick', () => { v.view = startOf(v.spec.model); v.touched = false; });
     v.set = async spec => {
       const mine = ++turn, other = !v.spec || v.spec.model !== spec.model; if (other) onState?.('Loading the 3D model …');
-      try { const [m, cover] = await ready(spec); if (mine !== turn) return; if (other) { const old = v.view; v.view = startOf(spec.model); if (v.spec && v.spec.model.split('-')[0] === spec.model.split('-')[0]) v.view.yaw = old.yaw; } Object.assign(v, { spec, model: m, cover }); onState?.(''); views.add(v); if (!running) running = requestAnimationFrame(loop); }
+      try { const [m, cover, effect] = await ready(spec); if (mine !== turn) return; if (other) { const old = v.view; v.view = startOf(spec.model); if (v.spec && v.spec.model.split('-')[0] === spec.model.split('-')[0]) v.view.yaw = old.yaw; } Object.assign(v, { spec, model: m, cover, effect }); onState?.(''); views.add(v); if (!running) running = requestAnimationFrame(loop); }
       catch (x) { if (mine === turn) onState?.(x.message); }
     };
+    v.shoot = () => { v.shot = performance.now(); };
     v.face = () => { v.view = { ...startOf(v.spec?.model || 'clothes'), zoom: 3.6, lift: .74 }; v.touched = true; };
     v.whole = () => { v.view = startOf(v.spec?.model || 'clothes'); v.touched = true; };
     return v;
@@ -293,7 +301,7 @@ const Show = (() => {
   const wanted = []; let busy = false, eyes = null;
   async function work() {
     if (busy) return; busy = true;
-    while (wanted.length) { const [c, get] = wanted.shift(); if (!c.isConnected) continue; try { const spec = await get(); if (!spec) { c.dispatchEvent(new Event('none')); continue; } const [m, cover] = await ready(spec), [w, h] = size2(c), view = startOf(spec.model); if (spec.model.startsWith('clothes')) view.zoom = 1; draw(m, spec, cover, w, h, view, 1); c.getContext('2d').drawImage(canvas, 0, 0, w, h, 0, 0, w, h); c.classList.add('ready'); } catch { c.dispatchEvent(new Event('none')); } await new Promise(r => setTimeout(r)); }
+    while (wanted.length) { const [c, get] = wanted.shift(); if (!c.isConnected) continue; try { const spec = await get(); if (!spec) { c.dispatchEvent(new Event('none')); continue; } const [m, cover, effect] = await ready(spec), [w, h] = size2(c), view = startOf(spec.model); if (spec.model.startsWith('clothes')) view.zoom = 1; draw(m, spec, cover, w, h, view, 1, effect); c.getContext('2d').drawImage(canvas, 0, 0, w, h, 0, 0, w, h); c.classList.add('ready'); } catch { c.dispatchEvent(new Event('none')); } await new Promise(r => setTimeout(r)); }
     busy = false;
   }
   function still(get) {
@@ -303,5 +311,5 @@ const Show = (() => {
     return c;
   }
   const useFile = (name, data) => { const key = 'blob:' + name + ':' + data.length; given.set(key, data); return { model: 'file:' + key }; };
-  return { live, still, specOf, specOfKey, finishFrom, useFile, index: getIndex, PATTERN };
+  return { live, still, specOf, specOfKey, finishFrom, useFile, index: getIndex, PATTERN, forget: id => texts.delete(id) };
 })();

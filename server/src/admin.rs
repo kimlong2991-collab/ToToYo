@@ -1,43 +1,21 @@
 //! The dashboard: one page, and the actions behind it.
 use crate::content::{self, Entry};
 use crate::crypt;
+use crate::effect;
+use crate::guard;
 use crate::json::J;
+use crate::login;
 use crate::play::{self, locked, Shared};
 use crate::rank;
 use crate::state::*;
 use crate::web::Request;
 use std::io;
-use std::path::Path;
-
-const HOURS: i64 = 12;
-
-/// Admins have their own file, so that the command line can change it while the server runs.
-fn read_admins(data: &Path) -> J {
-    std::fs::read_to_string(data.join("admins.json")).ok().and_then(|t| J::parse(&t)).unwrap_or_else(J::obj)
-}
-fn write_admins(data: &Path, admins: &J) -> io::Result<()> {
-    let next = data.join("admins.new");
-    std::fs::write(&next, admins.text())?;
-    std::fs::rename(next, data.join("admins.json"))
-}
-pub fn make(data: &Path, name: &str, password: &str) -> Result<(), String> {
-    if name.len() < 3 || name.len() > 24 || !name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_') {
-        return Err("The name needs 3 to 24 letters or numbers".into());
-    }
-    if password.len() < 10 {
-        return Err("The password of an admin needs at least 10 signs".into());
-    }
-    if let Some(why) = play::password_problem(password, name) {
-        return Err(why.into());
-    }
-    let mut admins = read_admins(data);
-    admins.set(name, crypt::lock_password(password));
-    write_admins(data, &admins).map_err(|e| e.to_string())
-}
 
 const PAGE: &str = include_str!("../web/index.html");
 const SCRIPT: &str = include_str!("../web/app.js");
 const STYLE: &str = include_str!("../web/style.css");
+const EFFECTS: &str = include_str!("../web/effects.js");
+const STUDIO: &str = include_str!("../web/studio.js");
 const VIEW: &str = include_str!("../web/show.js");
 
 pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
@@ -46,6 +24,8 @@ pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
         ("GET", "/admin") => r.answer(200, "text/html; charset=utf-8", SAFE, PAGE.as_bytes()),
         ("GET", "/admin/app.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, SCRIPT.as_bytes()),
         ("GET", "/admin/style.css") => r.answer(200, "text/css; charset=utf-8", SAFE, STYLE.as_bytes()),
+        ("GET", "/admin/effects.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, EFFECTS.as_bytes()),
+        ("GET", "/admin/studio.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, STUDIO.as_bytes()),
         ("GET", "/admin/show.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, VIEW.as_bytes()),
         ("GET", p) if p.starts_with("/admin/show/") => {
             // 3D models of the game. The name changes with what is inside, so a phone can keep them.
@@ -80,41 +60,38 @@ pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
 }
 
 fn user_of(shared: &Shared, r: &Request) -> Option<String> {
-    let sum = crypt::hex(&crypt::sha256(r.cookie("totoyo").as_bytes()));
-    let s = locked(shared);
-    s.admins.get(&sum).filter(|a| a.1 > now()).map(|a| a.0.clone())
+    login::who(&locked(shared), r.cookie("totoyo"))
 }
 
 fn api(shared: &Shared, r: &mut Request, action: &str, safe: &str) -> io::Result<()> {
     let json = "application/json; charset=utf-8";
     let data = crate::data_folder();
-    if action == "login" {
+    if action.starts_with("login_") {
         let body = r.body(4096)?;
         let m = J::parse(&String::from_utf8_lossy(&body)).unwrap_or(J::Null);
-        let ip = r.ip.clone();
-        if !locked(shared).may("admin", &ip, 8, 15 * 60_000) || !locked(shared).may("admin", "all", 60, 15 * 60_000) {
-            return r.answer(429, json, safe, br#"{"error":"Too many tries. Wait 15 minutes."}"#);
-        }
-        let (name, password) = (m.str("name").to_string(), m.str("pass").to_string());
-        let lock = read_admins(&data).str(&name).to_string();
-        let right = if lock.is_empty() || password.len() > 200 {
-            crypt::waste_time("x");
-            false
-        } else {
-            crypt::check_password(&password, &lock)
+        let (ip, agent) = (r.ip.clone(), r.header("user-agent").to_string());
+        let entered = match action {
+            "login_start" | "login_look" => {
+                let result = if action == "login_start" { login::start(shared, &data, &ip) } else { login::look(&locked(shared), m.str("key")) };
+                return match result {
+                    Ok(j) => r.answer(200, json, safe, j.text().as_bytes()),
+                    Err(why) => r.answer(400, json, safe, J::obj().with("error", why).text().as_bytes()),
+                };
+            }
+            "login_code" => login::finish(&mut locked(shared), &data, m.str("key"), m.str("code"), m.on("keep"), &ip, &agent),
+            "login_link" => login::finish_link(&mut locked(shared), &data, m.str("key"), &ip, &agent),
+            _ => Err("Unknown action".into()),
         };
-        if !right {
-            println!("wrong admin password from {}", ip);
-            return r.answer(401, json, safe, br#"{"error":"Wrong name or password"}"#);
-        }
-        let token = crypt::random_hex(32);
-        let mut s = locked(shared);
-        s.admins.insert(crypt::hex(&crypt::sha256(token.as_bytes())), (name.clone(), now() + HOURS * 3_600_000));
-        s.log(&name, format!("logged in from {}", ip));
-        drop(s);
-        let secure = if r.header("x-forwarded-proto") == "https" { "; Secure" } else { "" };
-        let head = format!("{}Set-Cookie: totoyo={}; Path=/admin; HttpOnly; SameSite=Strict; Max-Age={}{}\r\n", safe, token, HOURS * 3600, secure);
-        return r.answer(200, json, &head, J::obj().with("name", name).text().as_bytes());
+        return match entered {
+            Ok((token, seconds)) => {
+                let secure = if r.header("x-forwarded-proto") == "https" { "; Secure" } else { "" };
+                // Without a time the browser forgets it when it is closed.
+                let stay = if seconds > 0 { format!("; Max-Age={}", seconds) } else { String::new() };
+                let head = format!("{}Set-Cookie: totoyo={}; Path=/admin; HttpOnly; SameSite=Strict{}{}\r\n", safe, token, stay, secure);
+                r.answer(200, json, &head, b"{}")
+            }
+            Err(why) => r.answer(400, json, safe, J::obj().with("error", why).text().as_bytes()),
+        };
     }
     let who = match user_of(shared, r) {
         Some(w) => w,
@@ -159,6 +136,9 @@ fn upload(shared: &Shared, who: &str, name: &str, body: &[u8]) -> Result<J, Stri
     };
     if !good {
         return Err("The file is not what its name says. A JPG with a new name does not work.".into());
+    }
+    if name.starts_with("effects/") {
+        effect::check(std::str::from_utf8(body).unwrap_or(""))?;
     }
     let mut s = locked(shared);
     s.content.write(name, body).map_err(|e| e.to_string())?;
@@ -234,6 +214,32 @@ fn read_chest(s: &State, m: &J) -> Result<J, String> {
     if prizes.len() < 2 {
         return Err("There must be 2 prizes or more".into());
     }
+    // How it looks and moves. The words are those of game/spin_style.h.
+    let style = m.get("style");
+    let mut look = J::obj();
+    for (k, words) in [("shape", &["pie", "petals", "star", "round"][..]), ("motion", &["smooth", "long", "bounce", "steps", "back", "turbo"][..]), ("box", &["chest", "lantern", "lotus", "egg", "crystal"][..]), ("open", &["shake", "spin", "float", "burst"][..])] {
+        if let Some(w) = words.iter().find(|w| **w == style.str(k)) {
+            look.set(k, *w);
+        }
+    }
+    for k in ["rim", "deep", "hub", "lamp"] {
+        if color(style.str(k)) == style.str(k) {
+            look.set(k, style.str(k));
+        }
+    }
+    for k in ["back", "face", "win"] {
+        let name = style.str(k);
+        if !name.is_empty() {
+            if s.content.read(&format!("effects/{}.txt", name)).is_none() {
+                return Err(format!("There is no effect {}", content::one_line(name, 30)));
+            }
+            look.set(k, name);
+        }
+    }
+    if let J::Num(n) = style.get("seconds") {
+        look.set("seconds", n.clamp(2.0, 12.0));
+    }
+    let b = b.with("style", look);
     Ok(b.with("one", m.int("one")).with("money", if m.str("money") == "diamonds" { "diamonds" } else { "coins" }).with("prizes", prizes))
 }
 fn next_id(s: &State, prefix: &str) -> String {
@@ -245,14 +251,8 @@ fn all(s: &State, prefix: &str) -> J {
 }
 
 fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J, String> {
-    let data = crate::data_folder();
     let done = Ok(J::obj());
-    // Passwords take a while, so these do not hold the lock.
-    if action == "admin_save" {
-        make(&data, m.str("name"), m.str("pass"))?;
-        locked(shared).log(who, format!("saved admin {}", m.str("name")));
-        return done;
-    }
+    // Passwords take a while, so this does not hold the lock.
     if action == "user_password" {
         let (id, pass) = (m.int("id") as u32, m.str("pass"));
         let name = locked(shared).users.get(&id).map(|u| u.name.clone()).ok_or("No such player")?;
@@ -281,8 +281,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
     let id = m.int("id") as u32;
     match action {
         "logout" => {
-            let sum = crypt::hex(&crypt::sha256(r.cookie("totoyo").as_bytes()));
-            s.admins.remove(&sum);
+            login::leave(s, r.cookie("totoyo"), "");
         }
         "me" => return Ok(J::obj().with("name", who)),
         "stats" => {
@@ -334,6 +333,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
                 .with("matches", u.all_matches)
                 .with("wins", u.all_wins)
                 .with("ban", u.ban.clone().unwrap_or_default())
+                .with("banUntil", u.ban_until)
                 .with("note", &u.note[..])
                 .with("ip", link.map_or("", |l| &l.ip[..]))
                 .with("orders", s.db.starting("o/").into_iter().filter(|(_, o)| o.int("user") == id as i64).map(|(c, o)| o.with("id", c)).collect::<Vec<_>>()));
@@ -378,13 +378,15 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             let why = content::one_line(m.str("why"), 100);
             let on = m.on("on");
             let u = s.users.get_mut(&id).ok_or("No such player")?;
-            u.ban = if on { Some(why.clone()) } else { None };
             let name = u.name.clone();
-            s.save(id);
             if on {
-                if let Some(link) = s.online.get(&id).copied() {
-                    s.close(link, &J::obj().with("t", "out").with("why", format!("This account is banned: {}", why)));
-                }
+                guard::ban(s, id, &why, m.int("days").clamp(0, 3650));
+            } else {
+                u.ban = None;
+                u.ban_until = 0;
+                s.save(id);
+                // A new start, or the old points would ban again at once.
+                s.db.delete(&format!("g/{}", id));
             }
             s.log(who, format!("{} {}: {}", if on { "banned" } else { "freed" }, name, why));
         }
@@ -603,6 +605,9 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             if !name.ends_with(".txt") {
                 return Err("Only .txt files are texts".into());
             }
+            if name.starts_with("effects/") {
+                effect::check(m.str("text"))?;
+            }
             s.content.write(name, m.str("text").replace('\r', "").as_bytes()).map_err(|_| "Only small letters, numbers, _ - . and / in the name")?;
             s.log(who, format!("wrote {}", name));
             s.refresh_items();
@@ -679,24 +684,67 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             crate::tell_cfg(s);
             return Ok(J::obj().with("revision", revision));
         }
-        "admins" => {
-            let names = match read_admins(&data) {
-                J::Obj(l) => l.into_iter().map(|(k, _)| J::from(k)).collect(),
-                _ => Vec::new(),
-            };
-            return Ok(J::obj().with("list", names));
+        "guard" => {
+            let list = guard::list(s);
+            return Ok(J::obj().with("list", list).with("rules", s.cfg.get("guard").clone()).with("now", at));
         }
-        "admin_delete" => {
-            let name = m.str("name");
-            if name == who {
-                return Err("You cannot delete yourself".into());
+        "guard_save" => {
+            let (auto, app, days) = (m.str("auto"), m.str("app"), m.int("days"));
+            if !["off", "kick", "ban"].contains(&auto) || !["note", "block"].contains(&app) || !(1..=365).contains(&days) {
+                return Err("Choose what to do, and 1 to 365 days".into());
             }
-            if let J::Obj(mut l) = read_admins(&data) {
-                l.retain(|(k, _)| k != name);
-                write_admins(&data, &J::Obj(l)).map_err(|e| e.to_string())?;
+            let keys: Vec<J> = m.list("keys").iter().map(|k| k.as_str().chars().filter(|c| c.is_ascii_hexdigit()).collect::<String>().to_ascii_lowercase()).filter(|k| !k.is_empty()).map(J::from).collect();
+            if keys.iter().any(|k| k.as_str().len() != 64) || keys.len() > 8 {
+                return Err("A key is a SHA-256 with 64 letters and numbers, like AB:CD:12:...".into());
             }
-            s.admins.retain(|_, a| a.0 != name);
-            s.log(who, format!("deleted admin {}", name));
+            s.cfg.set("guard", J::obj().with("auto", auto).with("days", days).with("app", app).with("keys", keys));
+            keep_cfg(s);
+            s.log(who, format!("anti-cheat: {}, {}", auto, app));
+        }
+        "guard_clear" => {
+            s.db.delete(&format!("g/{}", id));
+            s.log(who, format!("cleared the anti-cheat points of {}", id));
+        }
+        "effect_check" => {
+            let w = effect::check(m.str("text"))?;
+            return Ok(J::obj().with("paint", w.paint.map_or(J::Null, |n| J::from(n as i64))).with("spark", w.spark.map_or(J::Null, |n| J::from(n as i64))));
+        }
+        "effects" => {
+            let list = s.content.files().into_keys().filter_map(|n| n.strip_prefix("effects/").and_then(|n| n.strip_suffix(".txt")).map(|n| n.to_string())).collect::<Vec<_>>();
+            let used = |name: &str| s.content.entries().iter().filter(|e| e.get("effect") == name).map(|e| J::from(e.get("name"))).collect::<Vec<_>>();
+            return Ok(J::obj().with("list", list.iter().map(|n| J::obj().with("id", &n[..]).with("text", String::from_utf8_lossy(&s.content.read(&format!("effects/{}.txt", n)).unwrap_or_default()).into_owned()).with("used", used(n))).collect::<Vec<_>>()));
+        }
+        "effect_save" => {
+            let name = m.str("id");
+            if name.is_empty() || name.len() > 24 || !name.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+                return Err("The id needs small letters and numbers only, at most 24".into());
+            }
+            let text = m.str("text");
+            effect::check(text)?;
+            s.content.write(&format!("effects/{}.txt", name), text.as_bytes()).map_err(|e| e.to_string())?;
+            s.log(who, format!("saved effect {}", name));
+        }
+        "effect_delete" => {
+            let name = m.str("id");
+            if let Some(e) = s.content.entries().iter().find(|e| e.get("effect") == name) {
+                return Err(format!("{} uses this effect. Change it first.", e.get("name")));
+            }
+            if [s.cfg.get("wheel"), s.cfg.get("boxes")].iter().any(|j| j.text().contains(&format!("\"{}\"", name))) {
+                return Err("The wheel or a box uses this effect. Change it first.".into());
+            }
+            if !s.content.delete(&format!("effects/{}.txt", name)) {
+                return Err("There is no such effect".into());
+            }
+            s.log(who, format!("deleted effect {}", name));
+        }
+        "logins" => return Ok(J::obj().with("list", login::list(s, r.cookie("totoyo")))),
+        "logins_end" => {
+            let id = m.str("id");
+            if id != "others" && id.len() != 16 {
+                return Err("There is no such login".into());
+            }
+            login::leave(s, r.cookie("totoyo"), id);
+            s.log(who, if id == "others" { "logged out all other browsers".into() } else { "logged out a browser".into() });
         }
         "log" => {
             let mut list = s.db.starting("l/").into_iter().map(|(_, j)| j).collect::<Vec<_>>();

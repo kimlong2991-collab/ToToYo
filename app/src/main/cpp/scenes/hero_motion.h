@@ -40,6 +40,7 @@ public:
         bool hurt = false;        // true in the frame of a wound
         bool won = false;
         bool dead = false;
+        bool low = false;         // knocked down: kneels and holds the wound
         int dance = -1;           // a place in kDances
         float danced = 0.0f;      // seconds since it began
     };

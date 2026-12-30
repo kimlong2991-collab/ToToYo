@@ -1,5 +1,6 @@
 //! What phones ask for. Money, prizes and points are decided here, never on the phone.
 use crate::crypt;
+use crate::guard;
 use crate::json::J;
 use crate::rank;
 use crate::room::{self, Done, Room, SharedRoom};
@@ -73,7 +74,13 @@ pub fn friends_message(s: &State, id: u32) -> J {
     let u = &s.users[&id];
     let mut all = people(s, u.friends.iter().copied());
     all.sort_by_key(|f| (f.int("on") == 0, f.str("name").to_ascii_lowercase()));
-    message("friends").with("max", MOST_FRIENDS).with("list", all).with("asks", people(s, u.asks.iter().copied())).with("asked", people(s, u.asked.iter().copied()))
+    message("friends").with("max", MOST_FRIENDS).with("list", all).with("asks", people(s, u.asks.iter().copied())).with("asked", people(s, u.asked.iter().copied())).with("blocked", people(s, u.blocked.iter().copied()))
+}
+/// The last match, with the people as they are now.
+pub fn last_message(s: &State, id: u32) -> J {
+    let last = &s.users[&id].last;
+    let list = last.list("list").iter().filter_map(|p| Some(friend(s, p.int("id") as u32)?.with("kills", p.int("k")).with("mate", p.on("m")))).collect::<Vec<_>>();
+    message("last").with("at", last.int("at")).with("map", last.str("map")).with("rank", last.int("rank")).with("teams", last.int("teams")).with("kills", last.int("kills")).with("list", list)
 }
 fn tell_friends(s: &State, id: u32) {
     if let (Some(u), Some(me)) = (s.users.get(&id), friend(s, id)) {
@@ -220,10 +227,25 @@ fn new_token(s: &mut State, id: u32) -> String {
 /// The player is in. Another phone with the same account has to leave.
 fn enter(s: &mut State, link: u64, id: u32, token: Option<String>) {
     let at = now();
-    if let Some(u) = s.users.get(&id) {
+    if let Some(u) = s.users.get_mut(&id) {
+        if u.ban.is_some() && u.ban_until > 0 && u.ban_until <= at {
+            u.ban = None;
+            u.ban_until = 0;
+        }
         if let Some(why) = &u.ban {
-            let text = if why.is_empty() { "This account is banned.".to_string() } else { format!("This account is banned: {}", why) };
+            let text = guard::ban_text(why, u.ban_until);
             s.send_link(link, &message("out").with("why", text));
+            return;
+        }
+    }
+    let app = s.links.get(&link).map_or(guard::App::Silent, |l| l.app);
+    if let Some(why) = guard::refuses(s, app) {
+        s.send_link(link, &no(why).with("for", "login"));
+        return;
+    }
+    if let Some(m) = guard::mark_app(id, app) {
+        // Once each day is enough.
+        if s.may("app", &id.to_string(), 1, DAY) && guard::note(s, m) {
             return;
         }
     }
@@ -268,6 +290,7 @@ fn enter(s: &mut State, link: u64, id: u32, token: Option<String>) {
     s.send_link(link, &hello);
     s.send_link(link, &me_message(s, id));
     s.send_link(link, &friends_message(s, id));
+    s.send_link(link, &last_message(s, id));
     s.send_link(link, &orders_message(s, id));
     if let Some((number, best, gems)) = end {
         s.send_link(link, &message("season").with("number", number).with("best", best).with("diamonds", gems));
@@ -370,13 +393,95 @@ pub fn close_room(s: &mut State, shared: &SharedRoom) {
         leave_room(s, u);
     }
 }
-/// The server counts a match of real players by itself.
-pub fn match_over(s: &mut State, d: Done) {
-    if s.users.contains_key(&d.user) {
-        let reply = pay_match(s, d.user, d.report, d.left);
-        s.send(d.user, &me_message(s, d.user));
-        s.send(d.user, &reply);
+/// What the room knows at the moment when somebody is paid.
+pub struct Facts {
+    people: Vec<room::Mate>,
+    kills: Vec<(usize, i64)>, // of the teams that are paid, with their bots
+    size: usize,
+    map: String,
+}
+impl Facts {
+    pub fn of(r: &Room, done: &[Done]) -> Facts {
+        let mut teams: Vec<usize> = done.iter().map(|d| d.team).collect();
+        teams.sort_unstable();
+        teams.dedup();
+        Facts { people: r.people(), kills: teams.iter().flat_map(|t| r.team_kills(*t)).collect(), size: r.team, map: r.map().into() }
     }
+}
+/// The server counts a match of real players by itself. A team is paid together, so everybody sees the points of all.
+pub fn match_over(s: &mut State, done: Vec<Done>, facts: Facts) {
+    let at = now();
+    let mut paid = Vec::new();
+    for d in done {
+        if s.users.contains_key(&d.user) {
+            let (rank, teams, kills) = (d.report.rank, d.report.teams, d.report.kills);
+            let reply = pay_match(s, d.user, d.report, d.left);
+            paid.push((d.user, d.team, d.slot, d.room, rank, teams, kills, reply));
+        }
+    }
+    for (user, team, slot, room, rank, teams, kills, reply) in &paid {
+        let list = facts
+            .kills
+            .iter()
+            .filter(|k| k.0 / facts.size == *team)
+            .map(|(place, kills)| {
+                let mut row = J::obj().with("s", *place).with("k", *kills);
+                if let Some(p) = facts.people.iter().find(|p| p.slot == *place) {
+                    row = row.with("id", p.user).with("n", &p.name[..]);
+                }
+                if let Some(p) = paid.iter().find(|p| p.1 == *team && p.2 == *place) {
+                    row = row.with("b", p.7.int("before")).with("a", p.7.int("after"));
+                }
+                row
+            })
+            .collect::<Vec<_>>();
+        // Friends of the team first, then the others by what they did.
+        let mut others: Vec<&room::Mate> = facts.people.iter().filter(|p| p.user != *user).collect();
+        others.sort_by_key(|p| (p.slot / facts.size != *team, -p.kills));
+        let last = others.iter().map(|p| J::obj().with("id", p.user).with("k", p.kills).with("m", p.slot / facts.size == *team)).collect::<Vec<_>>();
+        if let Some(u) = s.users.get_mut(user) {
+            u.last = J::obj().with("at", at).with("map", &facts.map[..]).with("rank", *rank).with("teams", *teams).with("kills", *kills).with("list", last);
+        }
+        s.save(*user);
+        s.send(*user, &me_message(s, *user));
+        s.send(*user, &reply.clone().with("room", *room).with("slot", *slot).with("rank", *rank).with("teams", *teams).with("team", list));
+        s.send(*user, &last_message(s, *user));
+    }
+}
+
+/// If this player may wear it: it is free or was bought here. What the phone says does not count.
+fn has(s: &State, id: u32, key: &str) -> bool {
+    s.users.get(&id).map_or(false, |u| u.owned.contains(key)) || s.items.get(key).map_or(false, |i| i.base.0 == 0 || i.price == 0)
+}
+/// The clothes that others see in a match.
+fn put_on(s: &mut State, link: u64, id: u32, wears: &str) {
+    let name: String = wears.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
+    let key = format!("outfit/{}", name);
+    // Clothes that nobody knows can be from an update that is not out yet.
+    let mine = name.is_empty() || has(s, id, &key);
+    if !mine && s.items.contains_key(&key) && s.may("skin", &id.to_string(), 2, DAY) {
+        guard::note(s, guard::Mark { user: id, kind: "skin", points: 3, text: format!("wanted to wear {} without owning it", key) });
+    }
+    if let Some(l) = s.links.get_mut(&link) {
+        l.wears = if mine { name } else { String::new() };
+    }
+}
+/// Takes everything out of a look that this player does not own.
+fn own_look(s: &State, id: u32, look: &str) -> String {
+    look.lines()
+        .filter(|l| {
+            if let Some(key) = l.strip_prefix("wear=") {
+                has(s, id, key) || !s.items.contains_key(key)
+            } else if let Some((_, finish)) = l.strip_prefix("skin=").and_then(|r| r.rsplit_once(':')) {
+                has(s, id, &format!("finish/{}", finish)) || !s.items.contains_key(&format!("finish/{}", finish))
+            } else if let Some(charm) = l.strip_prefix("charm=") {
+                has(s, id, &format!("charm/{}", charm)) || !s.items.contains_key(&format!("charm/{}", charm))
+            } else {
+                true
+            }
+        })
+        .map(|l| format!("{}\n", l))
+        .collect()
 }
 
 /// Looks for a match. The leader brings the whole party.
@@ -421,7 +526,9 @@ fn find_match(s: &mut State, me: u32, m: &J) -> Result<Option<J>, String> {
                 return Err("The server is full. Try again in a minute.".into());
             }
             s.next += 1;
-            let shared: SharedRoom = Arc::new(Mutex::new(Room::new(s.next as u32, &key, &map, team, points)));
+            let mut room = Room::new(s.next as u32, &key, &map, team, points);
+            room.kick = s.cfg.get("guard").str("auto") != "off";
+            let shared: SharedRoom = Arc::new(Mutex::new(room));
             s.rooms.push(shared.clone());
             (shared, 0)
         }
@@ -442,7 +549,7 @@ fn find_match(s: &mut State, me: u32, m: &J) -> Result<Option<J>, String> {
 /// Players who may become friends: friends of friends first, then those with a rank close to the own one.
 fn suggest(s: &State, me: u32) -> J {
     let u = &s.users[&me];
-    let known = |id: &u32| *id == me || u.friends.contains(id) || u.asks.contains(id) || u.asked.contains(id);
+    let known = |id: &u32| *id == me || u.friends.contains(id) || u.asks.contains(id) || u.asked.contains(id) || u.blocked.contains(id) || s.users.get(id).map_or(false, |o| o.blocked.contains(&me));
     let mut shared: std::collections::HashMap<u32, i64> = std::collections::HashMap::new();
     for f in u.friends.iter().filter_map(|f| s.users.get(f)) {
         for id in f.friends.iter().filter(|id| !known(id)) {
@@ -860,6 +967,33 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
             }
             return s.send_link(link, &message("pong").with("n", m.int("n")));
         }
+        // What the app says about itself, as an answer to "hi". It comes before the login, and again if something changes.
+        "app" => {
+            let nonce = s.links.get(&link).map(|l| l.nonce.clone()).unwrap_or_default();
+            let app = guard::read_app(s, &nonce, &m);
+            let user = s.links.get_mut(&link).and_then(|l| {
+                l.app = app;
+                l.user
+            });
+            if let Some(id) = user {
+                if let Some(why) = guard::refuses(s, app) {
+                    return s.close(link, &message("out").with("why", why));
+                }
+                if let Some(m) = guard::mark_app(id, app) {
+                    if s.may("app", &id.to_string(), 1, DAY) {
+                        guard::note(s, m);
+                    }
+                }
+            }
+            return;
+        }
+        "clock" => {
+            let fast = s.links.get_mut(&link).map_or(false, |l| l.clock.tick(m.int("c"), now()));
+            if let (true, Some(id)) = (fast, s.links.get(&link).and_then(|l| l.user)) {
+                guard::note(s, guard::Mark { user: id, kind: "clock", points: 6, text: "the clock of the phone runs too fast".into() });
+            }
+            return;
+        }
         "check" => {
             let name = m.str("name");
             let why = if !s.may("check", ip, 120, 60_000) { Some("Wait a moment") } else { name_problem(name) };
@@ -903,8 +1037,9 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
         "look" => {
             let look = m.str("look");
             if look.len() <= 16_000 {
+                let look = own_look(s, me, look);
                 if let Some(u) = s.users.get_mut(&me) {
-                    u.look = look.to_string();
+                    u.look = look;
                 }
                 s.save(me);
             }
@@ -983,9 +1118,7 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
             Ok(None)
         }
         "find" => {
-            if let Some(l) = s.links.get_mut(&link) {
-                l.wears = m.str("wears").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
-            }
+            put_on(s, link, me, m.str("wears"));
             if s.may("find", &me.to_string(), 20, 60_000) {
                 find_match(s, me, &m)
             } else {
@@ -993,9 +1126,7 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
             }
         }
         "wears" => {
-            if let Some(l) = s.links.get_mut(&link) {
-                l.wears = m.str("wears").chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').take(40).collect();
-            }
+            put_on(s, link, me, m.str("wears"));
             Ok(None)
         }
         "suggest" => {
@@ -1034,6 +1165,8 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
                 _ if !s.may("add", &me.to_string(), 40, HOUR) => Err("Too many requests. Wait a while.".into()),
                 None => Err("There is no such player.".into()),
                 Some(o) if o == me => Err("That is you.".into()),
+                Some(o) if s.users[&me].blocked.contains(&o) => Err("You blocked this player. Unblock first.".into()),
+                Some(o) if s.users[&o].blocked.contains(&me) => Err("This player takes no requests.".into()),
                 Some(o) if s.users[&me].friends.contains(&o) => Err("You are friends already.".into()),
                 Some(_) if s.users[&me].friends.len() >= MOST_FRIENDS => Err(format!("You have {} friends already.", MOST_FRIENDS)),
                 Some(o) if s.users[&me].asks.contains(&o) => accept(s, me, o),
@@ -1053,6 +1186,41 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
             }
         }
         "accept" => accept(s, me, id),
+        "block" | "unblock" => {
+            let on = kind == "block";
+            if id == me || !s.users.contains_key(&id) {
+                Err("There is no such player.".into())
+            } else if on && s.users[&me].blocked.len() >= MOST_FRIENDS {
+                Err("Your block list is full.".into())
+            } else {
+                let mut told = vec![me];
+                if on {
+                    // No friends and no open questions any more.
+                    for (a, b) in [(me, id), (id, me)] {
+                        let u = s.users.get_mut(&a).unwrap();
+                        if u.friends.remove(&b) | u.asks.remove(&b) | u.asked.remove(&b) && a == id {
+                            told.push(id);
+                        }
+                    }
+                    s.invites.remove(&(id, me));
+                    s.invites.remove(&(me, id));
+                    s.users.get_mut(&me).unwrap().blocked.insert(id);
+                } else {
+                    s.users.get_mut(&me).unwrap().blocked.remove(&id);
+                }
+                if let Some((shared, slot)) = s.seats.get(&me) {
+                    room::open(shared).block(*slot, id, on);
+                }
+                for u in told {
+                    s.save(u);
+                    if s.online.contains_key(&u) {
+                        s.send(u, &friends_message(s, u));
+                    }
+                }
+                let text = format!("{} is {}", s.users[&id].name, if on { "blocked" } else { "not blocked any more" });
+                Ok(Some(message("say").with("text", text)))
+            }
+        }
         "decline" | "remove" => {
             for (a, b) in [(me, id), (id, me)] {
                 if let Some(u) = s.users.get_mut(&a) {

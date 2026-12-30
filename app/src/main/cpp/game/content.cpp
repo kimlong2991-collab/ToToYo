@@ -88,7 +88,7 @@ int placeOf(const std::array<const char*, N>& words, const std::string& word) {
 }
 
 bool addFinish(const Entry& e, const std::function<bool(const std::string&)>& has) {
-    constexpr std::array<const char*, 14> kPatterns{"none", "paint", "camo", "tiger", "scales", "carbon", "metal", "marble", "galaxy", "lava", "circuit", "petals", "ice", "picture"};
+    constexpr std::array<const char*, 15> kPatterns{"none", "paint", "camo", "tiger", "scales", "carbon", "metal", "marble", "galaxy", "lava", "circuit", "petals", "ice", "picture", "code"};
     constexpr std::array<const char*, 4> kGrades{"rare", "epic", "legendary", "mythic"};
     const int pattern = placeOf(kPatterns, e.text("pattern"));
     const int grade = placeOf(kGrades, e.text("quality"));
@@ -104,6 +104,11 @@ bool addFinish(const Entry& e, const std::function<bool(const std::string&)>& ha
             return false;
         }
         f.picture = keep(file);
+    }
+    if (const std::string effect = e.text("effect"); goodId(effect) && has("effects/" + effect + ".txt")) {
+        f.effect = keep(effect);
+    } else if (f.pattern == Pattern::kCode) {
+        return false;
     }
     f.dragon = e.number("dragon", 0, 0, 1) == 1;
     f.body = e.number("body", 0, 0, kGunBodies);
@@ -282,7 +287,7 @@ int Content::applyCatalog(const std::string& text) {
         }
         if (e.kind == "finish") {
             if (!addFinish(e, [this](const std::string& name) { return has(name); })) {
-                refuse("needs a known pattern and quality, and a picture that is there for the pattern picture");
+                refuse("needs a known pattern and quality, and a picture or an effect that is there for the patterns picture and code");
             }
             continue;
         }

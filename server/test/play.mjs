@@ -1,6 +1,7 @@
 // Plays with a running server like phones and an admin do. Node 22 or newer:
-//   node test/play.mjs http://127.0.0.1:7788 adminname adminpassword
-const [base, adminName, adminPass] = process.argv.slice(2);
+//   node test/play.mjs http://127.0.0.1:7788 KEY      (the key comes from: totoyo-server login)
+import { createHash } from 'node:crypto';
+const [base, loginKey] = process.argv.slice(2);
 let bad = 0;
 const check = (what, ok) => { if (!ok) { bad++; console.log('FAILED: ' + what); } };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -22,8 +23,9 @@ class Phone {
   send(t, more = {}) { this.ws.send(JSON.stringify({ t, ...more })); }
   // The next message of one of these kinds.
   next(...kinds) {
+    const from = new Error().stack; // where this was asked
     return new Promise((ok, no) => {
-      const timer = setTimeout(() => no(new Error('no ' + kinds)), 6000);
+      const timer = setTimeout(() => no(new Error('no ' + kinds + ' ' + from)), 6000);
       this.waiting.push(m => kinds.includes(m.t) && (clearTimeout(timer), ok(m), true));
     });
   }
@@ -41,7 +43,7 @@ const A = 'Anna' + tag, B = 'Boran' + tag;
 
 const a = await phone();
 await sleep(100);
-check('settings come first', a.got[0]?.t === 'cfg' && a.last.cfg.packs.length > 3 && a.last.cfg.season.number >= 1);
+check('settings come first', a.got[0]?.t === 'hi' && a.got[1]?.t === 'cfg' && a.last.cfg.packs.length > 3 && a.last.cfg.season.number >= 1);
 check('money needs a login', (await a.ask('buy', { key: 'finish/gold' }, 'no')).why.includes('log in'));
 for (const [name, ok] of [['ab', false], ['admin', false], ['1abc', false], ['a b c', false], ['x'.repeat(17), false], [A, true]]) {
   check('name ' + name, (await a.ask('check', { name }, 'check')).ok === ok);
@@ -148,6 +150,30 @@ check('a lost match', r.t === 'result' && r.coins === 20 && r.titles[0] === 0 &&
   const both = a.next('room');
   const t = await b.ask('find', { ...find, team: 2 }, 'room');
   check('one team', (await both).id === t.id && a.last.room.slot >> 1 === b.last.room.slot >> 1);
+  // Knocked down, helped, out, and paid together.
+  const sa = a.last.room.slot, sb = b.last.room.slot, host = a.last.room.host === sa ? a : b, rest = [...Array(32).keys()].filter(i => i !== sa && i !== sb);
+  a.frames = []; b.frames = []; a.ws.send(new Uint8Array([2, 10])); b.ws.send(new Uint8Array([2, 10]));
+  await until(() => event(a, 20).length && event(b, 20).length);
+  a.ws.send(states(state(sa, 5), ...(host === a ? rest.map(i => state(i, i)) : []))); b.ws.send(states(state(sb, 6), ...(host === b ? rest.map(i => state(i, i)) : []))); await sleep(150);
+  const foe = rest.find(i => i >> 1 !== sa >> 1);
+  host.ws.send(new Uint8Array([2, 3, foe, sa, 40, 0, 0, 1, 0, 0, 0, 0, 0, 0])); await sleep(60); a.ws.send(new Uint8Array([2, 14, sa, foe, 1, 0]));
+  check('knocked down, not out', await until(() => event(b, 14).length === 1) && event(b, 14)[0][2] === sa && !event(b, 4).length);
+  const began = performance.now(); b.ws.send(new Uint8Array([2, 15, sa, sb, 1]));
+  check('help begins', await until(() => event(a, 15).some(f => f[4] === 1)));
+  for (let i = 0; i < 120 && !event(a, 16).length; i++) await sleep(50);
+  check('stands again after five seconds', event(a, 16).length === 1 && performance.now() - began > 4700);
+  const heardSoFar = a.got.length; a.ws.send(new Uint8Array([2, 4, sa, foe, 1, 0])); await sleep(300);
+  check('no points while the friend fights', !a.got.slice(heardSoFar).some(m => m.t === 'result'));
+  const last = [a.next('last'), b.next('last')]; for (const i of rest) host.ws.send(new Uint8Array([2, 4, i, 255, 0, 0]));
+  const [la] = await Promise.all(last), pay = a.last.result;
+  check('friend wins, so both win', pay.rank === 1 && pay.win === 20 && b.last.result.rank === 1 && pay.team.length === 2 && pay.team.every(p => p.a >= p.b && [ida, idb].includes(p.id)));
+  check('last match', la.rank === 1 && la.list.length === 1 && la.list[0].id === idb && la.list[0].mate);
+  // Blocked: no friend, no request, no message.
+  a.frames = []; await a.ask('block', { id: idb }, 'say'); await sleep(50); b.ws.send(bytes([2, 12, 0], 'hello')); await sleep(200);
+  check('blocked', !event(a, 12).length && !a.last.friends.list.length && !b.last.friends.list.length && a.last.friends.blocked[0].id === idb);
+  check('no request from there', (await b.ask('add', { who: String(ida) }, 'no', 'say')).t === 'no' && (await a.ask('add', { who: String(idb) }, 'no', 'say')).why.includes('Unblock'));
+  await a.ask('unblock', { id: idb }, 'say'); b.ws.send(bytes([2, 12, 0], 'hello')); check('heard again', await until(() => event(a, 12).length === 1));
+  await a.ask('add', { who: String(idb) }, 'say'); await b.ask('accept', { id: ida }, 'friends');
   a.send('lobby'); b.send('lobby'); await sleep(200);
   await a.ask('leave', {}, 'party');
   const c = await phone();
@@ -160,8 +186,8 @@ check('a lost match', r.t === 'result' && r.coins === 20 && r.titles[0] === 0 &&
 // The admin.
 check('admin needs the sign', (await fetch(base + '/admin/api/stats', { method: 'POST', body: '{}' })).status === 403);
 check('admin needs a login', (await admin('stats')).code === 401);
-check('wrong password', (await admin('login', { name: adminName, pass: 'x' })).code === 401);
-check('login', (await admin('login', { name: adminName, pass: adminPass })).code === 200);
+check('wrong key', (await admin('login_link', { key: 'x' })).code === 400);
+check('login', (await admin('login_link', { key: loginKey })).code === 200);
 const stats = await admin('stats');
 check('numbers of the server', stats.online === 2 && stats.users >= 2 && stats.system.memory > 0);
 const gems = a.last.me.diamonds;
@@ -260,6 +286,31 @@ check('app with another key', (await sendApk(6, apkOf('key two', 'x'))) === 400 
 check('app list is closed', (await fetch(`${base}/app/apps.json`)).status === 404 && (await fetch(`${base}/app/..%2Fapps.json`)).status === 404);
 await admin('app_delete', { package: app });
 check('app is gone', (await phoneSees()).status === 404 && (await fetch(`${base}/app/${appSum}.apk`)).status === 404);
+// Effects that are code.
+const code = text => admin('effect_check', { text }), PAINT = 'size=128\n--- paint\nvec4 paint(vec2 p, float t, float k) { return vec4(cMain * noise(p * 4.0 + t), k); }\n';
+check('effect is weighed', (await code(PAINT)).paint > 0);
+for (const evil of ['while (true) { }', 'for (int i = 0; i < 9; i++) { i = 0; }', 'discard;', 'for (int a = 0; a < 64; a++) { for (int b = 0; b < 64; b++) { p += sin(p); } }']) check('effect is refused: ' + evil, (await code(`--- paint\nvec4 paint(vec2 p, float t, float k) { ${evil} return vec4(1.0); }`)).code === 400);
+check('effect by a side door', (await admin('file_save', { name: 'effects/evil.txt', text: '--- paint\nvec4 paint(vec2 p, float t, float k) { while (true) { } }' })).code === 400);
+check('effect is kept', (await admin('effect_save', { id: 'fx' + tag, text: PAINT })).code === 200 && (await admin('effects')).list.some(e => e.id === 'fx' + tag));
+const wheelOld = (await admin('chests')).wheel, styled = { ...wheelOld, style: { shape: 'petals', motion: 'bounce', seconds: 99, rim: '#123456', hub: 'red', back: 'fx' + tag, box: '<b>' } };
+check('wheel with a look', (await admin('wheel_save', styled)).code === 200); await sleep(100);
+const lookNow = a.last.cfg.wheel.style;
+check('look on the phone', lookNow.shape === 'petals' && lookNow.seconds === 12 && lookNow.back === 'fx' + tag && !lookNow.hub && !lookNow.box);
+check('effect in use stays', (await admin('effect_delete', { id: 'fx' + tag })).code === 400 && (await admin('wheel_save', { ...wheelOld, style: { back: 'nothere' } })).code === 400);
+await admin('wheel_save', { ...wheelOld, style: {} }); check('effect is gone', (await admin('effect_delete', { id: 'fx' + tag })).code === 200);
+// Anti-cheat: skins that are not owned, a changed app, a clock that runs too fast.
+const points = async id => (await admin('guard')).list.find(p => p.id === id);
+a.send('look', { look: 'body=0\nwear=outfit/gold\nwear=outfit/snow\nskin=rifle:galaxy\nskin=pistol:jungle\ncharm=moon\ncharm=star\n' }); a.send('wears', { wears: 'gold' }); await sleep(150);
+const suspect = await points(ida); check('skin that is not owned', suspect?.list.some(x => x.kind === 'skin'));
+const question = a.got.find(m => m.t === 'hi').nonce, sha = t => createHash('sha256').update(t).digest('hex'), proof = (key, bits) => sha(`${question}|${key}|${bits}|ToToYo guard 1`);
+a.send('app', { key: 'ab', bits: 0, proof: 'nonsense' }); await sleep(100); check('app with a wrong answer', (await points(ida)).list.some(x => x.kind === 'app'));
+check('rules', (await admin('guard_save', { auto: 'ban', app: 'block', days: 3, keys: ['AB:'.repeat(31) + 'AB'] })).code === 200 && (await admin('guard_save', { auto: 'x', app: 'block', days: 3 })).code === 400);
+const door = await phone(); const shut = await door.ask('login', { name: B, pass: 'other-long-pass' }, 'in', 'no', 'out'); check('old app stays outside', shut.t === 'no' && shut.why.includes('too old')); door.ws.close();
+const real = await phone(); await sleep(50); const q2 = real.got.find(m => m.t === 'hi').nonce, key2 = 'ab'.repeat(32); real.send('app', { key: key2, bits: 0, proof: sha(`${q2}|${key2}|0|ToToYo guard 1`) });
+const tool = await phone(); await sleep(50); const q3 = tool.got.find(m => m.t === 'hi').nonce; tool.send('app', { key: key2, bits: 4, proof: sha(`${q3}|${key2}|4|ToToYo guard 1`) });
+check('app with a cheat tool', (await tool.ask('login', { name: B, pass: 'other-long-pass' }, 'in', 'no')).t === 'no'); tool.ws.close();
+await admin('guard_save', { auto: 'kick', app: 'note', days: 7, keys: [] });
+await admin('guard_clear', { id: ida }); check('points are gone', !(await points(ida))); real.ws.close();
 // Ban, new login, second phone.
 const c = await phone();
 const [gone, back] = await Promise.all([a.closed, c.ask('resume', { token: hello.token }, 'in', 'out')]);
@@ -268,8 +319,13 @@ await Promise.all([c.closed, admin('user_ban', { id: ida, on: true, why: 'test' 
 const d = await phone();
 check('banned', (await d.ask('login', { name: A, pass: 'my-long-pass' }, 'in', 'out', 'no')).why.includes('banned'));
 await admin('user_ban', { id: ida, on: false });
+await admin('user_ban', { id: ida, on: true, why: 'days', days: 2 });
+check('ban for days', (await d.ask('login', { name: A, pass: 'my-long-pass' }, 'in', 'out', 'no')).why.includes('2 days'));
+await admin('user_ban', { id: ida, on: false });
 check('wrong password', (await d.ask('login', { name: A, pass: 'nope nope' }, 'in', 'no')).t === 'no');
-check('login by number', (await d.ask('login', { name: String(ida), pass: 'my-long-pass' }, 'in', 'no')).t === 'in');
+const again = await d.ask('login', { name: String(ida), pass: 'my-long-pass' }, 'in', 'out', 'no');
+check('login by number', again.t === 'in');
+check('free again, without stolen skins', again.t === 'in' && !/galaxy|outfit\/gold|charm=moon/.test(again.look) && /outfit\/snow/.test(again.look) && /jungle/.test(again.look));
 check('change password', (await d.ask('password', { pass: 'my-long-pass', next: 'new-long-pass' }, 'token', 'no')).t === 'token');
 const e = await phone();
 check('old key is dead', (await e.ask('resume', { token: hello.token }, 'in', 'out')).t === 'out');

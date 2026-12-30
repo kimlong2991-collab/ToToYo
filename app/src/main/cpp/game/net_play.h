@@ -49,7 +49,7 @@ struct NetEvent {
     // Same numbers as in server/src/room.rs.
     enum Kind : uint8_t {
         kShot = 1, kThrow = 2, kHit = 3, kDown = 4, kLoot = 5, kOpen = 6, kHeal = 7, kCar = 8, kDoor = 9, kReady = 10,
-        kDance = 11, kChat = 12, kMark = 13,
+        kDance = 11, kChat = 12, kMark = 13, kKnock = 14, kHelp = 15, kUp = 16,
         kHost = 17, kWin = 19, kBegin = 20
     };
     static constexpr int kByZone = 254;
@@ -63,6 +63,8 @@ struct NetEvent {
     int a = 0;      // who did it. kDown: who is out. kCar: which one
     int b = 0;      // kHit: who was hit. kDown: by whom. kCar: who drives
     int gun = 0;
+    // kKnock is like kDown, but friends can still help. kHelp: a lies there, b helps, flags 1 begins and 0 ends.
+    // kUp: a stands again, thanks to b.
     int flags = 0;  // kDoor: a DoorState
     int id = 0;     // of loot or a door
     int amount = 0;
@@ -120,6 +122,8 @@ public:
     const std::array<Seat, kSlots>& seats() const { return seats_; }
     int humans() const;
     const std::vector<int>& dead() const { return dead_; }
+    // Who lies on the ground and can be helped: slot, and by whom.
+    const std::vector<std::pair<int, int>>& low() const { return low_; }
     bool takeRefresh() { const bool was = refreshed_; refreshed_ = false; return was; }
 
     int fighterOf(int slot) const { return slot == mySlot_ ? 0 : slot < mySlot_ ? slot + 1 : slot; }
@@ -175,6 +179,7 @@ private:
     int nextLoot_ = 0;
     std::array<Seat, kSlots> seats_;
     std::vector<int> dead_;
+    std::vector<std::pair<int, int>> low_;
     double now_ = 0.0;
     double offset_ = 0.0;
     bool timed_ = false;

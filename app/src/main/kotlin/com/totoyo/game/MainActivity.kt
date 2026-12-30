@@ -16,6 +16,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.google.androidgamesdk.GameActivity
 import java.io.File
+import java.security.MessageDigest
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -39,6 +40,7 @@ class MainActivity : GameActivity() {
     private external fun onBackPress()
     private external fun onDownloadStatus(state: Int, done: Long, total: Long, revision: Int)
     private external fun onAppUpdate(state: Int, done: Long, total: Long, text: ByteArray)
+    private external fun onAppKey(key: ByteArray)
     private external fun onScreenRate(rate: Int)
     private external fun onNetMessage(message: ByteArray)
     private external fun onNetState(state: Int, ping: Int)
@@ -50,6 +52,8 @@ class MainActivity : GameActivity() {
         drawBehindCameraCutout()
 
         onScreenRate(screenModes().maxOfOrNull { it.refreshRate }?.roundToInt() ?: 60)
+
+        onAppKey(signedBy().toByteArray())
 
         // The address of the own game server. All data and the online game come from there.
         val servers = listOf(assets.open("server.txt").bufferedReader().use { it.readText().trim() })
@@ -103,6 +107,19 @@ class MainActivity : GameActivity() {
         // Some phones show the gesture bar again right after the app opens.
         window.decorView.postDelayed(::hideSystemBars, 600)
         window.decorView.postDelayed(::hideSystemBars, 2_500)
+    }
+
+    /** The SHA-256 of the key that signed this app. The server compares it with the real one. */
+    private fun signedBy(): String = try {
+        val signature = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES).signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNATURES).signatures
+        }?.firstOrNull()
+        signature?.let { MessageDigest.getInstance("SHA-256").digest(it.toByteArray()).joinToString("") { b -> "%02x".format(b) } }.orEmpty()
+    } catch (_: PackageManager.NameNotFoundException) {
+        ""
     }
 
     // The next ones are called by C++ on the game thread.

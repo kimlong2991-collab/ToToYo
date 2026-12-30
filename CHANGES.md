@@ -1,5 +1,63 @@
 # Changes
 
+## 0.32.0 (app and server)
+
+**Team play**
+
+- Duo and squad: without health you are knocked down, not out. You can look around, but do nothing else. Red HP counts down from 100 to 0 in 45 seconds.
+- A friend comes close and touches HELP. After 5 seconds you stand again with 60 HP. Bots of your team help too, and enemies do the same for their team.
+- If nobody helps, or the last friend falls too, you are out. The kill counts for the one who knocked you down.
+- Friends still fight: you watch them. If your team wins, you win too.
+- The result shows everybody of the team: kills, points and rank, with a button to add them as friends. A team gets its points together.
+
+**Friends**
+
+- Three pages: Friends, Last match, Blocked. Buttons: INVITE, DELETE, BLOCK.
+- Last match: everybody who played with you, your team first. Only the last match is kept.
+- Blocked players cannot send requests, write or speak to you.
+
+**Settings**
+
+- "Bot players" is gone. Your rank decides how good the bots are.
+
+Apps with 0.28 to 0.31 can still play with the new one, but only the new app has the help and the new pages.
+
+**Changed files, app:** `game/match_help.cpp` (new), `game/{match,match_net,match_watch,bots,net_play,inventory,talk_screen,game,account,online,online_screens,screens,rank_screen}.cpp`, `game/{match,bots,net_play,inventory,game,online,rank}.h`, `scenes/hero_motion.{h,cpp}`, `ui/match_controls.h`, `CMakeLists.txt`, `tests/play_tests.cpp`, `app/build.gradle.kts`.
+
+**Changed files, server:** `src/{room,play,state,main}.rs`, `test/play.mjs`, `Cargo.toml`, `README.md`. **Content:** `update.txt`.
+
+## 0.31.0 (app and server)
+
+**Anti-cheat**
+
+- The server gives points for strange things: jumps, speed, flying, damage, range, rate of fire, almost only headshots, not dying, skins that are not owned, a fast clock, a changed app, cheat tools.
+- 10 points in one match throw a player out. A ban for some days after 40 points can be switched on. Points fade away.
+- New page **Anti-cheat**: players with points, what happened and when, ban for days, "It was no cheat".
+- The app looks for debuggers and known cheat tools, and answers a question of the server with its signing key. Changed apps can be kept out.
+- Skins that a player does not own are taken away by the server and not shown to anybody.
+
+**Own effects as code**
+
+- New page **Effect studio**: write GLSL code for skins, clothes, weapons, the wheel and the boxes. Live 3D view, line of the mistake, work for the phone, sliders, "Copy for an AI".
+- Ten examples: phoenix, star river, thunder, liquid gold, sakura wind, neon rain, portal, mandala, firework, holy light. Six new skins use them.
+- Lucky wheel: 4 shapes, 6 movements, own colors, seconds, effects behind it, on it and for a win.
+- Lucky boxes: chest, lantern, lotus, dragon egg, crystal; 4 ways to open; effects.
+- Apps before 0.31 do not show the new skins and styles, everything else goes on working. Old and new apps play together.
+
+**Changed files, app:** `render/live_effects.{h,cpp}` (new), `render/effects.{h,cpp}`, `render/scene_renderer.{h,cpp}`, `scenes/hero.cpp`, `core/sha256.h` (new), `platform/guard.{h,cpp}` (new), `platform/android_host.{h,cpp}`, `game/spin_style.h` (new), `game/{finishes.h,content.cpp,wheel_screen.cpp,lucky_screen.cpp,game.h,game.cpp,host.h,online.h,online.cpp,account.cpp}`, `CMakeLists.txt`, `tests/play_tests.cpp`, `MainActivity.kt`, `app/build.gradle.kts`.
+
+**Changed files, server:** `src/{effect,guard}.rs` (new), `src/{main,admin,play,room,state}.rs`, `web/{effects,studio}.js` (new), `web/{app.js,show.js,index.html,style.css}`, `web/show/`, `test/effects.mjs` (new), `test/play.mjs`, `Cargo.toml`, `README.md`, `CONTENT.md`. **Content:** `effects/` (new), `catalog.txt`, `update.txt`. **GitHub:** `android.yml`.
+
+## 0.30.2 (server only)
+
+- The admin page has no name and password any more. Log in with Telegram: only the account of the owner can come in. The page does not show who that is.
+- "Remember me for 30 days". A restart of the server does not log out any more.
+- Logins & log: all browsers that are logged in, with a button to log them out.
+- The command `totoyo` on the VPS shows a menu: status, login link, Telegram bot, restart, stop, start, live log, backups.
+- The installation and the admin page do not ask to connect Cloudflare any more. If it is connected already, it goes on working.
+
+**Changed files:** `server/src/login.rs` (new), `server/src/{admin,main,state}.rs`, `server/web/{app.js,style.css}`, `server/install.sh`, `server/test/login.mjs` (new), `server/test/play.mjs`, `.github/workflows/android.yml`, `vps-totoyo.sh`.
+
 ## 0.30.1 (app and server)
 
 - The game has one address only: `totoyo.kz.ci`. The address made of the IP is gone from the app, the server and the scripts.

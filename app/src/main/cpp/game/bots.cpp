@@ -193,6 +193,18 @@ void Bots::setDown(std::size_t i) {
     bot.sinceDown = 0.0f;
 }
 
+void Bots::layDown(std::size_t i) {
+    Bot& bot = bots_[i];
+    bot.dance = -1;
+    bot.target = -1;
+    bot.visible = false;
+    bot.why = Bot::Why::kNothing;
+    bot.way.clear();
+    bot.needsWay = false;
+    bot.helping = -1;
+    bot.rescue = false;
+}
+
 void Bots::dance(std::size_t i, int style, float since, float seconds) {
     Bot& bot = bots_[i];
     if (style != bot.dance) {
@@ -299,7 +311,7 @@ Bots::Enemy Bots::enemy(const Scene& scene, int number) const {
     }
     const Bot& bot = bots_[static_cast<std::size_t>(number - 1)];
     return {bot.body.position(), bot.eye(), bot.body.speed(),
-            bot.alive && bot.there && bot.body.travel() != Travel::kPlane};
+            bot.stands() && bot.there && bot.body.travel() != Travel::kPlane};
 }
 
 void Bots::setGoal(Bot& bot, Vec3 goal, Bot::Why why) {
@@ -316,7 +328,7 @@ void Bots::hear(Vec3 place, int by) {
         Bot& bot = bots_[i];
         const int me = static_cast<int>(i) + 1;
         const int team = by == 0 ? 0 : bots_[static_cast<std::size_t>(by - 1)].team;
-        if (!bot.alive || me == by || team == bot.team || bot.target >= 0 || !bot.armed()) {
+        if (!bot.stands() || me == by || team == bot.team || bot.target >= 0 || !bot.armed()) {
             continue;
         }
         const float distance = flat(bot.body.position(), place);
@@ -581,6 +593,17 @@ void Bots::think(const Scene& scene, std::size_t id) {
         bot.why = Bot::Why::kNothing;
     }
 
+    // A friend lies on the ground: nothing is more important, except an enemy close by.
+    if (bot.rescue && !(bot.visible && bot.target >= 0 && flat(at, bot.lastSeen) < 45.0f)) {
+        if (bot.why != Bot::Why::kRescue || flat(bot.goal, bot.rescueAt) > 1.0f) {
+            setGoal(bot, bot.rescueAt, Bot::Why::kRescue);
+        }
+        return;
+    }
+    if (bot.why == Bot::Why::kRescue && !bot.rescue) {
+        bot.why = Bot::Why::kNothing;
+    }
+
     if (bot.target >= 0) {
         const Enemy other = enemy(scene, bot.target);
         if (!other.there || bot.lostFor > kForget) {
@@ -640,7 +663,7 @@ void Bots::think(const Scene& scene, std::size_t id) {
         leader = 0;
     } else {
         for (std::size_t i = 0; i < id; ++i) {
-            if (bots_[i].alive && bots_[i].team == bot.team) {
+            if (bots_[i].stands() && bots_[i].team == bot.team) {
                 leader = static_cast<int>(i) + 1;
                 break;
             }
@@ -899,6 +922,14 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
     bot.seenFor = bot.visible ? bot.seenFor + step : std::max(0.0f, bot.seenFor - step * 0.5f);
     bot.lostFor = bot.visible ? 0.0f : bot.lostFor + step;
 
+    if (bot.helping >= 0) {
+        // Bends down to a friend.
+        input.crouch = bot.body.stance() == Stance::kStand && bot.body.speed() < 1.5f;  // not a slide
+        input.face = true;
+        input.lookYaw = bot.yaw = turned(bot.yaw, yawTo(bot.body.position(), bot.rescueAt), 7.0f * step);
+        bot.body.update(*scene.world, input, step);
+        return;
+    }
     if (bot.dance >= 0) {
         bot.danceTime += step;
         bot.danceFor -= step;
@@ -979,6 +1010,7 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
         sprint = bot.why == Bot::Why::kHide || bot.why == Bot::Why::kZone;
     } else {
         sprint = bot.why == Bot::Why::kZone || bot.why == Bot::Why::kFollow || bot.why == Bot::Why::kLoot ||
+                 (bot.why == Bot::Why::kRescue && flat(bot.rescueAt, bot.body.position()) > 7.0f) ||
                  (bot.why == Bot::Why::kWander && std::fmod(bot.clock, 11.0f) < 6.0f);
         if (bot.bag.data().magazine > 0 && bot.bag.loaded(bot.bag.current()) < bot.bag.data().magazine / 2) {
             bot.bag.startReload();
@@ -1059,7 +1091,8 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
         bot.bag.restEnergy(step * 9.0f);
     }
     if (const float landing = bot.body.takeLandingSpeed(); landing > 12.0f && scene.zone != nullptr) {
-        hurt(static_cast<int>(id) + 1, (landing - 12.0f) * 5.0f, -1, scene);
+        // A fall hurts, but it is never the end of a bot.
+        hurt(static_cast<int>(id) + 1, std::clamp(bot.bag.health() - 1.0f, 0.0f, (landing - 12.0f) * 5.0f), -1, scene);
     }
 }
 
@@ -1094,6 +1127,15 @@ void Bots::animate(Bot& bot, float step) {
         hands.shot = std::exchange(bot.shotSeen, false);
         hands.punch = std::exchange(bot.punchSeen, false);
         hands.thrown = std::exchange(bot.throwSeen, false);
+    }
+    if (bot.knock.on) {
+        hands.low = true;
+        hands.held = HeroPose::Held::kNothing;
+        hands.aiming = false;
+        hands.reload = 0.0f;
+        hands.healing = 0;
+    } else if (bot.helping >= 0) {
+        hands.healing = 1;
     }
     hands.driving = bot.driving;
     hands.dance = bot.body.stance() == Stance::kStand ? bot.dance : -1;
@@ -1141,6 +1183,17 @@ void Bots::update(const Scene& scene, float stepSeconds, std::vector<SoundCue>& 
         if (bot.joinIn > 0.0f || !bot.there) {
             bot.joinIn -= stepSeconds;
             bot.there = bot.joinIn <= 0.0f;
+            continue;
+        }
+        if (bot.knock.on) {
+            // Kneels there and waits for friends.
+            PlayerInput still;
+            still.lookYaw = bot.yaw;
+            still.crouch = bot.body.travel() == Travel::kGround && bot.body.stance() == Stance::kStand;
+            bot.body.update(*scene.world, still, std::min(stepSeconds, 0.05f));
+            if (length(bot.body.position() - hero) < 170.0f) {
+                animate(bot, stepSeconds);
+            }
             continue;
         }
         // Nobody sees the small steps of far bots, so they come together in fewer updates.

@@ -106,7 +106,7 @@ void Match::stopDance() {
 }
 
 bool Match::mayDance() const {
-    return player_.travel() == Travel::kGround && driving_ < 0 && !eliminated_ && !battle_.bag().healing();
+    return player_.travel() == Travel::kGround && driving_ < 0 && stands(0) && helps() < 0 && !battle_.bag().healing();
 }
 
 void Match::tellDance(int fighter, int amount) {

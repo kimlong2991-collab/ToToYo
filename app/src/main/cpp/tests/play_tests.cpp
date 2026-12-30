@@ -15,7 +15,10 @@
 #include <utility>
 #include <vector>
 
+// The test of the effects looks inside.
+#define private public
 #include "game/game.h"
+#undef private
 #include "tests/check.h"
 
 using namespace totoyo;
@@ -449,6 +452,303 @@ static void appUpdate(const std::string& assets, const std::string& folder) {
     CHECK(game.popup() == Popup::kNone);
 }
 
+// Effects that are code: skins, the wheel and the boxes. Also what happens with code that does not work.
+static void codeEffects(const std::string& assets, const std::string& folder) {
+    using Screen = Game::Screen;
+    TestHost host(assets, folder);
+    std::vector<std::pair<std::string, std::vector<uint8_t>>> files;
+    const std::string content = assets + "/../../../../content/";
+    const auto read = [](const std::string& path) {
+        std::ifstream file(path, std::ios::binary);
+        return std::vector<uint8_t>{std::istreambuf_iterator<char>(file), {}};
+    };
+    std::vector<std::string> names;
+    for (const auto& file : std::filesystem::directory_iterator(content + "effects")) {
+        names.push_back(file.path().stem().string());
+        files.push_back({"effects/" + names.back() + ".txt", read(file.path().string())});
+    }
+    std::vector<uint8_t> catalog = read(content + "catalog.txt");
+    const std::string more = "\n[finish]\nid=broken\nname=Broken\nquality=epic\npattern=code\neffect=broken\nmain=#30A050\n[finish]\nid=nofile\nname=No File\nquality=epic\npattern=code\neffect=nofile\n";
+    catalog.insert(catalog.end(), more.begin(), more.end());
+    files.push_back({"catalog.txt", catalog});
+    files.push_back({"effects/broken.txt", bytesOf("size=128\n--- paint\nvec4 paint(vec2 p, float t, float k) { return nonsense; }\n")});
+    makeUpdate(host.contentFolder(), 7, files);
+    host.finishDownload();
+    Game game(host);
+    CHECK(newContext() && game.createGpu());
+    Tester player(game, folder);
+    for (float t = 0.0f; t < 40.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    player.wait(0.6f);
+    CHECK(kFinishes.find("phoenixfire") < kFinishes.size() && kFinishes.find("broken") < kFinishes.size() && kFinishes.find("nofile") == kFinishes.size());
+    LiveEffects& live = game.gpu_->scene.live();
+    CHECK(!names.empty());
+    for (const std::string& name : names) {
+        const bool paints = live.picture(name, &host, {}, 0.5f) != 0;
+        if (!paints) {
+            std::fprintf(stderr, "%s does not paint\n", name.c_str());
+        }
+        CHECK(paints);
+    }
+    CHECK(live.picture("broken", &host, {}, 0.0f) == 0 && live.picture("nofile", &host, {}, 0.0f) == 0);
+    CHECK(glGetError() == GL_NO_ERROR);
+    player.tap(player.middle(), 690.0f);
+    player.wait(0.6f);
+    CHECK(game.screen() == Screen::kLobby);
+    for (const char* id : {"phoenixfire", "starriver", "thunderlord", "liquidgold", "sakurawind", "neonrain", "broken"}) {
+        game.save_.bought.insert(std::string("finish/") + id);
+        game.goTo(std::string("finish/") + id);
+        player.wait(1.2f);
+        player.picture((std::string("90-code-") + id).c_str());
+        CHECK(glGetError() == GL_NO_ERROR);
+    }
+    // The same on the clothes, and with a shot.
+    for (const char* id : {"starriver", "phoenixfire"}) {
+        game.save_.bought.insert("finish/x");
+        game.openWardrobe(Game::Wardrobe::kOutfits);
+        game.save_.skins["outfit/" + std::string(kOutfits[game.save_.wornOn(Shelf::kOutfit)].id)] = kFinishes.find(id);
+        player.wait(1.0f);
+        player.picture((std::string("91-body-") + id).c_str());
+    }
+    // Every look of the wheel and the boxes.
+    game.openWardrobe(Game::Wardrobe::kClosed);
+    host.net = NetStatus::State::kOpen;
+    player.wait(0.2f);
+    const char* wheels[] = {R"({"shape":"pie","face":"mandala","back":"portal","win":"firework","rim":"#FFE08A","deep":"#7A2A9C","hub":"#E040A0","lamp":"#58D0FF","motion":"bounce","seconds":2})",
+                            R"({"shape":"petals","back":"godrays","rim":"#FFD0E8","deep":"#8A2A5C","hub":"#FF6AA8","lamp":"#FF4A90","motion":"steps","seconds":2})",
+                            R"({"shape":"round","back":"starriver","rim":"#A8ECFF","deep":"#123A7A","hub":"#3AA0FF","lamp":"#58D0FF","motion":"back","seconds":2})",
+                            R"({"shape":"star","motion":"turbo","seconds":2})"};
+    game.online_.in_ = true;
+    game.online_.me_ = Json::parse(R"({"t":"me","id":7,"name":"Tester"})");
+    game.accountId_ = 7;
+    int n = 0;
+    for (const char* style : wheels) {
+        game.online_.cfg_ = Json::parse(std::string(R"({"t":"cfg","wheel":{"on":true,"money":"coins","one":200,"prizes":[{"k":"coins","n":50,"w":30},{"k":"diamonds","n":2,"w":16},{"k":"finish/phoenixfire","n":0,"w":2},{"k":"coins","n":150,"w":22},{"k":"finish/sakura","n":0,"w":6},{"k":"hair/flame","n":0,"w":8},{"k":"diamonds","n":20,"w":3},{"k":"finish/galaxy","n":0,"w":3}],"style":)") + style + "}}");
+        game.goTo("wheel");
+        player.wait(0.6f);
+        game.showWins(Json::parse(R"({"slot":2,"list":[{"k":"finish/phoenixfire","c":0,"f":true}]})"));
+        player.wait(0.5f);
+        player.picture((std::string("92-wheel-") + std::to_string(n)).c_str());
+        float turned = -10.0f;
+        for (int i = 0; i < 120 && game.wheelTurn_ >= 0.0f && game.wheelTurn_ < 2.1f; ++i) {
+            player.frame();
+            turned = game.wheelAt_;
+        }
+        CHECK(std::fabs(turned - game.wheelTo_) < 0.001f);
+        player.wait(1.4f);
+        player.picture((std::string("93-win-") + std::to_string(n++)).c_str());
+        game.wins_.clear();
+    }
+    n = 0;
+    for (const char* style : {R"({"box":"lantern","open":"spin","back":"godrays","win":"firework"})", R"({"box":"lotus","open":"float","face":"portal"})", R"({"box":"egg","open":"burst","back":"portal"})", R"({"box":"crystal","open":"shake","back":"starriver"})"}) {
+        game.online_.cfg_ = Json::parse(std::string(R"({"t":"cfg","boxes":[{"id":"1","name":"Secret Box","color":"#d04a78","one":300,"money":"coins","on":true,"prizes":[{"k":"coins","n":50,"w":30},{"k":"finish/thunderlord","n":0,"w":2}],"style":)") + style + "}]}");
+        game.goTo("box");
+        player.wait(0.5f);
+        game.asked_ = 4.0f;
+        player.wait(0.6f);
+        player.picture((std::string("94-box-") + std::to_string(n++)).c_str());
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+// Knocked down, helped up, out, watching friends, and winning with them. With friends lists at the end.
+static void playTeam(const std::string& assets, const std::string& folder) {
+    using Popup = Game::Popup;
+    using Screen = Game::Screen;
+    TestHost host(assets, folder);
+    host.net = NetStatus::State::kNone;
+    Game game(host);
+    CHECK(game.createGpu());
+    Tester player(game, folder);
+    const float middle = player.middle();
+    for (float t = 0.0f; t < 40.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    Match& match = game.match();
+    Vec3 open;  // a place under the sky, with free ground around
+    const auto begin = [&](int size) {
+        game.popup_ = Popup::kNone;
+        game.save_.teamSize = size;
+        game.net_.end();
+        game.go(Screen::kMatchLoading);
+        player.wait(1.0f);
+        for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+            player.wait(0.2f);
+        }
+        player.wait(0.4f);
+        match.holdWaiting(0.0f);
+        player.wait(0.1f);
+        CHECK(match.phase() == Match::Phase::kPlaying);
+        for (float x = 60.0f; x < 400.0f; x += 7.0f) {
+            const WorldMap& world = game.world();
+            bool good = true;
+            for (float dx = -4.0f; dx <= 14.0f && good; dx += 1.0f) {
+                for (float dz = -3.0f; dz <= 3.0f && good; dz += 1.0f) {
+                    const float ground = world.groundAt(x + dx, 60.0f + dz);
+                    good = ground > 0.5f && std::fabs(world.floorAt(x + dx, 60.0f + dz, 0.4f, ground + 8.0f) - ground) < 0.1f && std::fabs(ground - world.groundAt(x, 60.0f)) < 1.5f;
+                }
+            }
+            if (good) {
+                open = {x, 0.0f, 60.0f};
+                break;
+            }
+        }
+        CHECK(open.x > 0.0f);
+        match.player().placeOnGround(game.world(), open.x, open.z);
+        // Everybody down on the ground, enemies far away and few.
+        int n = 0;
+        for (Bot& bot : match.bots().list()) {
+            const float a = static_cast<float>(n++) * 0.7f;
+            if (bot.team == 0) {
+                bot.body.placeOnGround(game.world(), open.x + 4.0f + 2.0f * static_cast<float>(n), open.z);
+            } else {
+                bot.body.placeOnGround(game.world(), 30.0f + std::cos(a) * 260.0f, 60.0f + std::sin(a) * 260.0f);
+                bot.alive = n % 7 == 0;
+            }
+            bot.there = true;
+        }
+        player.wait(0.3f);
+    };
+    begin(2);
+    Bot& mate = match.bots().list()[0];
+    CHECK(mate.team == 0 && match.teamSize() == 2);
+    // No health left: down, not out. The friend comes and helps.
+    match.battle().bag().hurt(500.0f);
+    player.frame();
+    player.frame();
+    CHECK(match.knocked() && !match.finished() && match.battle().bag().health() > 95.0f);
+    const Vec3 at = match.player().position();
+    const float yaw = match.yaw();
+    player.wait(0.4f);
+    // The stick does nothing, a finger looks around.
+    const float scale = static_cast<float>(kHeight) / 900.0f;
+    player.frame({{PointerEvent::Type::kDown, 0, {260.0f * scale, 640.0f * scale}}});
+    for (int i = 1; i < 8; ++i) {
+        player.frame({{PointerEvent::Type::kMove, 0, {(260.0f + 30.0f * static_cast<float>(i)) * scale, 560.0f * scale}}});
+    }
+    player.frame({{PointerEvent::Type::kUp, 0, {470.0f * scale, 560.0f * scale}}});
+    CHECK(length(match.player().position() - at) < 0.3f && std::fabs(match.yaw() - yaw) > 0.2f);
+    player.picture("80-knocked");
+    float helped = 0.0f;
+    bool seen = false;
+    for (float t = 0.0f; t < 30.0f && match.knocked(); t += 0.1f) {
+        player.wait(0.1f);
+        helped = std::max(helped, match.knock(0).helped);
+        if (match.knock(0).helped > 2.0f && !seen) {
+            seen = true;
+            player.picture("81-helped");
+        }
+    }
+    CHECK(!match.knocked() && !match.finished() && helped > 4.5f && seen);
+    CHECK_NEAR(match.battle().bag().health(), Inventory::kHelpedHealth);
+    player.wait(0.4f);
+    player.picture("82-up-again");
+    // Now the friend lies there and the player helps.
+    match.player().placeOnGround(game.world(), open.x, open.z);
+    mate.body.placeOnGround(game.world(), open.x + 1.4f, open.z);
+    match.harm(1, 500.0f, -2, 0, 0);
+    CHECK(mate.alive && mate.knock.on);
+    player.wait(0.3f);
+    player.tap(middle, 700.0f);
+    CHECK(match.helps() == 1);
+    player.wait(1.6f);
+    player.picture("83-helping");
+    // Walking away ends it, and it begins from the start.
+    match.player().placeOnGround(game.world(), open.x + 13.0f, open.z);
+    player.wait(0.2f);
+    CHECK(match.helps() < 0 && mate.knock.on);
+    player.picture("84-friend-down");
+    match.player().placeOnGround(game.world(), mate.body.position().x - 1.2f, mate.body.position().z);
+    player.wait(0.2f);
+    player.tap(middle, 700.0f);
+    player.wait(5.0f);
+    CHECK(!mate.knock.on && mate.alive && match.helps() < 0);
+    // An enemy goes down first as well, and is out with the last one of its team.
+    int enemy = 0;
+    for (int i = 2; i < 32 && enemy == 0; ++i) {
+        const int team = match.teamOf(i);
+        for (int j = 1; j < 32; ++j) {
+            match.bots().list()[static_cast<std::size_t>(j - 1)].alive |= match.teamOf(j) == team;
+        }
+        enemy = i;
+    }
+    const int other = enemy % 2 == 0 ? enemy + 1 : enemy - 1;
+    CHECK(match.teamOf(other) == match.teamOf(enemy));
+    const int kills = match.kills();
+    match.harm(enemy, 500.0f, 0, 5, 0);
+    CHECK(match.knock(enemy).on && match.kills() == kills);
+    match.bots().list()[static_cast<std::size_t>(enemy - 1)].body.placeOnGround(game.world(), match.player().position().x + 3.0f, open.z + 1.0f);
+    match.lookTo(1.4f, -0.1f);
+    player.wait(0.3f);
+    player.picture("85-knocked-enemy");
+    match.harm(other, 500.0f, 0, 5, 0);
+    CHECK(!match.stands(enemy) && !match.lies(enemy) && !match.lies(other) && match.kills() == kills + 2);
+    // Out for good: first the friend is watched, and when the friend wins the player wins too.
+    mate.body.placeOnGround(game.world(), 200.0f, -60.0f);
+    match.battle().bag().hurt(500.0f);
+    player.wait(0.2f);
+    CHECK(match.knocked());
+    match.battle().bag().hurt(500.0f);
+    player.wait(0.2f);
+    CHECK(match.eliminated() && match.teamFights() && !match.settled());
+    player.wait(2.4f);
+    CHECK(match.watching() && match.watched() == &mate && game.reward_ < 0);
+    player.picture("86-watching-friend");
+    game.backPressed();
+    player.wait(0.4f);
+    CHECK(game.popup() == Popup::kOut && game.reward_ < 0);
+    player.picture("87-still-fights");
+    const int wins = game.save().wins;
+    player.tap(middle, 754.0f);
+    CHECK(match.watching() && match.watched() == &mate);
+    for (Bot& bot : match.bots().list()) {
+        bot.alive = bot.alive && bot.team == 0;
+    }
+    player.wait(1.0f);
+    CHECK(match.won() && match.rank() == 1 && match.settled() && match.watching());
+    player.picture("88-friend-wins");
+    player.wait(4.5f);
+    CHECK(game.popup() == Popup::kOut && game.reward_ > 0 && game.save().wins == wins + 1);
+    player.picture("88-team-won");
+
+    // A squad where all fall: the last one takes the others along.
+    begin(4);
+    for (int i = 1; i <= 3; ++i) {
+        match.harm(i, 500.0f, 10, 5, 0);
+        CHECK(match.lies(i));
+    }
+    match.battle().bag().hurt(500.0f);
+    player.wait(0.2f);
+    CHECK(match.eliminated() && match.settled() && !match.won() && match.rank() > 1);
+    CHECK(!match.lies(1) && !match.bots().list()[0].alive);
+    player.wait(2.4f);
+    CHECK(game.popup() == Popup::kOut && game.reward_ >= 0);
+    player.picture("89-team-out");
+
+    // The lists of friends, as the server sends them.
+    game.go(Screen::kLobby);
+    player.wait(1.5f);
+    host.net = NetStatus::State::kOpen;
+    host.answers = {R"({"t":"hi","nonce":"n"})", R"({"t":"cfg","tz":420,"today":20820,"season":{"number":1,"name":"Sun","first":20800,"last":20874}})", R"({"t":"in","token":"k"})",
+                    R"({"t":"me","id":7,"name":"Tester","coins":100,"diamonds":5,"owned":[],"season":1,"points":400,"best":3,"matches":3})",
+                    R"({"t":"friends","max":300,"list":[{"id":11,"name":"Dara","on":1,"points":900,"seen":1},{"id":12,"name":"Bopha","on":2,"points":300,"seen":1},{"id":13,"name":"Vanna","on":0,"points":120,"seen":1}],"asks":[],"asked":[],"blocked":[{"id":19,"name":"Rude_One","on":0,"points":20,"seen":1}]})",
+                    R"({"t":"last","at":1798000000000,"map":"forest","rank":2,"teams":16,"kills":5,"list":[{"id":11,"name":"Dara","on":1,"points":900,"kills":4,"mate":true},{"id":31,"name":"Sokha","on":1,"points":700,"kills":6},{"id":19,"name":"Rude_One","on":0,"points":20,"kills":1}]})"};
+    player.wait(0.6f);
+    CHECK(game.online_.friends().size() == 3 && game.online_.blocked().size() == 1 && game.online_.lastMatch().people.size() == 3 && game.online_.lastMatch().people[0].mate);
+    game.popup_ = Popup::kNone;
+    game.openPopup(Popup::kFriends);
+    player.wait(0.4f);
+    player.picture("95-friends");
+    game.friendPage_ = 1;
+    player.wait(0.3f);
+    player.picture("96-last-match");
+    game.friendPage_ = 2;
+    player.wait(0.3f);
+    player.picture("97-blocked");
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 // The lucky wheel, the boxes and the slides that the admin made.
 template <typename Answer>
 static void playLuck(Game& game, TestHost& host, Tester& player, const Answer& answer) {
@@ -588,8 +888,16 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     host.sent.clear();
     player.tap(-216.0f, 386.0f);
     CHECK(host.hasSent("accept"));
-    player.tap(-765.0f, 154.0f);
+    player.tap(-949.0f, 221.0f);
     CHECK(host.hasSent("invite"));
+    // Delete and block want a second touch.
+    player.tap(-660.0f, 221.0f);
+    CHECK(!host.hasSent("block"));
+    player.tap(-660.0f, 221.0f);
+    CHECK(host.hasSent(R"("id":11112222,"t":"block")"));
+    player.tap(-804.0f, 221.0f);
+    player.tap(-804.0f, 221.0f);
+    CHECK(host.hasSent("remove"));
     close();
     // Somebody else invites.
     answer({R"({"t":"invited","id":11112222,"name":"Boran"})"});
@@ -703,14 +1011,52 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     host.answers.push_back(std::string("\x02\x0D\x09\x01\x00\x08\x00\x00\x00\x08", 10));  // another team
     player.wait(0.2f);
     CHECK(std::count_if(match.marks().begin(), match.marks().end(), [](const Match::Mark& m) { return m.on; }) == (match.teamSize() > 1 ? 2 : 1));
+    // Knocked down among real players: the server says who helps, and when somebody stands again.
+    const auto told = [&](const std::string& start) { return std::any_of(host.sent.begin(), host.sent.end(), [&](const std::string& m) { return m.compare(0, start.size(), start) == 0; }); };
+    match.player().placeOnGround(game.world(), 20.0f, 40.0f);
+    host.sent.clear();
+    match.battle().bag().hurt(500.0f);
+    player.wait(0.2f);
+    CHECK(match.knocked() && told(std::string("\x02\x0E\x03", 3)) && !told(std::string("\x02\x04\x03", 3)));
+    answer({std::string("\x02\x0F\x03\x00\x01", 5)});
+    CHECK(match.knock(0).helper == 1);
+    const float rest = match.battle().bag().health();
+    player.wait(0.5f);
+    CHECK_NEAR(match.battle().bag().health(), rest);  // it stands still while somebody helps
+    answer({std::string("\x02\x10\x03\x00", 4)});
+    CHECK(!match.knocked() && match.battle().bag().health() > 50.0f);
+    // Boran lies there. His place comes from his phone, so the test puts him beside the player.
+    answer({std::string("\x02\x0E\x00\x09\x05\x00", 6)});
+    CHECK(match.lies(1));
+    match.bots().list()[0].body.placeOnGround(game.world(), match.player().position().x + 1.0f, match.player().position().z);
+    match.bots().list()[0].there = true;
+    player.frame();
+    host.sent.clear();
+    player.tap(player.middle(), 700.0f);
+    CHECK(told(std::string("\x02\x0F\x00\x03\x01", 5)) && match.helps() < 0);  // the server decides
     // The line breaks and comes back.
     host.net = NetStatus::State::kConnecting;
     player.wait(0.5f);
     CHECK(!game.online().connected() && game.screen() == Screen::kMatch);
     player.picture("71-no-connection");
     host.net = NetStatus::State::kOpen;
+    host.sent.clear();
     player.wait(0.5f);
+    CHECK(!host.hasSent("resume"));  // first the app says who it is
+    answer({R"({"t":"hi","nonce":"n2"})"});
+    player.wait(1.6f);
+    CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.find(R"("t":"app")") != std::string::npos; }));
     CHECK(host.hasSent("resume"));
+    // Out, while friends still fight. They win, and everybody sees the points of all.
+    answer({std::string("\x02\x04\x03\x09\x05\x00", 6)});
+    CHECK(match.eliminated() && match.teamFights() && !match.settled() && match.kills() == 0);
+    answer({std::string("\x02\x13\x00", 3), R"({"t":"result","room":7,"slot":3,"rank":1,"teams":8,"before":0,"after":66,"coins":300,"diamonds":5,"titles":[],"place":40,"kills":0,"win":20,"bots":0,"entry":0,"event":6,"team":[{"s":0,"k":4,"id":11112222,"n":"Boran","b":900,"a":986},{"s":1,"k":1},{"s":2,"k":0},{"s":3,"k":0,"id":20024792,"n":"dara7","b":0,"a":66}]})"});
+    CHECK(match.settled() && match.won() && match.rank() == 1);
+    game.popup_ = Popup::kNone;
+    player.wait(5.5f);
+    CHECK(game.popup() == Popup::kOut && game.teamPoints_.size() == 4 && game.rankResult_.pointsAfter == 66 && game.reward_ == 300);
+    player.wait(1.6f);
+    player.picture("72-team-points");
     // Broken messages do no harm.
     answer({"", "{", R"({"t":)", R"({"t":"me"})", R"({"t":"friends","list":7})", R"([1,2,3])", R"({"t":"nothing"})"});
     game.releaseGpu();
@@ -729,6 +1075,16 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::strcmp(argv[3], "online") == 0) {
         playOnline(argv[1], pictures);
         return finishTests("play_tests online");
+    }
+
+    if (argc > 3 && std::strcmp(argv[3], "team") == 0) {
+        playTeam(argv[1], pictures);
+        return finishTests("play_tests team");
+    }
+
+    if (argc > 3 && std::strcmp(argv[3], "effects") == 0) {
+        codeEffects(argv[1], pictures);
+        return finishTests("play_tests effects");
     }
 
     if (argc > 3 && std::strcmp(argv[3], "update") == 0) {
@@ -1039,27 +1395,25 @@ int main(int argc, char** argv) {
     player.tap(-139.0f, 49.0f);
     CHECK(game.popup() == Popup::kSettings);
     player.picture("09-settings");
-    player.tap(middle - 83.0f, 192.0f);
+    player.tap(middle - 83.0f, 217.0f);
     CHECK(game.fpsLimit() == 30);
-    player.tap(middle + 260.0f, 192.0f);
+    player.tap(middle + 260.0f, 217.0f);
     CHECK(game.fpsLimit() == 120);
     host.screenRate = 90;  // for example on another screen
     CHECK(game.fpsLimit() == 90);
     host.screenRate = 144;
-    player.tap(middle + 375.0f, 192.0f);
+    player.tap(middle + 375.0f, 217.0f);
     CHECK(game.fpsLimit() == 144 && game.save().fps == 0);
-    player.tap(middle + 337.0f, 142.0f);
+    player.tap(middle + 337.0f, 167.0f);
     CHECK(game.save().quality == 2);
-    player.tap(middle - 45.0f, 142.0f);
+    player.tap(middle - 45.0f, 167.0f);
     CHECK(game.save().quality == 3);  // finds the best by itself
-    player.tap(middle + 337.0f, 142.0f);
-    player.tap(middle - 45.0f, 242.0f);
+    player.tap(middle + 337.0f, 167.0f);
+    player.tap(middle - 45.0f, 267.0f);
     CHECK(game.save().sound == 0);
-    player.tap(middle + 337.0f, 242.0f);
+    player.tap(middle + 337.0f, 267.0f);
     CHECK(game.save().sound == 2);
-    player.tap(middle - 45.0f, 342.0f);
-    CHECK(game.save().bots == 0);
-    player.tap(middle + 337.0f, 392.0f);
+    player.tap(middle + 337.0f, 367.0f);
     CHECK(game.popup() == Popup::kSense);
     player.tap(middle - 61.0f, 223.0f);
     CHECK(game.save().sense[0] == 105);
@@ -1069,24 +1423,24 @@ int main(int argc, char** argv) {
     CHECK(game.save().sense[0] == 100);  // back to normal
     player.tap(middle + 175.0f, 815.0f);
     CHECK(game.popup() == Popup::kSettings);
-    player.tap(middle + 3.0f, 292.0f);
+    player.tap(middle + 3.0f, 317.0f);
     CHECK(!game.save().music);
-    player.tap(middle + 280.0f, 292.0f);
+    player.tap(middle + 280.0f, 317.0f);
     CHECK(game.save().music);
-    player.tap(middle + 146.0f, 542.0f);
+    player.tap(middle + 146.0f, 517.0f);
     CHECK(game.save().reloadStyle == 1);
     CHECK(game.save().aimHelp == 0 && !game.save().smartPick);
-    player.tap(middle + 337.0f, 442.0f);
-    player.tap(middle + 280.0f, 492.0f);
+    player.tap(middle + 337.0f, 417.0f);
+    player.tap(middle + 280.0f, 467.0f);
     CHECK(game.save().aimHelp == 2 && game.save().smartPick);
     CHECK(SaveData::fromText(game.save().toText()).aimHelp == 2 && SaveData::fromText(game.save().toText()).smartPick);
     player.picture("09-settings-more");
-    player.tap(middle - 45.0f, 442.0f);
-    player.tap(middle + 3.0f, 492.0f);
+    player.tap(middle - 45.0f, 417.0f);
+    player.tap(middle + 3.0f, 467.0f);
     CHECK(game.save().aimHelp == 0 && !game.save().smartPick);
 
     // Move the fire button, make it larger and more see-through.
-    player.tap(middle + 146.0f, 692.0f);
+    player.tap(middle + 146.0f, 667.0f);
     CHECK(game.popup() == Popup::kControls);
     const auto place = [&](float x, float y) {
         const float scale = static_cast<float>(kHeight) / 900.0f;
@@ -1108,7 +1462,7 @@ int main(int argc, char** argv) {
     CHECK(moved.isNormal());
     player.tap(middle + 188.0f, 301.0f);
     CHECK(game.popup() == Popup::kSettings);
-    player.tap(middle, 806.0f);
+    player.tap(middle, 781.0f);
     CHECK(game.popup() == Popup::kNone);
 
     // Team size, then search, cancel and search again until the match loads.
@@ -1454,6 +1808,9 @@ int main(int argc, char** argv) {
     // Without health the match is over. PLAY AGAIN starts a new one.
     player.keepAlive = false;
     const int coins = game.save().coins;
+    for (Bot& bot : game.match().bots().list()) {
+        bot.alive = bot.alive && bot.team != 0;  // no friends any more
+    }
     battle.bag().hurt(500.0f);
     player.wait(2.4f);
     CHECK(game.popup() == Popup::kOut);
@@ -1484,7 +1841,7 @@ int main(int argc, char** argv) {
     game.backPressed();
     player.wait(0.3f);
     CHECK(game.popup() == Popup::kOut && !game.match().watching() && game.save().coins == paid);
-    player.tap(middle + 168.0f, 754.0f);
+    player.tap(middle + 431.0f, 754.0f);
     // The first match gives a title.
     CHECK(game.popup() == Popup::kRankUp && game.save().hasTitle(0) && game.save().seasonMatches == 1);
     player.wait(2.0f);
@@ -1504,7 +1861,7 @@ int main(int argc, char** argv) {
     player.wait(0.6f);
     CHECK(!game.match().won());
     for (Bot& bot : game.match().bots().list()) {
-        bot.alive = false;
+        bot.alive = bot.alive && bot.team == 0;
     }
     player.wait(1.0f);
     CHECK(game.match().won() && game.match().rank() == 1);

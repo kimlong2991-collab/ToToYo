@@ -50,13 +50,47 @@ A thing with a mistake is left out, everything else works.
     metal=0.8
 
 - `quality`: `rare`, `epic`, `legendary` or `mythic`. It is also the chance in the Lucky Draw.
-- `pattern`: `paint` `camo` `tiger` `scales` `carbon` `metal` `marble` `galaxy` `lava` `circuit` `petals` `ice` `picture`
+- `pattern`: `paint` `camo` `tiger` `scales` `carbon` `metal` `marble` `galaxy` `lava` `circuit` `petals` `ice` `picture` `code`
+- `effect=phoenix` with `pattern=code`: the program `effects/phoenix.txt` paints it, and its lights fly around it. With another pattern only the lights are used.
+  Phones need version 0.31.0 for it; older ones do not show the skin.
 - `picture=skins/ruby.png` with `pattern=picture`: your own picture covers everything. Best 512 x 512. `size` is then how often it fits into one meter, like 2.
   Phones need version 0.26.0 for it.
 - `size`: large numbers make a finer pattern. `metal`: 0 is cloth, 1 is a mirror.
 - `dragon=1`: a dragon of light winds around the gun. It then comes only from the Lucky Draw.
 - `body=1` is the body of the QBZ Moon Lotus, `body=2` of the AK-47 Golden Naga. They also come only from the Lucky Draw.
 - `draw_only=1`: not for sale, only from the Lucky Draw.
+
+## An effect that is code
+
+The page **Effect studio** makes these files, shows them and checks them. A file is `effects/ID.txt`:
+
+    name=Water light
+    size=256
+    count=40
+    --- paint
+    const float SPEED = 1.0; // 0 to 5
+    vec4 paint(vec2 p, float t, float k) {
+        float w = cloud(p * 3.0 + vec2(0.0, t * SPEED));
+        return vec4(mix(cDark, cMain, w), smoothstep(0.6, 0.8, w) + k * 0.5);
+    }
+    --- spark
+    void spark(float n, float t, float k, inout Spark s) {
+        float life = fract(t * 0.4 + hash(n));
+        s.at = around(hash(n + 3.0) * TAU, hash(n + 7.0), 0.05 + 0.15 * life);
+        s.size = 0.06;
+        s.shape = 4.0;
+        s.color = vec4(cLight, sin(life * PI));
+    }
+
+- `paint` gives the color of a place. `p`: -1 to 1, `t`: seconds, `k`: power from 0 to 1 (a shot, the speed of the wheel, how far a prize has come out).
+  The alpha is how much it shines on a skin, and how much of it is seen on the wheel and behind boxes.
+- `spark` moves the lights, once for each `n` from 0 to `count` - 1. `s.at` meters, `s.size` meters, `s.color`, `s.turn`,
+  `s.shape`: 0 ember, 1 snow, 2 ice, 3 petal, 4 star, 5 streak. `around(angle, 0 to 1 along it, distance)` is a place around the gun, the hero or the blade.
+- `size`: 64, 128, 256 or 512 points. `count`: 1 to 160 lights. One of the two parts is enough.
+- Colors of the skin, wheel or box: `cDark` `cMain` `cLight`. Helpers: `hash` `hash2` `noise` `cloud` `turn` `rainbow` `line` `glowing` `around` `PI` `TAU`.
+- A line like `const float SPEED = 1.0; // 0 to 5` becomes a slider on the page.
+- Not allowed: `while`, `discard`, `#`, uniforms, textures, `gl_`, `main`. Loops only as `for (int i = 0; i < 8; i++)`, up to 64. Too much work is refused.
+- The code is GLSL ES 3.00. If a phone cannot run it, the skin has its main color and the game goes on.
 
 ## Clothes
 

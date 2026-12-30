@@ -18,6 +18,20 @@ namespace totoyo {
 
 enum class BotLevel { kEasy, kNormal, kHard };
 
+// Knocked down by somebody. Friends can help until the health has run out.
+struct Knock {
+    bool on = false;
+    int by = -1;       // a fighter, -1 nobody, -2 the zone
+    int gun = 0;
+    int flags = 0;     // see NetEvent
+    int helper = -1;   // the fighter who helps now
+    float helped = 0.0f;  // seconds
+    float age = 0.0f;
+    float asked = 0.0f;   // until the server is asked again
+};
+constexpr float kHelpSeconds = 5.0f;    // HELP_TIME of the server
+constexpr float kBleedSeconds = 45.0f;  // until the health of somebody who lies there is gone
+
 // One fighter that plays by itself. It uses the same body, bag and weapons as the player.
 struct Bot {
     std::string name;
@@ -36,6 +50,11 @@ struct Bot {
     bool wounded = false;    // true until the next picture
     float sinceDown = 0.0f;  // seconds since it lost all health
     int kills = 0;
+    Knock knock;
+    bool stands() const { return alive && !knock.on; }
+    int helping = -1;        // bends over this fighter
+    bool rescue = false;     // a friend lies at rescueAt
+    Vec3 rescueAt;
     float yaw = 0.0f;        // where it looks and aims
     float pitch = 0.0f;
     bool human = false;      // a real player somewhere else
@@ -56,13 +75,14 @@ struct Bot {
     // Fired a moment ago, so others can hear where it is.
     bool loud() const { return sinceShot < 1.8f; }
     bool armed() const { return bag.owns(Slot::kMain) || bag.owns(Slot::kSecond) || bag.owns(Slot::kSide); }
+    bool seesEnemy() const { return visible && target >= 0; }
     // Runs so that others can hear the steps.
     bool loudSteps() const { return body.travel() == Travel::kGround && body.speed() > 3.2f && body.stance() == Stance::kStand; }
 
 private:
     friend class Bots;
 
-    enum class Why { kNothing, kLoot, kZone, kWander, kHide, kChase, kFollow };
+    enum class Why { kNothing, kLoot, kZone, kWander, kHide, kChase, kFollow, kRescue };
     // Way to walk.
     Why why = Why::kNothing;
     Vec3 goal;
@@ -138,6 +158,8 @@ public:
     // Another phone fired with it.
     void noteShot(std::size_t i, bool melee, bool grenade);
     void setDown(std::size_t i);
+    // Knocked down: forgets what it wanted.
+    void layDown(std::size_t i);
     // style -1 ends it. The same style again only makes it longer.
     void dance(std::size_t i, int style, float since, float seconds);
     // Lets everything that somebody carried fall to the ground.

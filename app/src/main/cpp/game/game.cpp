@@ -694,10 +694,14 @@ void Game::step(float stepSeconds) {
                 popup_ = Popup::kNone;
                 reward_ = -1;
                 rankResult_ = {};
+                teamPoints_.clear();
+                resultWaits_ = false;
                 lostTime_ = 0.0f;
                 if (net_.on()) {
                     match_.startOnline(&net_);
                 } else {
+                    // The rank decides how good the bots are.
+                    save_.bots = botsForRank(rankOf(levelFor(save_.points)));
                     match_.start(host_.randomSeed(), save_.teamSize, static_cast<BotLevel>(save_.bots));
                 }
             }
@@ -923,8 +927,14 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
             openPopup(Popup::kBag);
         } else if (match_.finished() && match_.sinceFinished() > (match_.won() ? 2.6f : 1.8f) && !match_.watching() &&
                    popup_ == Popup::kNone && nextScreen_ == screen_) {
-            reward();
-            openPopup(Popup::kOut);
+            // While friends still fight, the player watches them first.
+            if (match_.settled() || !match_.watchFriends()) {
+                openPopup(Popup::kOut);
+            }
+        }
+        if (popup_ == Popup::kOut && match_.settled()) {
+            match_.toldResult();
+            reward();  // only once
         }
         // The touch that opened a menu must not press something in it.
         still = still && watched == match_.watching() && !match_.wantsPause() && !match_.wantsMap() && !match_.wantsBag() && !match_.wantsChat();
@@ -957,6 +967,9 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         governor_.update(stepSeconds, 1.0f / static_cast<float>(screen_ == Screen::kMatch ? chosen : std::min(chosen, governor_.pace(chosen))));
     }
     const int quality = automatic ? governor_.level() : save_.quality;
+    if (gpu_->sceneReady) {
+        gpu_->scene.live().step(seconds_, quality);
+    }
     if (screen_ == Screen::kLobby || screen_ == Screen::kMatch) {
         float scale = governor_.scale();
         // On a sharp screen nobody sees the difference between two and four samples, but the phone feels it.

@@ -433,6 +433,8 @@ void add(bool on) {
 
 }  // namespace
 
+const char* Effects::sparkFragment() { return kSparkFragment; }
+
 bool Effects::create() {
     if (!sparkProgram_.create(kSparkVertex, kSparkFragment) || !circleProgram_.create(kCircleVertex, kCircleFragment) ||
         !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !beamProgram_.create(kBeamVertex, kBeamFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {

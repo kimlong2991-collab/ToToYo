@@ -29,9 +29,9 @@ bool Match::mayWatch(int fighter) const {
     if (fighter < 1 || fighter > static_cast<int>(list.size()) || !useful(list[static_cast<std::size_t>(fighter - 1)])) {
         return false;
     }
-    // Real players: as long as the own team fights, only the team can be watched. Otherwise a
-    // knocked out player could tell friends where the enemies are.
-    if (net_ != nullptr && list[static_cast<std::size_t>(fighter - 1)].team != 0) {
+    // As long as the own team fights, only the team can be watched. Otherwise a player who is out could tell
+    // friends where the enemies are.
+    if (list[static_cast<std::size_t>(fighter - 1)].team != 0) {
         return std::none_of(list.begin(), list.end(), [](const Bot& bot) { return bot.team == 0 && bot.alive; });
     }
     return true;
@@ -89,6 +89,15 @@ void Match::watch() {
     }
 }
 
+bool Match::watchFriends() {
+    if (watchedOnce_ || !teamFights() || !canWatch()) {
+        return false;
+    }
+    watchedOnce_ = true;
+    watchNext(1);
+    return watching();
+}
+
 void Match::watchNext(int step) {
     const int count = static_cast<int>(bots_.list().size());
     int at = std::max(0, watched_ - 1);
@@ -124,7 +133,8 @@ void Match::updateWatching(float stepSeconds) {
         stopWatching();
         return;
     }
-    if (decided()) {
+    if (decided() || (outcome_ && !told_)) {
+        // The result of the team comes next.
         ending_ += stepSeconds;
         if (ending_ > kEnding) {
             stopWatching();
@@ -228,7 +238,7 @@ void Match::drawWatching(Ui& ui, const MatchModels& models) const {
     draw.glow(card, Color{0, 4, 20, 120}, 26.0f, 10.0f);
     draw.panel(card, {dark, dark, (bot.team == 0 ? colors::kGreen : colors::kLine).withAlpha(0.9f), 2.5f, 10.0f, 0.0f});
     const bool ender = watched_ == ender_.fighter;
-    ui.label(bot.team == 0 ? "WATCHING YOUR TEAM" : ender ? "WATCHING WHO KNOCKED YOU OUT" : "WATCHING", card.x + 22.0f, card.y + 22.0f, 17.0f,
+    ui.label(bot.team == 0 && bot.knock.on ? "YOUR FRIEND IS DOWN" : bot.team == 0 ? "WATCHING YOUR TEAM" : ender ? "WATCHING WHO KNOCKED YOU OUT" : "WATCHING", card.x + 22.0f, card.y + 22.0f, 17.0f,
              ender ? rgb(0xFF9A80) : colors::kSoft);
     ui.label(bot.name, card.x + 22.0f, card.y + 54.0f, 34.0f, colors::kWhite, Align::kLeft, Face::kTitle);
     const int gun = bot.bag.gun();
@@ -236,14 +246,14 @@ void Match::drawWatching(Ui& ui, const MatchModels& models) const {
     ui.label(gunOf(gun).name, card.right() - 130.0f, card.y + 104.0f, 17.0f, colors::kSoft, Align::kCenter);
     draw.art(Art::kKnockout, card.right() - 58.0f, card.y + 40.0f, 46.0f);
     ui.label(std::to_string(bot.kills), card.right() - 58.0f, card.y + 84.0f, 30.0f, colors::kWhite, Align::kCenter, Face::kTitle);
-    const float health = bot.alive ? std::clamp(bot.bag.health() / Inventory::kFullHealth, 0.0f, 1.0f) : 0.0f;
+    const float health = bot.alive ? std::clamp(bot.bag.health() / (bot.knock.on ? Inventory::kLowHealth : Inventory::kFullHealth), 0.0f, 1.0f) : 0.0f;
     const Rect bar{card.x + 22.0f, card.y + 86.0f, 308.0f, 18.0f};
     draw.panel(bar.grown(2.5f), {Color{0, 0, 0, 170}, Color{0, 0, 0, 170}, colors::kWhite.withAlpha(0.5f), 1.5f, 5.0f, 0.0f});
     if (health > 0.01f) {
-        const bool weak = health < 0.3f;
+        const bool weak = health < 0.3f || bot.knock.on;
         draw.panel({bar.x, bar.y, bar.w * health, bar.h}, {weak ? rgb(0xFF8A70) : rgb(0xF4FFF6), weak ? rgb(0xE5202B) : rgb(0x7FE6A2), {}, 0.0f, 3.5f, 0.0f});
     }
-    ui.label(bot.alive ? std::to_string(static_cast<int>(std::ceil(bot.bag.health()))) + " / " + std::to_string(static_cast<int>(Inventory::kFullHealth)) : "KNOCKED OUT",
+    ui.label(bot.alive && bot.knock.on ? "WAITS FOR HELP" : bot.alive ? std::to_string(static_cast<int>(std::ceil(bot.bag.health()))) + " / " + std::to_string(static_cast<int>(Inventory::kFullHealth)) : "KNOCKED OUT",
              bar.centerX(), bar.centerY(), 16.0f, health > 0.5f ? colors::kInk : colors::kWhite, Align::kCenter, Face::kTitle);
 
     for (const MatchControls::Button& button : controls_.buttons()) {
@@ -271,7 +281,7 @@ void Match::drawWatching(Ui& ui, const MatchModels& models) const {
     if (decided()) {
         const auto& list = bots_.list();
         const auto last = std::find_if(list.begin(), list.end(), [](const Bot& b) { return b.alive; });
-        ui.title(last != list.end() ? last->name + " WINS!" : "The match is over", middle, 250.0f, 60.0f, colors::kGoldLight);
+        ui.title(teamWon_ ? "YOUR TEAM WINS!" : last != list.end() ? last->name + " WINS!" : "The match is over", middle, 250.0f, 60.0f, colors::kGoldLight);
     }
 }
 

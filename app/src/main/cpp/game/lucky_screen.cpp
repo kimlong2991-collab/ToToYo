@@ -6,6 +6,7 @@
 #include "core/number_text.h"
 #include "game/game.h"
 #include "game/shine.h"
+#include "game/spin_style.h"
 #include "scenes/props.h"
 
 namespace totoyo {
@@ -307,6 +308,14 @@ void Game::drawWins(Ui& ui) {
     } else {
         const float since = luckyTime_ - kFallSeconds;
         const float open = smooth(since * 1.6f);
+        const Json& cfg = online_.cfg();
+        const auto& boxes = cfg["boxes"].list();
+        const std::string effect = luckyPage_ == LuckyPage::kWheel  ? cfg["wheel"]["style"]["win"].text()
+                                   : luckyPage_ == LuckyPage::kBoxes && !boxes.empty() ? boxes[static_cast<std::size_t>(std::clamp(box_, 0, static_cast<int>(boxes.size()) - 1))]["style"]["win"].text()
+                                                                                        : std::string();
+        // The power runs from 0 to 1 while the prize comes out.
+        const float side = std::max(width, high) * 1.05f;
+        paintEffect(ui, effect, &wins_, {x - side * 0.5f, y - side * 0.5f, side, side}, mix(light, rgb(0x120A34), 0.2f), mix(light, colors::kWhite, 0.4f), std::min(1.0f, since * 0.5f), open, false);
         seal(draw, x, y, 180.0f + 200.0f * open, seconds_ * 0.3f, mix(light, colors::kWhite, 0.3f).withAlpha(0.45f));
         rays(draw, x, y, 30.0f, 980.0f * open, 24, seconds_ * 0.08f, light.withAlpha(0.36f));
         for (int i = 0; i < 60; ++i) {

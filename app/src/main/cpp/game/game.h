@@ -195,6 +195,8 @@ private:
     // In lucky_screen.cpp.
     void drawLucky(Ui& ui);
     void drawWheel(Ui& ui);
+    // An effect from the admin page in a part of the screen. who: anything that is always the same for this place.
+    void paintEffect(Ui& ui, const std::string& name, const void* who, Rect where, Color main, Color light, float power, float opacity, bool round);
     void drawBoxes(Ui& ui);
     void drawPurse(Ui& ui, const char* title, bool gems);
     void drawChances(Ui& ui, const Json& prizes, Rect area);
@@ -332,6 +334,22 @@ private:
     float homeDanceTime_ = 0.0f;
     Match match_{world_, waitingWorld_};
     RankResult rankResult_;
+    // What the server says about everybody in the team.
+    struct TeamPoints {
+        int slot = 0;
+        int id = 0;
+        int kills = 0;
+        int before = -1;
+        int after = -1;
+    };
+    std::vector<TeamPoints> teamPoints_;
+    void drawTeamResult(Ui& ui, Rect box);
+    int friendPage_ = 0;  // 0 friends, 1 the last match, 2 blocked
+    void drawLastMatch(Ui& ui, Rect area);
+    void drawBlocked(Ui& ui, Rect area);
+    void personRow(Ui& ui, const Online::Person& p, Rect r, const std::string& note);
+    // A button that wants a second touch. True after that one.
+    bool sureButton(Ui& ui, const std::string& name, const char* text, Rect rect, float size);
     float rankTime_ = 0.0f;    // when its show began
     bool rankFlash_ = false;
     Screen afterRank_ = Screen::kLobby;

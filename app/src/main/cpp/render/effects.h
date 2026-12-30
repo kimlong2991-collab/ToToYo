@@ -51,12 +51,16 @@ struct DragonLight {
 class Effects {
 public:
     bool create();
+    // The shapes of small lights. Effects from the admin page use the same ones.
+    static const char* sparkFragment();
     void destroy();
     void camera(const Mat4& viewProjection, Vec3 eye, float pixelsPerRadian) {
         viewProjection_ = viewProjection;
         eye_ = eye;
         pixels_ = pixelsPerRadian;
     }
+
+    float pixels() const { return pixels_; }
 
     // All sparks together are one draw.
     void sparks(const std::vector<Spark>& list);

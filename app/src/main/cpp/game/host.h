@@ -79,6 +79,12 @@ public:
     // Everything that came since the last call.
     virtual std::vector<std::string> netTake() { return {}; }
 
+    // For the anti-cheat of the server: the key that signed this app, and what guard.h has found in it.
+    virtual std::string appKey() const { return {}; }
+    virtual int guardBits() const { return 0; }
+    // Milliseconds of a clock that only goes forward.
+    virtual int64_t clock() const { return 0; }
+
     // The microphone records only between setMic(true) and setMic(false).
     virtual void setMic(bool) {}
     virtual MicState micState() const { return MicState::kOff; }

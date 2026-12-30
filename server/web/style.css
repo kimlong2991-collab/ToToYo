@@ -24,7 +24,7 @@ nav a { display: flex; gap: 10px; align-items: center; padding: 7px 10px; border
 .bar { display: none; }
 main { padding: 22px 26px 90px; min-width: 0; max-width: 1240px; }
 .head { display: flex; gap: 10px; align-items: center; justify-content: space-between; margin-bottom: 14px; flex-wrap: wrap; }
-.tabs { display: flex; gap: 4px; background: #0b1230; border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 14px; max-width: 460px; } .tabs a { flex: 1; text-align: center; padding: 7px 6px; border-radius: 9px; color: var(--soft); text-decoration: none; font-size: 13px; white-space: nowrap; } .tabs a.on { background: var(--gold); color: var(--ink); font-weight: 700; }
+.tabs { display: flex; gap: 4px; background: #0b1230; border: 1px solid var(--line); border-radius: 12px; padding: 4px; margin-bottom: 14px; max-width: 460px; overflow-x: auto; scrollbar-width: none; } .tabs a { flex: 1 0 auto; text-align: center; padding: 7px 6px; border-radius: 9px; color: var(--soft); text-decoration: none; font-size: 13px; white-space: nowrap; } .tabs a.on { background: var(--gold); color: var(--ink); font-weight: 700; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--round); padding: 14px; margin-bottom: 12px; min-width: 0; }
 .hero { position: relative; overflow: hidden; border-radius: 18px; padding: 18px; min-height: 116px; margin-bottom: 12px; background: linear-gradient(120deg, #2a3a86, #7a3f8e 62%, #ff9d6c); } .hero h1 { font-size: 26px; font-weight: 900; font-style: italic; } .hero p { margin: 2px 0 0; max-width: 56%; color: #e8e6ff; } .hero > :not(svg) { position: relative; } .hero .towers { position: absolute; right: -6px; bottom: 0; width: min(62%, 420px); fill: #161a44; }
 .quick { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; margin-bottom: 14px; } .quick a { display: grid; justify-items: center; gap: 6px; padding: 12px 4px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; color: var(--text); text-decoration: none; font-size: 12px; text-align: center; } .quick a:hover { border-color: var(--gold); } .quick .sign { color: var(--gold); width: 23px; height: 23px; } .quick.wide { grid-template-columns: repeat(auto-fill, minmax(98px, 1fr)); }
@@ -79,3 +79,14 @@ svg.chart { width: 100%; height: 130px; display: block; } canvas.map { width: 10
 .track i { display: block; height: 100%; width: 0; border-radius: 9px; background: repeating-linear-gradient(115deg, #ffffff33 0 14px, transparent 14px 28px), linear-gradient(90deg, #2e8cff, #86f6ff); background-size: 62px 100%, 100% 100%; transition: width .25s; animation: flow .8s linear infinite; }
 @keyframes flow { to { background-position: 62px 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) { .track i { animation: none; } }
+/* Login with Telegram. */
+.login .telegram, .login a.button { display: flex; gap: 10px; align-items: center; justify-content: center; min-height: 50px; font-size: 16px; }
+.login .telegram { background: #2aa3e8; color: #fff; border-color: #6cc6f5; }
+.login a.button { border: 1px solid #2aa3e8; border-radius: 12px; color: #8fd4ff; text-decoration: none; }
+.login .sign { width: 22px; height: 22px; } .login p { margin: 0; }
+.code6 { font-size: 30px; text-align: center; letter-spacing: .28em; font-variant-numeric: tabular-nums; }
+.login .plain { background: none; border: 0; color: var(--soft, #93a1c4); }
+/* Wheel, boxes and effects that move. */
+.spin { width: 100%; border-radius: 14px; display: block; background: #0b1230; } .spinview { position: relative; margin-bottom: 12px; } .spinview button { position: absolute; right: 10px; bottom: 10px; }
+.row > .spin { width: 128px; height: 128px; flex: none; } .looks .pick canvas { width: 100%; aspect-ratio: 1; border-radius: 10px; } .onlylights { aspect-ratio: 1; display: grid; place-items: center; font-size: 54px; color: var(--gold); background: #0b1230; border-radius: 10px; } .two > *, .two .card > * { min-width: 0; max-width: 100%; }
+textarea.code[hidden] { display: none; } input[type=range] { width: 100%; accent-color: var(--gold); }

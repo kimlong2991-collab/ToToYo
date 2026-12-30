@@ -310,6 +310,11 @@ void Game::drawRank(Ui& ui) {
 // The part of the match result that shows the points.
 void Game::drawRankChange(Ui& ui, Rect box) {
     const RankResult& r = rankResult_;
+    if (screen_ == Screen::kMatch && match_.finished() && !match_.settled()) {
+        ui.glass(box, 0.0f, colors::kGreen.withAlpha(0.5f));
+        ui.label("Points come when your team is out or has won.", box.centerX(), box.centerY(), 25.0f, colors::kSoft, Align::kCenter);
+        return;
+    }
     if (resultWaits_) {
         ui.glass(box, 0.0f, colors::kSoft.withAlpha(0.5f));
         ui.label(online_.connected() ? "The server counts your points..." : "No connection. Your points come when you are online again.", box.centerX(), box.centerY(), 25.0f, colors::kSoft, Align::kCenter);

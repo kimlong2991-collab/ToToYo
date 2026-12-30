@@ -376,7 +376,7 @@ bool Inventory::useGrenade() {
 
 bool Inventory::canHeal(Loot with) const {
     const bool needed = health_ < kFullHealth || (with == Loot::kDrink && energy_ < kFullEnergy);
-    return (with == Loot::kMedkit || with == Loot::kDrink) && count(with) > 0 && needed && !healing() &&
+    return (with == Loot::kMedkit || with == Loot::kDrink) && count(with) > 0 && needed && !low_ && !healing() &&
            !reloading();
 }
 

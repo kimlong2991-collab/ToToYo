@@ -42,11 +42,12 @@ jobs:
           for name in $(cat ../app/src/main/assets/needed.txt); do
             mkdir -p "$TOTOYO_DATA/shipped/$(dirname "$name")"; printf '\211PNG test data %s' "$name" > "$TOTOYO_DATA/shipped/$name"
           done
-          echo test-password-1 | target/release/totoyo-server admin boss
           target/release/totoyo-server run &
           for _ in $(seq 20); do curl -fs http://127.0.0.1:7788/health && break; sleep 0.5; done
           node -e 'if (typeof WebSocket === "undefined") process.exit(1)' || { echo "::notice::This Node has no WebSocket, the play test is left out"; exit 0; }
-          node test/play.mjs http://127.0.0.1:7788 boss test-password-1
+          node test/play.mjs http://127.0.0.1:7788 "$(target/release/totoyo-server login)"
+          node test/login.mjs target/release/totoyo-server
+          node test/effects.mjs ../app/src/main/cpp
 
   test:
     name: C++ tests

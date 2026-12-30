@@ -102,6 +102,12 @@ std::string NetEvent::write() const {
             put8(&to, gun);
             putPlace(&to, place);
             break;
+        case kHelp:
+            put8(&to, a);
+            put8(&to, b);
+            put8(&to, flags);
+            break;
+        case kKnock:
         case kDown:
             put8(&to, a);
             put8(&to, b);
@@ -192,6 +198,16 @@ bool NetEvent::read(const uint8_t* data, std::size_t size, NetEvent* to) {
             e.gun = gunIn(b[5]);
             e.place = readPlace(b + 6);
             break;
+        case kHelp:
+        case kUp:
+            if (!has(e.kind == kHelp ? 3 : 2) || b[0] >= kSlots || b[1] >= kSlots) {
+                return false;
+            }
+            e.a = b[0];
+            e.b = b[1];
+            e.flags = e.kind == kHelp ? b[2] : 0;
+            break;
+        case kKnock:
         case kDown:
             if (!has(4) || b[0] >= kSlots) {
                 return false;
@@ -314,6 +330,10 @@ void NetPlay::refresh(const Json& room) {
     dead_.clear();
     for (const Json& slot : room["dead"].list()) {
         dead_.push_back(slot.number());
+    }
+    low_.clear();
+    for (const Json& who : room["low"].list()) {
+        low_.emplace_back(who["s"].number(), who["by"].number());
     }
     refreshed_ = true;
 }

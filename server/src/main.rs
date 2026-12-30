@@ -6,7 +6,10 @@ mod admin;
 mod app;
 mod content;
 mod crypt;
+mod effect;
+mod guard;
 mod json;
+mod login;
 mod play;
 mod rank;
 mod room;
@@ -90,7 +93,9 @@ fn play_socket(shared: &Shared, mut request: Request) -> io::Result<()> {
         let mut s = locked(shared);
         s.next += 1;
         link = s.next;
-        s.links.insert(link, Link { tx: tx.clone(), stream: Some(stream), user: None, in_match: false, ip: ip.clone(), ping: 0, chair: chair.clone(), wears: String::new() });
+        let nonce = crypt::random_hex(16);
+        s.links.insert(link, Link { tx: tx.clone(), stream: Some(stream), user: None, in_match: false, ip: ip.clone(), ping: 0, chair: chair.clone(), wears: String::new(), nonce: nonce.clone(), app: guard::App::Silent, clock: Default::default() });
+        s.send_link(link, &J::obj().with("t", "hi").with("nonce", nonce));
         s.send_link(link, &play::cfg_message(&s));
         let n = s.links.len();
         s.send_link(link, &J::obj().with("t", "n").with("n", n));
@@ -218,15 +223,19 @@ fn matches(shared: Shared) {
         thread::sleep(Duration::from_millis(66));
         let rooms = locked(&shared).rooms.clone();
         for shared_room in rooms {
-            let (done, over) = {
+            let (done, over, marks, facts) = {
                 let mut r = room::open(&shared_room);
                 let done = r.tick();
-                (done, r.over)
+                let facts = if done.is_empty() { None } else { Some(play::Facts::of(&r, &done)) };
+                (done, r.over, std::mem::take(&mut r.marks), facts)
             };
-            if !done.is_empty() || over {
+            if !done.is_empty() || over || !marks.is_empty() {
                 let mut s = locked(&shared);
-                for d in done {
-                    play::match_over(&mut s, d);
+                for m in marks {
+                    guard::note(&mut s, m);
+                }
+                if let Some(facts) = facts {
+                    play::match_over(&mut s, done, facts);
                 }
                 if over {
                     play::close_room(&mut s, &shared_room);
@@ -261,7 +270,8 @@ fn clock(shared: Shared) {
                 }
                 s.tries.retain(|_, l| l.back().map_or(false, |t| at - *t < state::DAY));
                 s.invites.retain(|_, t| *t > at);
-                s.admins.retain(|_, a| a.1 > at);
+                login::clean(&mut s);
+                guard::clean(&mut s);
                 let old: Vec<String> = s.db.starting("l/").iter().map(|l| format!("l/{}", l.0)).collect();
                 for key in old.iter().take(old.len().saturating_sub(3000)) {
                     s.db.delete(key);
@@ -291,20 +301,25 @@ fn main() -> io::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let data = data_folder();
     std::fs::create_dir_all(&data)?;
-    if args.first().map(|a| &a[..]) == Some("admin") && args.len() == 2 {
-        let mut password = String::new();
-        io::stdin().read_line(&mut password)?;
-        return match admin::make(&data, &args[1], password.trim_end_matches(|c| c == '\r' || c == '\n')) {
-            Ok(()) => Ok(println!("Admin {} is ready", args[1])),
-            Err(why) => {
-                eprintln!("{}", why);
-                std::process::exit(1);
-            }
-        };
-    }
-    if args.first().map(|a| &a[..]) != Some("run") {
-        eprintln!("totoyo-server run\ntotoyo-server admin NAME   (the password comes from the input)");
-        std::process::exit(2);
+    let done = |result: Result<String, String>| match result {
+        Ok(text) => println!("{}", text),
+        Err(why) => {
+            eprintln!("{}", why);
+            std::process::exit(1);
+        }
+    };
+    match (args.first().map(|a| &a[..]), args.len()) {
+        (Some("run"), 1) => {}
+        (Some("telegram"), 2) => {
+            let mut token = String::new();
+            io::stdin().read_line(&mut token)?;
+            return Ok(done(login::set_up(&data, &args[1], token.trim())));
+        }
+        (Some("login"), 1) => return Ok(done(login::make_link(&data))),
+        _ => {
+            eprintln!("totoyo-server run\ntotoyo-server telegram USERNAME   (the token of the bot comes from the input)\ntotoyo-server login              a key for one login");
+            std::process::exit(2);
+        }
     }
     let db = store::Db::open(&data.join("game.db"))?;
     let content = content::Content::open(&data)?;
@@ -324,6 +339,7 @@ fn main() -> io::Result<()> {
             }
         }
     }
+    login::begin(&shared, &data);
     let listen = std::env::var("TOTOYO_LISTEN").unwrap_or_else(|_| "127.0.0.1:7788".into());
     let listener = TcpListener::bind(&listen)?;
     println!("Listening on {}", listen);

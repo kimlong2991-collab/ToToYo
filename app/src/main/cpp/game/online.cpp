@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <fstream>
 
+#include "core/sha256.h"
+
 namespace totoyo {
 
 Online::Online(Host& host) : host_(host) {
@@ -22,7 +24,7 @@ void Online::saveToken(const std::string& token) {
 }
 
 Online::Person Online::person(const Json& j) {
-    return {j["id"].number(), j["name"].text(), j["on"].number(), j["points"].number(), j["seen"].large(), j["common"].number()};
+    return {j["id"].number(), j["name"].text(), j["on"].number(), j["points"].number(), j["seen"].large(), j["common"].number(), j["kills"].number(), j["mate"].yes()};
 }
 
 std::vector<Online::Person> Online::persons(const Json& j) {
@@ -55,6 +57,8 @@ void Online::logout() {
     asked_.clear();
     party_.clear();
     suggested_.clear();
+    blocked_.clear();
+    last_ = {};
     orders_.clear();
 }
 
@@ -73,14 +77,49 @@ bool Online::take(Json* message) {
     return true;
 }
 
-void Online::step() {
+void Online::resume() {
+    resumed_ = true;
+    if (!token_.empty()) {
+        waiting_ = send(Json::object().set("t", "resume").set("token", token_));
+    }
+}
+
+// The answer to the question of the server, see server/src/guard.rs.
+void Online::sayWhoWeAre() {
+    if (nonce_.empty()) {
+        return;
+    }
+    const std::string key = host_.appKey();
+    sentBits_ = host_.guardBits();
+    const std::string proof = sha256(nonce_ + "|" + key + "|" + std::to_string(sentBits_) + "|ToToYo guard 1");
+    send(Json::object().set("t", "app").set("key", key).set("bits", sentBits_).set("proof", proof));
+}
+
+void Online::step(float seconds) {
     const bool open = host_.netStatus().state == NetStatus::State::kOpen;
     if (open != open_) {
         open_ = open;
         in_ = waiting_ = false;
         party_.clear();
-        if (open && !token_.empty()) {
-            waiting_ = send(Json::object().set("t", "resume").set("token", token_));
+        resumed_ = !open;
+        nonce_.clear();
+        openTime_ = clockTime_ = 0.0f;
+    }
+    if (open) {
+        // The server asks first who speaks ("hi"), then comes "cfg". An older server says nothing, or only "cfg".
+        openTime_ += seconds;
+        if (!resumed_ && openTime_ > 1.5f) {
+            resume();
+        }
+        clockTime_ += seconds;
+        if (clockTime_ > 15.0f && in_) {
+            clockTime_ = 0.0f;
+            if (const int64_t now = host_.clock(); now > 0) {
+                send(Json::object().set("t", "clock").set("c", static_cast<int>(now % 2000000000)));
+            }
+            if (host_.guardBits() != sentBits_) {
+                sayWhoWeAre();
+            }
         }
     }
     for (std::string& text : host_.netTake()) {
@@ -92,8 +131,16 @@ void Online::step() {
         }
         Json m = Json::parse(text);
         const std::string& kind = m["t"].text();
+        if (kind == "hi") {
+            nonce_ = m["nonce"].text();
+            sayWhoWeAre();
+            continue;
+        }
         if (kind == "cfg") {
             cfg_ = m;
+            if (!resumed_) {
+                resume();
+            }
         } else if (kind == "n") {
             people_ = m["n"].number();
             continue;
@@ -122,6 +169,7 @@ void Online::step() {
             friends_ = persons(m["list"]);
             asks_ = persons(m["asks"]);
             asked_ = persons(m["asked"]);
+            blocked_ = persons(m["blocked"]);
             mostFriends_ = m["max"].number();
             continue;
         } else if (kind == "friend") {
@@ -134,6 +182,9 @@ void Online::step() {
         } else if (kind == "party") {
             party_ = persons(m["list"]);
             partyLeader_ = m["leader"].number();
+            continue;
+        } else if (kind == "last") {
+            last_ = {m["at"].large(), m["map"].text(), m["rank"].number(), m["teams"].number(), m["kills"].number(), persons(m["list"])};
             continue;
         } else if (kind == "suggest") {
             suggested_ = persons(m["list"]);

@@ -42,6 +42,9 @@ public:
     NetStatus netStatus() const override;
     bool netSend(const std::string& message) override;
     std::vector<std::string> netTake() override;
+    std::string appKey() const override;
+    int guardBits() const override;
+    int64_t clock() const override;
     void setMic(bool on) override;
     MicState micState() const override { return micState_; }
     void micTake(std::vector<int16_t>* to, int* rate) override;

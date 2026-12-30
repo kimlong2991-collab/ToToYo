@@ -131,23 +131,18 @@ void Match::happened(const NetEvent& e) {
             const int by = e.b < NetPlay::kSlots ? net_->fighterOf(e.b) : -1;
             const std::string name = by >= 0 ? nameOf(by) : e.b == NetEvent::kByZone ? "Zone" : e.b == NetEvent::kByLeft ? "Left" : "";
             if (who == 0) {
-                // The server took this player out.
+                // The server took this player out, for example because no friend is left who could help.
                 if (!finished()) {
-                    endedBy_ = by > 0 ? nameOf(by) : "";
-                    Hit hit;
-                    hit.gun = e.gun;
-                    hit.head = (e.flags & NetEvent::kHead) != 0;
-                    hit.grenade = (e.flags & NetEvent::kGrenade) != 0;
-                    hit.vehicle = (e.flags & NetEvent::kVehicle) != 0;
-                    rememberEnder(by, hit);
-                    feed_.push_back({name, "You", Icon::kRifle, 2, 0.0f});
-                    finish(false);
+                    playerOut(by > 0 ? by : e.b == NetEvent::kByZone ? -2 : -1, e.gun, e.flags, false);
                 }
                 break;
             }
             Bot* b = bot(who);
             if (b == nullptr || !b->alive) {
                 break;
+            }
+            if (!b->remote) {
+                Bots::leaveThings(b->bag, b->body.position(), here(), battle_);
             }
             bots_.setDown(static_cast<std::size_t>(who - 1));
             const Vec3 place = b->body.position() + Vec3{0.0f, 1.0f, 0.0f};
@@ -159,6 +154,9 @@ void Match::happened(const NetEvent& e) {
             feed_.push_back({name, b->name, iconFor(e.gun, (e.flags & NetEvent::kGrenade) != 0, (e.flags & NetEvent::kVehicle) != 0), by == 0 ? 1 : 0, 0.0f, (e.flags & NetEvent::kHead) != 0});
             break;
         }
+        case NetEvent::kKnock:
+        case NetEvent::kHelp:
+        case NetEvent::kUp: takeKnock(e); break;
         case NetEvent::kDance:
             if (Bot* b = bot(who); b != nullptr && b->remote && b->alive) {
                 bots_.dance(static_cast<std::size_t>(who - 1), std::min(e.amount, static_cast<int>(kDanceCount)) - 1, 0.0f, 9.0f);
@@ -197,6 +195,7 @@ void Match::happened(const NetEvent& e) {
             }
             break;
         case NetEvent::kWin:
+            // Counted in the seats of the server, where the own team is not always the first.
             winner_ = net_->teamOf(e.a * net_->teamSize()) == 0;
             overForAll_ = true;
             break;
@@ -258,6 +257,9 @@ void Match::refreshSeats() {
             bots_.setDown(static_cast<std::size_t>(fighter - 1));
         }
     }
+    if (phase_ == Phase::kPlaying) {
+        refreshKnocks();
+    }
     setOwners();
 }
 
@@ -278,7 +280,8 @@ NetRecord Match::recordOf(int fighter) const {
     r.aiming = bot != nullptr ? bot->pose.ready > 0.5f : pose_.ready > 0.5f;
     r.there = bot == nullptr || bot->there;
     r.reloading = bag.reloading();
-    r.healing = !bag.healing() ? 0 : bag.healingWith() == Loot::kMedkit ? 1 : 2;
+    const bool helps = bot != nullptr ? bot->helping >= 0 : this->helps() >= 0;
+    r.healing = helps ? 1 : !bag.healing() ? 0 : bag.healingWith() == Loot::kMedkit ? 1 : 2;
     r.pack = bag.packLevel();
     r.held = bag.current();
     r.gun = bag.gun();

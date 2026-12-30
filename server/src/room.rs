@@ -6,6 +6,7 @@
 //!   2 event:  kind, then what belongs to it, numbers with the low byte first
 //!   3 voice:  who may hear it (0 the team, 1 all), a counter, then sound of 60 milliseconds. The others get the
 //!     slot of the speaker after the first number. Nothing of it is kept.
+use crate::guard::{self, Mark};
 use crate::crypt;
 use crate::json::J;
 use crate::rank::{self, Report};
@@ -20,6 +21,10 @@ pub const RECORD: usize = 21;
 pub const WAIT: i64 = 25_000;
 const GRACE: i64 = 25_000; // for a phone that lost its connection
 const PROTOCOL: i64 = 1;
+const HELP_TIME: i64 = 5_000; // so long somebody has to be helped, kHelpSeconds of the app
+const HELP_REACH: f32 = 4.5; // meters, a little more than in the app
+const LONGEST_KNOCK: i64 = 110_000; // the phone lets the health run out much earlier
+const SPRINT: f32 = 10.2; // meters in a second, kSprintSpeed of the app
 const ALL: u8 = 1; // 0: only the team
 const LONGEST_CHAT: usize = 90;
 const LONGEST_VOICE: usize = 520;
@@ -40,6 +45,9 @@ pub mod event {
     pub const DANCE: u8 = 11;
     pub const CHAT: u8 = 12;
     pub const MARK: u8 = 13;
+    pub const KNOCK: u8 = 14; // like DOWN, but friends can still help
+    pub const HELP: u8 = 15; // who lies there, who helps, 1 begins, 0 ends
+    pub const UP: u8 = 16; // who stands again, thanks to whom
     pub const HOST: u8 = 17;
     pub const WIN: u8 = 19;
     pub const BEGIN: u8 = 20;
@@ -75,12 +83,21 @@ pub struct Seat {
     settled: bool,
     ready: bool,
     pub kills: i64,
+    knocked: i64, // since when, 0: on the feet
+    knocked_by: (u8, u8, u8), // who, gun, flags
+    helper: Option<(usize, i64)>, // who helps, and since when
+    /// These cannot be heard by this player.
+    pub blocked: std::collections::BTreeSet<u32>,
     /// slot, travel and stance, more flags, gun, second gun, health, x y z, speed, yaw, pitch, heading, blade, bag
     record: [u8; RECORD],
     fresh: bool,
     seen: bool,
     anchor: (f32, f32, i64, u8), // x, z, time, travel: where it was a second ago
     strikes: u32,
+    far: (f32, f32, f32, i64), // x, y, z, time: where this fighter began to walk, some seconds ago
+    doubt: i64,                // points of this match
+    kinds: Vec<(&'static str, i64)>,
+    hits: (u32, u32),          // on others, and how many of them on the head
     dealt: VecDeque<(i64, f32)>,
     taken: VecDeque<(i64, f32, u8)>, // time, damage, who
     lag: u32,
@@ -111,11 +128,19 @@ impl Seat {
             settled: false,
             ready: false,
             kills: 0,
+            knocked: 0,
+            knocked_by: (NOBODY, 0, 0),
+            helper: None,
+            blocked: Default::default(),
             record: [0; RECORD],
             fresh: false,
             seen: false,
             anchor: (0.0, 0.0, 0, 0),
             strikes: 0,
+            far: (0.0, 0.0, 0.0, 0),
+            doubt: 0,
+            kinds: Vec::new(),
+            hits: (0, 0),
             dealt: VecDeque::new(),
             taken: VecDeque::new(),
             lag: 0,
@@ -126,6 +151,10 @@ impl Seat {
     }
     fn here(&self) -> bool {
         self.user != 0 && self.tx.is_some()
+    }
+    /// In the match and on the feet.
+    fn stands(&self) -> bool {
+        self.alive && self.knocked == 0
     }
     fn place(&self) -> (f32, f32) {
         let n = |i: usize| i16::from_le_bytes([self.record[i], self.record[i + 1]]) as f32 / 32.0;
@@ -143,11 +172,21 @@ impl Seat {
     }
 }
 
-/// Somebody is out or has won.
+/// Somebody is out or has won. Players of a team are paid together, when the last one of them is out.
 pub struct Done {
     pub user: u32,
     pub report: Report,
     pub left: bool,
+    pub room: u32,
+    pub slot: usize,
+    pub team: usize,
+}
+/// Somebody of a match, for the list of the last match.
+pub struct Mate {
+    pub slot: usize,
+    pub user: u32,
+    pub name: String,
+    pub kills: i64,
 }
 
 pub struct Room {
@@ -168,6 +207,10 @@ pub struct Room {
     pub seats: Vec<Seat>,
     done: Vec<Done>,
     guns: Vec<Gun>,
+    /// Strange things that players did, for guard.rs.
+    pub marks: Vec<Mark>,
+    /// Throw somebody out who does too many of them.
+    pub kick: bool,
 }
 pub type SharedRoom = Arc<Mutex<Room>>;
 /// The seat of a connection. The connection reads it without waiting for the big lock.
@@ -183,6 +226,7 @@ pub struct Guest {
     pub look: String,
     pub points: i64,
     pub tx: SyncSender<Out>,
+    pub blocked: std::collections::BTreeSet<u32>,
 }
 
 fn event(kind: u8, more: &[u8]) -> Vec<u8> {
@@ -212,6 +256,8 @@ impl Room {
             turn: 0,
             seats: vec![Seat::bot(); SEATS],
             done: Vec::new(),
+            marks: Vec::new(),
+            kick: true,
             guns: guns(),
         }
     }
@@ -246,6 +292,7 @@ impl Room {
         seat.look = guest.look;
         seat.points = guest.points;
         seat.tx = Some(guest.tx);
+        seat.blocked = guest.blocked;
         self.seats[slot] = seat;
         if !self.seats[self.host].here() {
             self.host = slot;
@@ -258,7 +305,8 @@ impl Room {
     pub fn hello(&self, slot: usize, again: bool) -> J {
         let who = self.seats.iter().enumerate().filter(|(_, s)| s.user != 0).map(|(i, s)| J::obj().with("s", i).with("n", &s.name[..]).with("l", &s.look[..]).with("p", s.points).with("id", s.user)).collect::<Vec<_>>();
         let dead = self.seats.iter().enumerate().filter(|(_, s)| !s.alive).map(|(i, _)| J::from(i)).collect::<Vec<_>>();
-        J::obj().with("t", "room").with("id", self.id).with("seed", self.seed).with("team", self.team).with("map", &self.map[..]).with("slot", slot).with("host", self.host).with("level", self.level).with("time", self.time()).with("begun", self.begun).with("again", again).with("who", who).with("dead", dead)
+        let low = self.seats.iter().enumerate().filter(|(_, s)| s.alive && s.knocked != 0).map(|(i, s)| J::obj().with("s", i).with("by", s.knocked_by.0 as i64)).collect::<Vec<_>>();
+        J::obj().with("t", "room").with("id", self.id).with("seed", self.seed).with("team", self.team).with("map", &self.map[..]).with("slot", slot).with("host", self.host).with("level", self.level).with("time", self.time()).with("begun", self.begun).with("again", again).with("who", who).with("dead", dead).with("low", low)
     }
     /// Everybody hears who is there.
     pub fn tell_seats(&mut self) {
@@ -297,43 +345,147 @@ impl Room {
             return;
         }
         seat.settled = true;
-        let won = others == 0 && !left && seat.alive;
+        // Who is out wins too when friends win.
+        let won = others == 0 && !left;
         let rank = if won { 1 } else { (others + 1).max(if left { 2 } else { 1 }).min(teams) };
-        self.done.push(Done { user: seat.user, report: Report { rank, teams, kills: seat.kills, won: rank == 1, bots: level }, left });
+        self.done.push(Done { user: seat.user, report: Report { rank, teams, kills: seat.kills, won: rank == 1, bots: level }, left, room: self.id, slot, team });
     }
 
     fn down(&mut self, slot: usize, by: u8, gun: u8, flags: u8, from: usize) {
         if !self.begun || !self.seats[slot].alive {
             return;
         }
-        // Only somebody who really hit it a moment ago gets the point.
-        let at = now();
-        let mut credit = by;
-        if (by as usize) < SEATS {
-            let real = by as usize != slot && self.seats[slot].taken.iter().any(|t| t.2 == by && at - t.0 < 12_000);
-            // The phone that hosts hurts its own bots without telling.
-            let inside = self.seats[slot].user == 0 && self.owner(by as usize) == self.host;
-            if !real && !inside {
-                credit = NOBODY;
-            }
+        let mut credit = self.credit(slot, by);
+        // It counts for the one who knocked it down first.
+        if self.seats[slot].knocked != 0 && by != BY_LEFT && (self.seats[slot].knocked_by.0 as usize) < SEATS {
+            credit = self.seats[slot].knocked_by.0;
         }
         self.seats[slot].alive = false;
+        self.seats[slot].knocked = 0;
+        self.seats[slot].helper = None;
         if (credit as usize) < SEATS && credit as usize / self.team != slot / self.team {
             self.seats[credit as usize].kills += 1;
         }
         self.all(&event(DOWN, &[slot as u8, credit, gun, flags]), from);
-        self.settle(slot, by == BY_LEFT);
+        if by == BY_LEFT {
+            self.settle(slot, true);
+        }
+        self.team_out(slot / self.team);
         self.check_end();
+    }
+    /// Only somebody who really hit it a moment ago gets the point.
+    fn credit(&self, slot: usize, by: u8) -> u8 {
+        if (by as usize) < SEATS {
+            let at = now();
+            let real = by as usize != slot && self.seats[slot].taken.iter().any(|t| t.2 == by && at - t.0 < 12_000);
+            // The phone that hosts hurts its own bots without telling.
+            let inside = self.seats[slot].user == 0 && self.owner(by as usize) == self.host;
+            if !real && !inside {
+                return NOBODY;
+            }
+        }
+        by
+    }
+    /// Without anybody on the feet nobody can help: the whole team is out.
+    fn team_out(&mut self, team: usize) {
+        let all = team * self.team..(team + 1) * self.team;
+        if self.seats[all.clone()].iter().any(|s| s.stands()) {
+            return;
+        }
+        for i in all.clone() {
+            if self.seats[i].alive {
+                let (by, gun, flags) = self.seats[i].knocked_by;
+                return self.down(i, by, gun, flags, SEATS); // comes back here for the next one
+            }
+        }
+        for i in all {
+            self.settle(i, false);
+        }
+    }
+    /// No health left, but friends are still on their feet.
+    fn knock(&mut self, slot: usize, by: u8, gun: u8, flags: u8, from: usize) {
+        if !self.begun || !self.seats[slot].stands() {
+            return;
+        }
+        let team = slot / self.team * self.team;
+        if !(team..team + self.team).any(|i| i != slot && self.seats[i].stands()) {
+            return self.down(slot, by, gun, flags, SEATS);
+        }
+        let credit = self.credit(slot, by);
+        let seat = &mut self.seats[slot];
+        seat.knocked = now();
+        seat.knocked_by = (credit, gun, flags);
+        seat.helper = None;
+        seat.taken.clear();
+        // Who lies on the ground helps nobody.
+        for i in team..team + self.team {
+            if self.seats[i].helper.map_or(false, |h| h.0 == slot) {
+                self.stop_help(i);
+            }
+        }
+        self.all(&event(KNOCK, &[slot as u8, credit, gun, flags]), from);
+    }
+    fn help(&mut self, slot: usize, data: &[u8]) {
+        let (low, by) = (data[0] as usize, data[1] as usize);
+        if low >= SEATS || by >= SEATS || low == by || low / self.team != by / self.team || self.owner(by) != slot {
+            return;
+        }
+        let mine = self.seats[low].helper.map_or(false, |h| h.0 == by);
+        if data[2] == 0 {
+            if mine {
+                self.stop_help(low);
+            }
+        } else if self.seats[low].helper.is_none() && self.can_help(low, by) {
+            self.seats[low].helper = Some((by, now()));
+            self.all(&event(HELP, &[low as u8, by as u8, 1]), SEATS);
+        }
+    }
+    fn can_help(&self, low: usize, by: usize) -> bool {
+        let (a, b) = (self.seats[low].place(), self.seats[by].place());
+        self.seats[low].alive && self.seats[low].knocked != 0 && self.seats[by].stands() && (a.0 - b.0).powi(2) + (a.1 - b.1).powi(2) < HELP_REACH * HELP_REACH
+    }
+    fn stop_help(&mut self, low: usize) {
+        if let Some((by, _)) = self.seats[low].helper.take() {
+            self.all(&event(HELP, &[low as u8, by as u8, 0]), SEATS);
+        }
+    }
+    fn check_helpers(&mut self, at: i64) {
+        for i in 0..SEATS {
+            if !self.seats[i].alive || self.seats[i].knocked == 0 {
+                continue;
+            }
+            if let Some((by, since)) = self.seats[i].helper {
+                if !self.can_help(i, by) {
+                    self.stop_help(i);
+                } else if at - since >= HELP_TIME {
+                    let seat = &mut self.seats[i];
+                    seat.helper = None;
+                    seat.knocked = 0;
+                    seat.knocked_by = (NOBODY, 0, 0);
+                    seat.taken.clear();
+                    self.all(&event(UP, &[i as u8, by as u8]), SEATS);
+                }
+            } else if at - self.seats[i].knocked > LONGEST_KNOCK {
+                let (by, gun, flags) = self.seats[i].knocked_by;
+                self.down(i, by, gun, flags, SEATS);
+            }
+        }
+    }
+    /// The people of this match who are no bots.
+    pub fn people(&self) -> Vec<Mate> {
+        self.seats.iter().enumerate().filter(|(_, s)| s.user != 0).map(|(slot, s)| Mate { slot, user: s.user, name: s.name.clone(), kills: s.kills }).collect()
+    }
+    /// Kills of one team, by slot, bots too.
+    pub fn team_kills(&self, team: usize) -> Vec<(usize, i64)> {
+        (team * self.team..(team + 1) * self.team).filter_map(|i| Some((i, self.seats.get(i)?.kills))).collect()
     }
     fn check_end(&mut self) {
         if self.begun && !self.won && self.teams_left() <= 1 {
             self.won = true;
             let team = self.seats.iter().position(|s| s.alive).map_or(0, |i| i / self.team);
             self.all(&event(WIN, &[team as u8]), SEATS);
-            for i in 0..SEATS {
-                if self.seats[i].alive {
-                    self.settle(i, false);
-                }
+            for i in team * self.team..(team + 1) * self.team {
+                self.settle(i, false);
             }
         }
     }
@@ -369,6 +521,7 @@ impl Room {
                 continue;
             }
             // Nobody is faster than the game allows.
+            let mut odd = None;
             let (x, z) = seat.place();
             let travel = r[1] & 7;
             let passed = at - seat.anchor.2;
@@ -380,14 +533,59 @@ impl Room {
                 let way = ((x - seat.anchor.0).powi(2) + (z - seat.anchor.1).powi(2)).sqrt();
                 if way > most * 1.4 * passed.min(20_000) as f32 / 1000.0 + 8.0 {
                     seat.strikes += 1;
-                    println!("strange move of {}: {:.0} m in {} ms", seat.user, way, passed);
+                    odd = Some(("move", 3, 99, format!("{:.0} m in {:.1} seconds", way, passed as f32 / 1000.0)));
                 }
                 seat.anchor = (x, z, at, travel);
-                if seat.strikes >= 6 {
-                    self.down(slot, BY_LEFT, 0, 0, SEATS);
-                    return;
-                }
             }
+            // On foot the way is measured for longer, so that also a little too fast is seen.
+            let high = i16::from_le_bytes([r[8], r[9]]) as f32 / 64.0;
+            if !self.begun || !(travel == 3 || travel == 4) {
+                seat.far.3 = 0;
+            } else if seat.far.3 == 0 {
+                seat.far = (x, high, z, at);
+            } else if at - seat.far.3 >= 8_000 {
+                let time = (at - seat.far.3) as f32 / 1000.0;
+                let way = ((x - seat.far.0).powi(2) + (z - seat.far.2).powi(2)).sqrt();
+                if odd.is_none() && way > SPRINT * 1.3 * time.min(30.0) + 10.0 {
+                    odd = Some(("speed", 3, 99, format!("ran {:.0} m in {:.0} seconds", way, time)));
+                } else if odd.is_none() && high - seat.far.1 > 70.0 {
+                    odd = Some(("fly", 3, 99, format!("rose {:.0} m on foot in {:.0} seconds", high - seat.far.1, time)));
+                }
+                seat.far = (x, high, z, at);
+            }
+            let strikes = seat.strikes;
+            if let Some((kind, points, most, text)) = odd {
+                self.mark(slot, kind, points, most, text);
+            }
+            if strikes >= 6 && self.seats[slot].alive {
+                self.down(slot, BY_LEFT, 0, 0, SEATS);
+                return;
+            }
+        }
+    }
+    /// Remembers something strange. most: this kind alone counts no more than this in one match.
+    fn mark(&mut self, slot: usize, kind: &'static str, points: i64, most: i64, text: String) {
+        let seat = &mut self.seats[slot];
+        if seat.user == 0 {
+            return;
+        }
+        let place = match seat.kinds.iter().position(|k| k.0 == kind) {
+            Some(i) => i,
+            None => {
+                seat.kinds.push((kind, 0));
+                seat.kinds.len() - 1
+            }
+        };
+        let points = points.min(most - seat.kinds[place].1);
+        if points <= 0 {
+            return;
+        }
+        seat.kinds[place].1 += points;
+        seat.doubt += points;
+        let (user, out) = (seat.user, seat.doubt >= guard::KICK && seat.alive);
+        self.marks.push(Mark { user, kind, points, text });
+        if out && self.kick && self.begun {
+            self.down(slot, BY_LEFT, 0, 0, SEATS);
         }
     }
     fn happens(&mut self, slot: usize, kind: u8, data: &[u8]) {
@@ -399,13 +597,15 @@ impl Room {
                     self.start = self.start.min(now() + 600);
                 }
             }
-            SHOT | THROW if data.len() == 12 && first < SEATS && self.owner(first) == slot && self.seats[first].alive => {
+            SHOT | THROW if data.len() == 12 && first < SEATS && self.owner(first) == slot && self.seats[first].stands() => {
                 self.all(&event(kind, data), slot);
             }
             HIT if data.len() == 12 && self.begun => self.hit(slot, data),
             DOWN if data.len() == 4 && first < SEATS && self.owner(first) == slot => self.down(first, data[1], data[2], data[3], slot),
+            KNOCK if data.len() == 4 && first < SEATS && self.owner(first) == slot => self.knock(first, data[1], data[2], data[3], slot),
+            HELP if data.len() == 3 && self.begun => self.help(slot, data),
             // The own fighter, or a bot of this phone. 0 ends the dance.
-            DANCE if data.len() == 2 && first < SEATS && self.owner(first) == slot && self.seats[first].alive => {
+            DANCE if data.len() == 2 && first < SEATS && self.owner(first) == slot && self.seats[first].stands() => {
                 let frame = Arc::new(web::frame(2, &event(kind, data)));
                 for i in 0..SEATS {
                     if i != slot {
@@ -445,7 +645,7 @@ impl Room {
         let here = self.seats[slot].place();
         (0..SEATS)
             .filter(|i| {
-                if *i == slot || !self.seats[*i].here() {
+                if *i == slot || !self.seats[*i].here() || self.seats[*i].blocked.contains(&self.seats[slot].user) {
                     return false;
                 }
                 if *i / self.team == slot / self.team {
@@ -506,7 +706,7 @@ impl Room {
         }
         let at = now();
         // A rocket or grenade may still fly when its owner is out.
-        if !self.seats[by].alive && flags & 2 == 0 {
+        if !self.seats[by].stands() && flags & 2 == 0 {
             return;
         }
         let gun = self.guns.get(id);
@@ -525,9 +725,27 @@ impl Room {
         }
         let sum: f32 = dealt.iter().map(|d| d.1).sum();
         if damage <= 0.0 || damage > most + 1.0 || sum + damage > second + most + 1.0 || (far > range && alive) {
+            // A slow line can make two of these happen to honest players now and then, so they count little.
+            if damage > most + 1.0 {
+                self.mark(slot, "damage", 5, 99, format!("{:.0} damage with weapon {}, most is {:.0}", damage, id, most));
+            } else if far > range * 1.5 && alive {
+                self.mark(slot, "range", 1, 5, format!("hit from {:.0} m with weapon {}, most is {:.0}", far, id, range));
+            } else if sum + damage > (second + most) * 1.6 {
+                self.mark(slot, "rate", 1, 5, format!("{:.0} damage in one second with weapon {}", sum + damage, id));
+            }
             return;
         }
         dealt.push_back((at, damage));
+        // The own shots of a player, not those of bots that the phone moves.
+        if by == slot && flags & 6 == 0 && self.seats[victim].user != 0 {
+            let h = &mut self.seats[slot].hits;
+            h.0 += 1;
+            h.1 += (flags & 1) as u32;
+            let h = *h;
+            if h.0 == 30 && h.1 >= 26 {
+                self.mark(slot, "aim", 5, 5, format!("{} of {} hits on the head", h.1, h.0));
+            }
+        }
         let seat = &mut self.seats[victim];
         while seat.taken.front().map_or(false, |d| at - d.0 > 12_000) {
             seat.taken.pop_front();
@@ -541,6 +759,9 @@ impl Room {
         // Nobody can take this much in a few seconds, however fast he heals.
         let seat = &self.seats[victim];
         if seat.user != 0 && seat.taken.iter().map(|t| t.1).sum::<f32>() > 700.0 {
+            self.mark(victim, "health", 6, 99, "took 700 damage in 12 seconds and stood".into());
+        }
+        if self.seats[victim].alive && self.seats[victim].user != 0 && self.seats[victim].taken.iter().map(|t| t.1).sum::<f32>() > 700.0 {
             self.down(victim, by as u8, id as u8, flags, SEATS);
         }
     }
@@ -555,6 +776,7 @@ impl Room {
         seat.tx = Some(tx);
         seat.away = 0;
         seat.anchor.2 = 0;
+        seat.far.3 = 0;
         let text = self.hello(slot, true).text();
         self.seats[slot].send(Out::Text(text), true);
     }
@@ -577,8 +799,9 @@ impl Room {
         if !self.seats.iter().any(|s| s.user != 0 && (s.here() || (s.alive && at - s.away < GRACE))) {
             // Nobody is left to see it.
             for i in 0..SEATS {
-                if self.begun && self.seats[i].alive {
-                    self.settle(i, true);
+                if self.begun {
+                    let left = self.seats[i].alive;
+                    self.settle(i, left);
                 }
             }
             self.over = true;
@@ -608,9 +831,11 @@ impl Room {
             for s in &mut self.seats {
                 s.seen = false;
                 s.anchor.2 = 0;
+                s.far.3 = 0;
             }
             self.all(&event(BEGIN, &[]), SEATS);
         }
+        self.check_helpers(at);
         self.send_states();
         std::mem::take(&mut self.done)
     }
@@ -644,6 +869,16 @@ impl Room {
             self.seats[i].fresh = false;
         }
     }
+    pub fn block(&mut self, slot: usize, other: u32, on: bool) {
+        if on {
+            self.seats[slot].blocked.insert(other);
+        } else {
+            self.seats[slot].blocked.remove(&other);
+        }
+    }
+    pub fn map(&self) -> &str {
+        &self.map
+    }
     pub fn age(&self) -> i64 {
         now() - self.opened
     }
@@ -661,7 +896,7 @@ pub fn wish(m: &J) -> Option<(usize, String, String)> {
     Some((team as usize, map.to_string(), format!("{} {} {}", team, map, sum)))
 }
 pub fn guest(l: &Link, user: &crate::state::User) -> Guest {
-    Guest { user: user.id, name: user.name.clone(), look: l.wears.clone(), points: user.points, tx: l.tx.clone() }
+    Guest { user: user.id, name: user.name.clone(), look: l.wears.clone(), points: user.points, tx: l.tx.clone(), blocked: user.blocked.clone() }
 }
 
 #[cfg(test)]
@@ -672,7 +907,7 @@ mod tests {
     fn join(room: &mut Room, user: u32) -> (usize, Receiver<Out>) {
         let (tx, rx) = sync_channel(300);
         let team = room.free_team(1).unwrap();
-        (room.sit(team, Guest { user, name: format!("P{}", user), look: String::new(), points: 0, tx }), rx)
+        (room.sit(team, Guest { user, name: format!("P{}", user), look: String::new(), points: 0, tx, blocked: Default::default() }), rx)
     }
     fn record(slot: usize, x: f32) -> Vec<u8> {
         let mut r = vec![0; RECORD];
@@ -795,6 +1030,42 @@ mod tests {
     }
 
     #[test]
+    fn little_too_fast_and_other_tricks() {
+        let walk = |speed: f32| {
+            let mut room = Room::new(1, "k", "m", 1, 0);
+            let (a, _ra) = join(&mut room, 10);
+            let (b, _rb) = join(&mut room, 20);
+            begin(&mut room);
+            for i in 0..90 {
+                state(&mut room, a, &[(a, i as f32 * speed)]);
+                room.seats[a].anchor.2 -= 1000;
+                if room.seats[a].far.3 > 0 {
+                    room.seats[a].far.3 -= 1000;
+                }
+            }
+            (room, a, b)
+        };
+        let (room, a, _) = walk(10.0);
+        assert!(room.seats[a].alive && room.marks.is_empty());
+        let (room, a, _) = walk(17.0);
+        assert!(!room.seats[a].alive && room.marks.iter().all(|m| m.kind == "speed" && m.user == 10));
+        // More damage than the weapon has.
+        let (mut room, a, b) = walk(0.0);
+        state(&mut room, b, &[(b, 5.0)]);
+        room.take(a, &hit(a, b, 5000.0, 1));
+        room.take(a, &hit(a, b, 5000.0, 1));
+        assert!(!room.seats[a].alive && room.seats[b].alive && room.marks.len() == 2);
+        // Only told to the admin.
+        let (mut room, a, b) = walk(0.0);
+        room.kick = false;
+        state(&mut room, b, &[(b, 5.0)]);
+        for _ in 0..5 {
+            room.take(a, &hit(a, b, 5000.0, 1));
+        }
+        assert!(room.seats[a].alive && room.marks.len() == 5);
+    }
+
+    #[test]
     fn too_fast() {
         let mut room = Room::new(1, "k", "m", 1, 0);
         let (a, _ra) = join(&mut room, 10);
@@ -832,6 +1103,95 @@ mod tests {
         (chats, voices, last)
     }
 
+    /// Two teams of two people: a and b against c and d. The bots are out.
+    fn duo() -> (Room, [usize; 4], Vec<Receiver<Out>>) {
+        let mut room = Room::new(1, "k", "m", 2, 0);
+        let seats: Vec<(usize, Receiver<Out>)> = [(0, 10), (0, 11), (1, 12), (1, 13)]
+            .iter()
+            .map(|(team, user)| {
+                let (tx, rx) = sync_channel(4096);
+                (room.sit(*team, Guest { user: *user, name: format!("P{}", user), look: String::new(), points: 0, tx, blocked: Default::default() }), rx)
+            })
+            .collect();
+        let s = [seats[0].0, seats[1].0, seats[2].0, seats[3].0];
+        begin(&mut room);
+        for i in s {
+            state(&mut room, i, &[(i, 1.0 + i as f32)]);
+        }
+        for i in 4..SEATS {
+            room.down(i, 254, 0, 0, SEATS);
+        }
+        (room, s, seats.into_iter().map(|x| x.1).collect())
+    }
+    fn knock(room: &mut Room, slot: usize, by: usize) {
+        let gun = 1;
+        room.take(by, &hit(by, slot, 5.0, gun));
+        room.take(slot, &[2, KNOCK, slot as u8, by as u8, gun, 0]);
+    }
+    #[test]
+    fn friends_help() {
+        let (mut room, [a, b, c, _d], rx) = duo();
+        knock(&mut room, a, c);
+        assert!(room.seats[a].alive && !room.seats[a].stands() && room.seats[c].kills == 0 && events(&rx[1], KNOCK) == 1);
+        // Who lies there cannot fight, and cannot help itself. Enemies do not help either.
+        room.take(a, &hit(a, c, 20.0, 1));
+        assert!(room.seats[c].taken.is_empty());
+        room.take(a, &[2, HELP, a as u8, a as u8, 1]);
+        room.take(c, &[2, HELP, a as u8, c as u8, 1]);
+        assert!(room.seats[a].helper.is_none());
+        room.take(b, &[2, HELP, a as u8, b as u8, 1]);
+        room.tick();
+        assert!(room.seats[a].helper.is_some() && !room.seats[a].stands());
+        // Nobody can make it faster.
+        room.seats[a].helper = Some((b, now() - HELP_TIME));
+        room.tick();
+        assert!(room.seats[a].stands() && events(&rx[0], UP) == 1);
+        // Going away ends it.
+        knock(&mut room, a, c);
+        room.take(b, &[2, HELP, a as u8, b as u8, 1]);
+        state(&mut room, b, &[(b, 40.0)]);
+        room.seats[a].helper = Some((b, now() - HELP_TIME));
+        room.tick();
+        assert!(room.seats[a].helper.is_none() && !room.seats[a].stands());
+        // The health ran out: the point is for the one who knocked it down.
+        room.take(a, &[2, DOWN, a as u8, NOBODY, 0, 0]);
+        assert!(!room.seats[a].alive && room.seats[c].kills == 1);
+    }
+    #[test]
+    fn teams_win_and_lose_together() {
+        let (mut room, [a, b, c, d], rx) = duo();
+        knock(&mut room, a, c);
+        room.take(a, &[2, DOWN, a as u8, c as u8, 1, 0]);
+        assert!(room.tick().is_empty()); // b still fights, so nobody is paid
+        knock(&mut room, c, b);
+        assert!(room.seats[c].alive);
+        // The last one of a team cannot be helped, and takes the others along.
+        knock(&mut room, d, b);
+        assert!(!room.seats[c].alive && !room.seats[d].alive && room.seats[b].kills == 2 && events(&rx[0], WIN) == 1);
+        let done = room.tick();
+        assert!(done.len() == 4);
+        assert!(done.iter().all(|x| x.report.won == (x.user < 12) && !x.left && x.report.rank == if x.user < 12 { 1 } else { 2 }));
+    }
+    #[test]
+    fn leaving_a_team() {
+        let (mut room, [a, b, c, _], _rx) = duo();
+        room.leave(a);
+        let done = room.tick();
+        assert!(done.len() == 1 && done[0].user == 10 && done[0].left && done[0].report.rank == 2);
+        // Alone now, so the next knock is the end.
+        knock(&mut room, b, c);
+        assert!(!room.seats[b].alive && room.tick().iter().filter(|x| x.report.won).count() == 2);
+    }
+    #[test]
+    fn blocked_people_are_not_heard() {
+        let (mut room, [a, b, _, _], rx) = duo();
+        room.block(b, 10, true);
+        room.take(a, &[2, CHAT, 0, b'h', b'i']);
+        assert!(events(&rx[1], CHAT) == 0);
+        room.block(b, 10, false);
+        room.take(a, &[2, CHAT, 0, b'h', b'i']);
+        assert!(events(&rx[1], CHAT) == 1);
+    }
     #[test]
     fn talk_and_dance() {
         let mut room = Room::new(1, "k", "m", 2, 0);

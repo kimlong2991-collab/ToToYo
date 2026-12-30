@@ -283,9 +283,9 @@ void Game::drawPopup(Ui& ui) {
     }
     const bool large = popup_ == Popup::kSettings || popup_ == Popup::kGameData ||
                        popup_ == Popup::kCredits || popup_ == Popup::kSeasonEnd;
-    const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 844.0f}
+    const Point2 size = popup_ == Popup::kSettings ? Point2{960.0f, 794.0f}
                         : large                    ? Point2{860.0f, 670.0f}
-                        : popup_ == Popup::kOut                            ? Point2{860.0f, match_.ender().fighter > 0 ? 820.0f : 740.0f}
+                        : popup_ == Popup::kOut                            ? Point2{match_.teamSize() > 1 ? 1360.0f : 860.0f, match_.ender().fighter > 0 ? 820.0f : 740.0f}
                         : popup_ == Popup::kPause                          ? Point2{720.0f, 500.0f}
                                                                           : Point2{720.0f, 400.0f};
     const Rect box{(ui.width() - size.x) * 0.5f, (ui.height() - size.y) * 0.5f, size.x, size.y};
@@ -304,7 +304,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kPause: heading = "PAUSED"; break;
         case Popup::kMap: heading = ""; break;
         case Popup::kBag: heading = ""; break;
-        case Popup::kOut: heading = match_.won() ? "WINNER!" : "ELIMINATED"; break;
+        case Popup::kOut: heading = match_.won() ? "WINNER!" : match_.settled() ? "ELIMINATED" : "YOUR TEAM STILL FIGHTS"; break;
         case Popup::kLucky:
         case Popup::kArmory:
         case Popup::kRank:
@@ -436,10 +436,19 @@ void Game::drawPopup(Ui& ui) {
                     break;
                 }
             }
-            if (ui.button("out lobby", "LOBBY", first, blue)) {
+            const bool lobby = ui.button("out lobby", "LOBBY", first, blue);
+            const bool again = ui.button("out again", "PLAY AGAIN", second, colors::kGold);
+            if ((lobby || again) && !match_.settled()) {
+                if (match_.online()) {
+                    toast("You get the points when your team is done");
+                } else {
+                    reward();  // the match ends here, with the place of now
+                }
+            }
+            if (lobby) {
                 leaveResult(Screen::kLobby);
             }
-            if (ui.button("out again", "PLAY AGAIN", second, colors::kGold)) {
+            if (again) {
                 if (match_.online()) {
                     // Back over the home screen, where the next search begins by itself.
                     searchAgain_ = true;
@@ -508,7 +517,6 @@ void Game::drawSettings(Ui& ui, Rect box) {
     }
     save_.sound = row("Sound", {"Off", "Quiet", "Normal"}, save_.sound);
     save_.music = row("Home music", {"Off", "On"}, save_.music ? 1 : 0) == 1;
-    save_.bots = row("Bot players", {"Easy", "Normal", "Hard"}, save_.bots);
     ui.label("Camera", box.x + 48.0f, y + 22.5f, 26.0f);
     if (ui.button("open sense", "SENSITIVITY AND ZOOM", {box.x + 340.0f, y, box.w - 388.0f, 45.0f}, colors::kLine.withAlpha(1.0f), 25.0f)) {
         openPopup(Popup::kSense);
@@ -552,11 +560,71 @@ void Game::drawEnder(Ui& ui, Rect card, const Match::Ender& ender) {
     ui.label(weapon + format("  %d m", static_cast<int>(ender.far + 0.5f)), x, card.y + 86.0f, 19.0f, colors::kSoft, Align::kCenter);
 }
 
+// Everybody of the team with knockouts and points. Players who are no friends yet can be asked here.
+void Game::drawTeamResult(Ui& ui, Rect box) {
+    UiRenderer& draw = ui.draw();
+    ui.label("YOUR TEAM", box.x + 4.0f, box.y + 14.0f, 25.0f, colors::kGoldLight, Align::kLeft, Face::kTitle);
+    ui.label("Kills", box.right() - 158.0f, box.y + 14.0f, 20.0f, colors::kSoft, Align::kCenter);
+    ui.label("Points", box.right() - 52.0f, box.y + 14.0f, 20.0f, colors::kSoft, Align::kCenter);
+    float y = box.y + 36.0f;
+    const auto isIn = [](const std::vector<Online::Person>& list, int id) { return std::any_of(list.begin(), list.end(), [id](const Online::Person& p) { return p.id == id; }); };
+    for (const Match::Mate& mate : match_.team()) {
+        const TeamPoints* row = nullptr;
+        for (const TeamPoints& t : teamPoints_) {
+            row = t.slot == mate.slot ? &t : row;
+        }
+        const bool me = mate.fighter == 0;
+        const Rect r{box.x, y, box.w, 104.0f};
+        const Color edge = me ? colors::kGold.withAlpha(0.8f) : mate.alive ? colors::kGreen.withAlpha(0.6f) : colors::kSoft.withAlpha(0.35f);
+        draw.panel(r, {Color{34, 50, 104, 225}, Color{16, 26, 64, 225}, edge, 2.0f, 9.0f, 0.0f});
+        const bool counted = row != nullptr && row->after >= 0;
+        const int before = me && !counted ? rankResult_.pointsBefore : counted ? row->before : 0;
+        const int after = me && !counted ? rankResult_.pointsAfter : counted ? row->after : 0;
+        const bool known = match_.settled() && (counted || (me && !resultWaits_ && reward_ >= 0));
+        const int id = row != nullptr ? row->id : mate.human && !me && match_.online() ? net_.seats()[static_cast<std::size_t>(mate.slot)].id : 0;
+        if (known) {
+            drawBadgePicture(ui, rankOf(levelFor(after)), r.x + 48.0f, r.centerY(), 76.0f, 76.0f, 1.0f);
+        } else {
+            draw.icon(Icon::kPerson, r.x + 48.0f, r.centerY(), 52.0f, colors::kSoft);
+        }
+        const std::string name = me && account() ? online_.name() : mate.name;
+        const float room = box.w - 300.0f;
+        ui.label(name, r.x + 94.0f, r.y + 30.0f, 28.0f * std::min(1.0f, room / std::max(1.0f, font_.measure(Face::kTitle, 28.0f, name))), me ? colors::kGoldLight : colors::kWhite, Align::kLeft, Face::kTitle);
+        const bool fights = mate.alive && !match_.settled();
+        const std::string state = fights ? "Still in the match" : known ? rankName(levelFor(after)) : mate.human ? "Out" : "Bot";
+        ui.label(me && !mate.alive && !known ? "Out" : state, r.x + 94.0f, r.y + 62.0f, 20.0f, fights ? colors::kGreen : colors::kSoft);
+        const int kills = row != nullptr ? row->kills : mate.kills;
+        ui.label(std::to_string(kills), r.right() - 158.0f, r.y + 40.0f, 38.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+        if (known) {
+            const int change = after - before;
+            ui.title((change >= 0 ? "+" : "") + std::to_string(change), r.right() - 52.0f, r.y + 34.0f, 36.0f, change >= 0 ? colors::kGreen : rgb(0xFF8A7A));
+            ui.label(std::to_string(after), r.right() - 52.0f, r.y + 68.0f, 20.0f, colors::kSoft, Align::kCenter);
+        } else {
+            ui.label(mate.human ? "..." : "-", r.right() - 52.0f, r.y + 40.0f, 32.0f, colors::kSoft, Align::kCenter);
+        }
+        if (id > 0 && !me && account()) {
+            const bool friends = isIn(online_.friends(), id);
+            if (friends || isIn(online_.asked(), id)) {
+                ui.label(friends ? "Your friend" : "Asked", r.x + 94.0f, r.y + 86.0f, 18.0f, friends ? colors::kGreen : colors::kSoft);
+            } else if (ui.button("mate " + std::to_string(id), "ADD", {r.right() - 206.0f, r.y + 66.0f, 96.0f, 34.0f}, colors::kGold, 19.0f) && canAsk()) {
+                online_.ask("add", "who", std::to_string(id));
+            }
+        }
+        y += 112.0f;
+    }
+}
+
 void Game::drawResult(Ui& ui, Rect box) {
+    if (match_.teamSize() > 1) {
+        drawTeamResult(ui, {box.x + 852.0f, box.y + 92.0f, 468.0f, 500.0f});
+        box.w = 860.0f;
+    }
     const float middle = box.centerX();
     std::string line;
     if (match_.won()) {
         line = save_.teamSize == 1 ? "You are the last one on the island." : "Your team is the last one on the island.";
+    } else if (!match_.settled()) {
+        line = "You can watch your friends. If they win, you win too.";
     } else if (match_.endedBy().empty()) {
         line = "That was too much damage.";
     } else {
@@ -587,6 +655,9 @@ void Game::drawResult(Ui& ui, Rect box) {
         x += width + 14.0f;
     }
     drawRankChange(ui, {box.x + 40.0f, box.y + 398.0f, box.w - 80.0f, 124.0f});
+    if (!match_.settled()) {
+        return;  // paid together with the team
+    }
     const bool gems = rankResult_.diamonds > 0;
     const float x0 = gems ? middle - 210.0f : middle - 70.0f;
     shine::coin(ui.draw(), x0, box.y + 574.0f, 48.0f);

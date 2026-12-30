@@ -226,6 +226,18 @@ void Game::reportMatch(int rank, bool left) {
 }
 
 void Game::showResult(const Json& m) {
+    // The friends of an earlier match are done while the player is somewhere else already.
+    const bool here = !m.has("room") || (screen_ == Screen::kMatch && net_.on() && net_.room() == m["room"].number());
+    if (!here) {
+        const int change = m["after"].number() - m["before"].number();
+        toast((m["rank"].number() == 1 ? std::string("Your team has won!") : "Your team came to place " + std::to_string(m["rank"].number())) + "  Rank points " + (change >= 0 ? "+" : "") + std::to_string(change));
+        mixer_.play(m["rank"].number() == 1 ? Sound::kMatchFound : Sound::kCoin);
+        return;
+    }
+    teamPoints_.clear();
+    for (const Json& t : m["team"].list()) {
+        teamPoints_.push_back({t["s"].number(), t["id"].number(), t["k"].number(), t.has("b") ? t["b"].number() : -1, t.has("a") ? t["a"].number() : -1});
+    }
     resultWaits_ = false;
     RankResult& r = rankResult_;
     r.pointsBefore = m["before"].number();
@@ -314,7 +326,7 @@ void Game::showWins(const Json& m) {
 }
 
 void Game::stepOnline() {
-    online_.step();
+    online_.step(stepSeconds_);
     inviteLeft_ = std::max(0.0f, inviteLeft_ - stepSeconds_);
     sureLeft_ = std::max(0.0f, sureLeft_ - stepSeconds_);
     if (sureLeft_ <= 0.0f) {

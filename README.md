@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.30.1.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.32.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -11,9 +11,23 @@ follow their team. Solo, duo and squad work.
 **Online.** With the server from the folder `server` the game has accounts, player IDs, friends (300 at most), invitations and
 parties, events, sales, seasons, diamond packs and an admin page. Money, prizes and rank points are then decided by the server.
 
+**Knocked down.** In duo and squad nobody is out at once while a friend still stands. The hero kneels, the player can only look around, and a red rest of
+health runs out in 45 seconds. A friend who stays close for 5 seconds helps up again; bots do that too. When nobody stands any more, the whole team is out.
+Who is out can watch the friends. If they win, everybody of the team wins, and the points of all are shown together.
+
+**Friends.** Invite, delete and block, and a list of everybody from the last match, to add or block them. Blocked players cannot write, speak or ask.
+
 **No code needed.** The admin page is made for a phone. It has slides for the lobby, the loading picture, a lucky wheel, lucky boxes, a skin maker that takes
 colors from any picture, an upload for zips that finds the place of pictures, 3D models and skin code by itself, a 3D view of all skins and clothes
 like in the game, and the CPU, RAM, storage and bandwidth of the VPS.
+
+**Own effects as code.** In the **Effect studio** of the admin page you write small GLSL programs for skins, clothes, weapons, the wheel and the boxes. The page
+shows the effect at once, tells the line of a mistake and how much work it is for a phone. There are ten examples to start from. The app gets them as data, without a
+new APK. A wheel can also change its shape, its colors and the way it turns; a box can be a chest, a lantern, a lotus, a dragon egg or a crystal.
+
+**Anti-cheat.** The server checks movement, speed, damage, range, rate of fire, skins and the clock of the phone. The app tells the server its signing key and if
+known cheat tools are loaded. Strange things give points; the page **Anti-cheat** shows them, and the server can throw out or ban by itself. A phone can always be
+changed by its owner, so no app is safe for 100 %.
 
 **Target.** Touch the large map to set a target. It is on both maps, on the compass and in the world, and the team sees it. On the ship, RANDOM PLACE chooses a house and the hero
 flies there by itself. The zone is somewhere else in every match: violet waits, orange closes, green comes next.

@@ -167,9 +167,33 @@ public:
     const Bots& bots() const { return bots_; }
     // The match is over for the player: won or eliminated.
     bool finished() const { return won_ || eliminated_; }
-    bool won() const { return won_; }
+    // Also when the friends have won after the player was out.
+    bool won() const { return won_ || teamWon_; }
+    // Friends of the team still fight, so nothing is decided for the player.
+    bool teamFights() const;
+    // The place of the team is known: only then points are given.
+    bool settled() const { return won_ || (eliminated_ && outcome_); }
+    // The result was shown.
+    void toldResult() { told_ = true; }
+    // After the player is out the camera goes to a friend, once. True if it did.
+    bool watchFriends();
+    // Lies on the ground and waits for help.
+    bool knocked() const { return knock_.on; }
+    const Knock& knock(int fighter) const { return fighter == 0 ? knock_ : bots_.list()[static_cast<std::size_t>(fighter - 1)].knock; }
+    // The friend who is helped by the player now, or -1.
+    int helps() const;
+    struct Mate {
+        int fighter = 0;
+        int slot = 0;
+        std::string name;
+        int kills = 0;
+        bool alive = false;
+        bool human = false;
+    };
+    // The own team, the player first.
+    std::vector<Mate> team() const;
     float sinceFinished() const { return sinceFinished_; }
-    int rank() const { return rank_; }
+    int rank() const { return eliminated_ && !outcome_ ? std::max(2, teamsAlive()) : rank_; }
     int kills() const { return kills_; }
     float secondsPlayed() const { return played_; }
     int teamsAlive() const { return bots_.teamsAlive(!eliminated_); }
@@ -291,6 +315,33 @@ private:
     void netDown(int fighter, int by, int gun, int flags);
     void sendHit(const Hit& hit);
     void takeHit(const Hit& hit, float part);
+    // Damage for a fighter of this phone that is no player. by: a fighter, -1 nobody, -2 the zone.
+    void harm(int fighter, float damage, int by, int gun, int flags);
+    Knock& knockOf(int fighter) { return fighter == 0 ? knock_ : bots_.list()[static_cast<std::size_t>(fighter - 1)].knock; }
+    Inventory& bagOf(int fighter) { return fighter == 0 ? battle_.bag() : bots_.list()[static_cast<std::size_t>(fighter - 1)].bag; }
+    const Player& bodyOf(int fighter) const { return fighter == 0 ? player_ : bots_.list()[static_cast<std::size_t>(fighter - 1)].body; }
+    int teamOf(int fighter) const { return fighter == 0 ? 0 : bots_.list()[static_cast<std::size_t>(fighter - 1)].team; }
+    bool stands(int fighter) const;
+    bool lies(int fighter) const;
+    bool owned(int fighter) const { return net_ == nullptr || net_->owns(fighter); }
+    bool friendStands(int fighter) const;
+    bool mayKnock(int fighter) const;
+    void knockDown(int fighter, int by, int gun, int flags, bool tell);
+    void standUp(int fighter, int helper);
+    // Out for good. tell: the others do not know it yet.
+    void fallOut(int fighter, int by, int gun, int flags, bool tell);
+    void playerOut(int by, int gun, int flags, bool tell);
+    void fellTogether();
+    bool canHelp(int fighter, int by) const;
+    void askHelp(int fighter, int by, bool on);
+    void updateKnocks(float stepSeconds);
+    void updateRescue();
+    void updateOutcome();
+    void takeKnock(const NetEvent& e);
+    void refreshKnocks();
+    std::string blameOf(int by) const;
+    void drawKnocked(Ui& ui) const;
+    void drawHelping(Ui& ui) const;
     static Icon iconFor(int gun, bool grenade, bool vehicle);
     void happened(const NetEvent& event);
     void updateNet(float stepSeconds);
@@ -468,6 +519,15 @@ private:
     int rank_ = 0;
     int teamsAtStart_ = 32;
     bool won_ = false;
+    bool teamWon_ = false;
+    bool outcome_ = false;      // the place of the team is known
+    bool told_ = false;
+    bool watchedOnce_ = false;
+    Knock knock_;
+    int helpTarget_ = -1;       // a friend on the ground within reach
+    float helpAsked_ = 0.0f;
+    bool helpCrouch_ = false;   // went down only to help
+    bool lastKillDown_ = false; // knocked down, not out
     bool inZone_ = true;
     std::string endedBy_;
     std::vector<Travel> botTravel_;

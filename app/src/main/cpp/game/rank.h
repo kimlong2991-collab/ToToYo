@@ -43,6 +43,8 @@ constexpr int firstLevel(int rank) { return rank < 7 ? rank * 3 : rank + 14; }
 // Points where this step begins.
 int pointsFor(int level);
 int levelFor(int points);
+// How good the bots are for somebody with these points: 0 easy, 1 normal, 2 hard. The same as in server/src/room.rs.
+constexpr int botsForRank(int rank) { return rank < 2 ? 0 : rank < 4 ? 1 : 2; }
 // Like "Gold II".
 std::string rankName(int level);
 

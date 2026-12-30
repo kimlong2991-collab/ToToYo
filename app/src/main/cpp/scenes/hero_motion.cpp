@@ -236,6 +236,33 @@ HeroPose lying(float phase) {
     return p;
 }
 
+// Knocked down: on the knees, one hand on the wound, the other one on the ground.
+HeroPose kneeling(float seconds) {
+    const float pain = std::sin(seconds * 2.3f);
+    const float breath = std::sin(seconds * 3.4f);
+    HeroPose p;
+    p.hips = {0.012f * pain, 0.43f, -0.06f};
+    p.hipsLean = 0.22f;
+    p.spineLean = 0.62f + 0.05f * breath;
+    p.sideLean = 0.10f + 0.03f * pain;
+    p.spineTurn = -0.14f;
+    p.headNod = 0.34f + 0.07f * breath;
+    p.headTurn = 0.16f * pain;
+    for (int i = 0; i < 2; ++i) {
+        p.legSwing[i] = i == 0 ? 0.62f : 0.42f;
+        p.knee[i] = 2.10f;
+        p.legOut[i] = 0.20f;
+        p.ankle[i] = -0.75f;
+    }
+    p.armSwing[0] = 0.72f + 0.04f * breath;  // on the ground
+    p.armOut[0] = 0.30f;
+    p.elbow[0] = 0.24f;
+    p.armSwing[1] = 0.30f;  // on the wound
+    p.armOut[1] = -0.06f;
+    p.elbow[1] = 1.95f + 0.05f * breath;
+    return p;
+}
+
 // A jump from the push to the moment before the ground. way: 0 leaves the ground, 0.5 highest,
 // 1 comes down. leap: 0 on the spot, 1 out of a run. lead: the leg in front.
 HeroPose jumping(float way, float leap, int lead) {
@@ -520,7 +547,10 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
             target = sitting(hands.driving, hands.steer);
             break;
         case Travel::kGround:
-            if (player.sliding() > 0.0f) {
+            if (hands.low) {
+                state = 11;
+                target = kneeling(seconds_);
+            } else if (player.sliding() > 0.0f) {
                 state = 8;
                 target = slidingPose(player.sliding());
             } else if (player.stance() == Stance::kCrouch) {
@@ -871,7 +901,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
         action = Action::kRide;
     } else if (state_ == 8) {
         action = Action::kSlide;
-    } else if (state_ == 5) {
+    } else if (state_ == 5 || state_ == 11) {
         action = Action::kCrouch;
     } else if (state_ == 6) {
         action = Action::kProne;
@@ -912,7 +942,7 @@ const HeroPose& HeroMotion::update(const Player& player, const Hands& hands, flo
     pose_.face.brow -= 0.7f * ready_;
     pose_.face.smile += 0.5f * std::max(joy_, dance_) - 0.5f * ready_ - 1.0f * hit_;
     pose_.face.brow -= 0.8f * hit_;
-    pose_.face.blink = std::max(pose_.face.blink, hands.dead ? 1.0f : 0.75f * hit_);
+    pose_.face.blink = std::max(pose_.face.blink, hands.dead ? 1.0f : hands.low ? 0.55f : 0.75f * hit_);
     pose_.face.open = std::max(0.6f * joy_, 0.7f * hit_);
     return pose_;
 }

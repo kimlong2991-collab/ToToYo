@@ -12,6 +12,7 @@
 #include "core/mat4.h"
 #include "game/finishes.h"
 #include "render/effects.h"
+#include "render/live_effects.h"
 #include "render/mesh.h"
 #include "render/occlusion.h"
 #include "render/shader_program.h"
@@ -112,7 +113,15 @@ public:
     // of a Material only these surfaces get it.
     void finish(const Finish* finish, int material = 0);
     // Skins with a picture get it from here when they are drawn for the first time.
-    void setFinishLoader(std::function<std::vector<uint8_t>(const std::string& name)> load) { loadFinish_ = std::move(load); }
+    void setFinishLoader(std::function<std::vector<uint8_t>(const std::string& name)> load) {
+        live_.setLoader(load);
+        loadFinish_ = std::move(load);
+    }
+    LiveEffects& live() { return live_; }
+    // How strong the next finish with an effect shines, 0 to 1: the recoil of a gun.
+    void finishPower(float power) { finishPower_ = power; }
+    // The lights of a finish with an effect, around a gun, a hero or a blade.
+    void finishSparks(const Finish* finish, LiveEffects::Around around, const Mat4& place, float length, float power, float amount);
     void bindFinish(const ShaderProgram& program, const Finish* finish);
     // Until turned off, everything is drawn upside down below the height, as a reflection.
     void mirror(bool on, float height = 0.0f);
@@ -218,6 +227,9 @@ private:
     Effects effects_;
     std::function<std::vector<uint8_t>(const std::string& name)> loadFinish_;
     std::map<std::string, GLuint> finishPictures_;
+    LiveEffects live_;
+    float finishPower_ = 0.0f;
+    const Finish* boundFinish_ = nullptr;  // whose picture is at its place now
     std::vector<DragonLight> dragons_;
     std::vector<Cloud> clouds_;
     std::vector<Spark> sparks_;  // keeps its memory from picture to picture

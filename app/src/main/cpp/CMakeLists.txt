@@ -40,6 +40,7 @@ add_library(totoyo_game STATIC
     game/match.cpp
     game/match_net.cpp
     game/match_watch.cpp
+    game/match_help.cpp
     game/matchmaking.cpp
     game/net_play.cpp
     game/talk.cpp
@@ -56,6 +57,7 @@ add_library(totoyo_game STATIC
     game/shop_screen.cpp
     game/skins_screen.cpp
     render/effects.cpp
+    render/live_effects.cpp
     render/font.cpp
     render/mesh.cpp
     render/occlusion.cpp
@@ -104,7 +106,8 @@ if(ANDROID)
         platform/android_main.cpp
         platform/audio_input.cpp
         platform/audio_output.cpp
-        platform/egl_window.cpp)
+        platform/egl_window.cpp
+        platform/guard.cpp)
     target_compile_options(totoyo PRIVATE -Wall -Wextra)
     target_link_libraries(totoyo PRIVATE
         totoyo_game

@@ -21,12 +21,15 @@ public:
         int points = 0;
         int64_t seen = 0;
         int common = 0;  // friends that both have
+        int kills = 0;      // in the last match
+        bool mate = false;  // was in the same team there
     };
 
     explicit Online(Host& host);
 
     // Reads what came in. Answers that somebody must act on wait in take().
-    void step();
+    // seconds: since the last picture.
+    void step(float seconds);
     bool take(Json* message);
 
     // There is a server for this game at all.
@@ -48,6 +51,18 @@ public:
     const std::vector<Person>& friends() const { return friends_; }
     const std::vector<Person>& asks() const { return asks_; }
     const std::vector<Person>& asked() const { return asked_; }
+    // Their voice, messages and requests do not come through.
+    const std::vector<Person>& blocked() const { return blocked_; }
+    // The last match with other people. Older ones are not kept.
+    struct LastMatch {
+        int64_t at = 0;  // 0: there was none
+        std::string map;
+        int rank = 0;
+        int teams = 0;
+        int kills = 0;
+        std::vector<Person> people;
+    };
+    const LastMatch& lastMatch() const { return last_; }
     const std::vector<Person>& party() const { return party_; }
     int partyLeader() const { return partyLeader_; }
     // Players that the server recommends.
@@ -82,10 +97,18 @@ private:
     bool open_ = false;
     bool in_ = false;
     bool waiting_ = false;
+    void resume();
+    void sayWhoWeAre();
+    std::string nonce_;
+    int sentBits_ = 0;
+    bool resumed_ = false;
+    float openTime_ = 0.0f;
+    float clockTime_ = 0.0f;
     int people_ = 0;
     Json cfg_;
     Json me_;
-    std::vector<Person> friends_, asks_, asked_, party_, suggested_;
+    std::vector<Person> friends_, asks_, asked_, party_, suggested_, blocked_;
+    LastMatch last_;
     std::vector<std::string> frames_;
     int partyLeader_ = 0;
     int mostFriends_ = 300;

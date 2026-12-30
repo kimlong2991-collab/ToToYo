@@ -693,6 +693,7 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
         const Gun& gun = gunOf(pose.gun);
         const Finish* finish = skin.guns[static_cast<std::size_t>(pose.gun)];
         const Finish* coat = GearModels::paintOf(pose.gun, finish);
+        renderer.finishPower(pose.kick);
         const bool apart = gun.magazine > 0 && gun.ammo != Ammo::kNone;
         if (far || !apart) {
             dressed(coat, gear->gun(pose.gun, finish), weapon);
@@ -718,7 +719,9 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
         }
         if (!far) {
             GearModels::dragon(renderer, pose.gun, finish, weapon, pose.kick);
+            renderer.finishSparks(finish, LiveEffects::Around::kGun, weapon, gun.muzzle, pose.kick, 1.0f);
         }
+        renderer.finishPower(0.0f);
         if (skin.charm > 0 && !far) {
             // Hangs from the front of the weapon and swings.
             const Vec3 at = weapon.transformPoint({-0.030f, -0.005f, std::fmin(0.22f, gun.muzzle * 0.45f)});
@@ -858,6 +861,9 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
                       chest * Mat4::translation({0.03f, 0.18f, behind}) * Mat4::rotationZ(-0.55f) *
                           Mat4::rotationX(-1.5707963f) * Mat4::rotationZ(1.5707963f));
     }
+    if (!far && pose.magic > 0.0f) {
+        renderer.finishSparks(skin.outfit, LiveEffects::Around::kBody, place, 1.85f, 0.0f, pose.magic);
+    }
     if (!far && armed) {
         magic(renderer, place, pose, skin, &weapon, gunOf(pose.gun).muzzle, skin.guns[static_cast<std::size_t>(pose.gun)]);
     }
@@ -869,6 +875,9 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
     }
     if (!ownSword) {
         blade_.draw(renderer, blade, skin.blade);
+    }
+    if (!far) {
+        renderer.finishSparks(skin.blade, LiveEffects::Around::kBlade, blade, 1.0f, 0.0f, std::fmax(0.6f, pose.magic));
     }
     magic(renderer, place, pose, skin, &blade, -1.0f, skin.blade);
 }

@@ -1,6 +1,7 @@
 //! Everything that the server knows: players, prices, events, orders. One lock guards it all; slow work happens outside.
 use crate::app::Apps;
 use crate::content::Content;
+use crate::login::Waiting;
 use crate::crypt;
 use crate::json::J;
 use crate::room::{Chair, SharedRoom};
@@ -28,10 +29,13 @@ pub struct User {
     pub coins: i64,
     pub diamonds: i64,
     pub ban: Option<String>,
+    pub ban_until: i64, // 0: for ever
     pub owned: BTreeSet<String>,
     pub friends: BTreeSet<u32>,
     pub asks: BTreeSet<u32>, // who wants to be a friend
     pub asked: BTreeSet<u32>,
+    pub blocked: BTreeSet<u32>,
+    pub last: J, // who was in the last match
     pub tokens: Vec<(String, i64)>, // sums of the login keys, and until when they work
     pub look: String,               // what is worn, for the app
     pub season: i64,
@@ -77,10 +81,13 @@ impl User {
             coins: j.int("coins"),
             diamonds: j.int("diamonds"),
             ban: if j.has("ban") { Some(j.str("ban").into()) } else { None },
+            ban_until: j.int("banUntil"),
             owned: j.list("owned").iter().map(|k| k.as_str().to_string()).collect(),
             friends: ids(j.list("friends")),
             asks: ids(j.list("asks")),
             asked: ids(j.list("asked")),
+            blocked: ids(j.list("blocked")),
+            last: j.get("last").clone(),
             tokens: j.list("tokens").iter().map(|t| (t.str("h").to_string(), t.int("u"))).collect(),
             look: j.str("look").into(),
             season: j.int("season"),
@@ -120,6 +127,8 @@ impl User {
             .with("coins", self.coins)
             .with("diamonds", self.diamonds)
             .with("owned", list(&self.owned))
+            .with("blocked", list(&self.blocked))
+            .with("last", self.last.clone())
             .with("friends", list(&self.friends))
             .with("asks", list(&self.asks))
             .with("asked", list(&self.asked))
@@ -147,6 +156,7 @@ impl User {
             .with("note", &self.note[..]);
         if let Some(why) = &self.ban {
             j.set("ban", &why[..]);
+            j.set("banUntil", self.ban_until);
         }
         j
     }
@@ -175,6 +185,9 @@ pub struct Link {
     pub ping: i64,
     pub chair: Chair,
     pub wears: String, // clothes that others see in a match
+    pub nonce: String, // the question for the app, see guard.rs
+    pub app: crate::guard::App,
+    pub clock: crate::guard::Clock,
 }
 
 pub struct Party {
@@ -223,7 +236,9 @@ pub struct State {
     pub items: BTreeMap<String, Item>,
     pub content: Content,
     pub apps: Apps,
-    pub admins: HashMap<String, (String, i64)>, // sums of the login keys of the dashboard
+    pub waiting: HashMap<String, Waiting>, // browsers that want to log in to the dashboard, see login.rs
+    pub bot_listens: bool,
+    pub bot_problem: String,
     pub tries: HashMap<String, VecDeque<i64>>,
     pub graph: VecDeque<(i64, usize)>,
     pub most_online: usize,
@@ -248,6 +263,7 @@ pub fn usual_cfg() -> J {
         .with("maintenance", false)
         .with("motd", "")
         .with("minVersion", "0.16.0")
+        .with("guard", J::obj().with("auto", "kick").with("days", 7).with("app", "note").with("keys", Vec::<J>::new()))
         .with("register", true)
         .with("startCoins", 1000)
         .with("startDiamonds", 100)
@@ -308,7 +324,9 @@ impl State {
             items: BTreeMap::new(),
             apps,
             content,
-            admins: HashMap::new(),
+            waiting: HashMap::new(),
+            bot_listens: false,
+            bot_problem: String::new(),
             tries: HashMap::new(),
             graph: VecDeque::new(),
             most_online: 0,

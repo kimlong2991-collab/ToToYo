@@ -192,7 +192,20 @@ public:
     bool justHealed() const { return justHealed_; }
 
     void hurt(float damage);
-    void heal(float health) { health_ = std::min(kFullHealth, health_ + health); }
+    void heal(float health) { health_ = low_ ? health_ : std::min(kFullHealth, health_ + health); }
+    // Knocked down: a red rest of health that runs out. Only a friend can help then.
+    static constexpr float kLowHealth = 100.0f;
+    static constexpr float kHelpedHealth = 60.0f;
+    void knockDown() {
+        low_ = true;
+        health_ = kLowHealth;
+        healing_ = reload_ = 0.0f;
+    }
+    void standUp() {
+        low_ = false;
+        health_ = kHelpedHealth;
+    }
+    bool low() const { return low_; }
     // The gun can shoot now.
     bool ready() const { return wait_ <= 0.0f && !reloading() && !healing(); }
     void pause(float seconds) { wait_ += seconds; }
@@ -220,6 +233,7 @@ private:
     std::array<int, 8> loose_{};  // scopes in the bag, by kind
     std::array<int, 2> mounted_{kNoSight, kNoSight};  // on the two large guns
     Loot healingWith_ = Loot::kMedkit;
+    bool low_ = false;
     float health_ = kFullHealth;
     float energy_ = kFullEnergy;
     float wait_ = 0.0f;

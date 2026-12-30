@@ -154,6 +154,12 @@ vec3 finishAt(vec2 p, out float glow) {
         glow = on * (0.65 + 0.35 * sin(uTime * 3.0 - q.x * 0.7));
         return mix(mix(uFinishDark, uFinishMain, n), uFinishLight, on);
     }
+    if (uFinish == 14) {
+        // Painted by code from the admin page. Its alpha tells what shines.
+        vec4 c = texture(uFinishPicture, q + 0.5);
+        glow = c.a;
+        return c.rgb;
+    }
     if (uFinish == 13) return texture(uFinishPicture, vec2(q.x + 0.5, 0.5 - q.y)).rgb;
     if (uFinish == 11) {
         vec2 cell = floor(q);
@@ -904,6 +910,7 @@ void SceneRenderer::destroy() {
     textures_.destroy();
     characters_.destroy();
     effects_.destroy();
+    live_.destroy();
     freeShadowMap(&shadowMap_);
     freeShadowMap(&still_.map[0]);
     freeShadowMap(&still_.map[1]);
@@ -915,6 +922,8 @@ void SceneRenderer::destroy() {
 void SceneRenderer::setQuality(int quality) {
     quality_ = quality;
     ++picture_;
+    boundFinish_ = nullptr;
+    live_.clear();
     constexpr int kSizes[] = {0, 1536, 2048};
     const int size = kSizes[quality];
     if (size == shadowMap_.size) {
@@ -976,6 +985,8 @@ void SceneRenderer::begin(const Camera& camera, const Environment& environment, 
     haveShadows_ = false;
     mirror_ = false;
     ++picture_;
+    boundFinish_ = nullptr;
+    live_.clear();
 
     const float radians = camera.verticalDegrees * 3.14159265f / 180.0f;
     tanY_ = std::tan(radians * 0.5f);
@@ -1044,9 +1055,13 @@ void SceneRenderer::drawShadowsInto(const ShadowMap& map, bool clear, const std:
     bind(kLeafUnit, leaves_);
     drawingShadows_ = true;
     ++picture_;
+    boundFinish_ = nullptr;
+    live_.clear();
     drawThings();
     drawingShadows_ = false;
     ++picture_;
+    boundFinish_ = nullptr;
+    live_.clear();
     glDisable(GL_POLYGON_OFFSET_FILL);
 }
 
@@ -1151,6 +1166,8 @@ void SceneRenderer::startPicture() {
     glDisable(GL_CULL_FACE);
     culling_ = false;
     ++picture_;
+    boundFinish_ = nullptr;
+    live_.clear();
     glClearColor(environment_.skyLow.x, environment_.skyLow.y, environment_.skyLow.z, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     bind(kNoiseUnit, noise_);
@@ -1183,6 +1200,7 @@ void SceneRenderer::drawSparks(bool alpha) {
     effects_.clouds(clouds_, right_, up_, environment_.sunDirection, environment_.light, seconds_);
     clouds_.clear();
     effects_.sparks(sparks_);
+    live_.draw(viewProjection_, effects_.pixels(), seconds_, quality_);
     sparks_.clear();
 }
 
@@ -1315,6 +1333,8 @@ void SceneRenderer::water(float height, const GroundPictures* ground) {
 
 void SceneRenderer::mirror(bool on, float height) {
     ++picture_;
+    boundFinish_ = nullptr;
+    live_.clear();
     mirror_ = on;
     mirrorHeight_ = height;
     glFrontFace(on ? GL_CW : GL_CCW);
@@ -1365,6 +1385,9 @@ void SceneRenderer::useSurface(const Mat4& model, float opacity, bool holes) {
             program.set("uFinishForm", finish_->size, finish_->metal);
             bindFinish(program, finish_);
         }
+    } else if (finish_ != nullptr && boundFinish_ != finish_ && (finish_->picture != nullptr || finish_->pattern == Pattern::kCode)) {
+        // Something else with a picture was drawn in between.
+        bindFinish(program, finish_);
     }
 }
 
@@ -1404,9 +1427,34 @@ void SceneRenderer::character(const character::SkinnedMesh& mesh, const std::arr
 void SceneRenderer::bindFinish(const ShaderProgram& program, const Finish* finish) {
     // Always its own place, also when it is not used: two kinds of pictures at one place are an error on some phones.
     program.set("uFinishPicture", kFinishUnit);
-    if (finish == nullptr || finish->picture == nullptr) {
+    if (finish == nullptr) {
         return;
     }
+    if (finish->pattern == Pattern::kCode) {
+        boundFinish_ = finish;
+        GLuint picture = live_.picture(finish->effect, finish, {finish->dark.toVec3(), finish->main.toVec3(), finish->light.toVec3()}, finishPower_);
+        program.use();
+        if (picture == 0) {
+            // The code does not work on this phone: one plain color.
+            GLuint& plain = finishPictures_[std::string("!") + finish->id];
+            if (plain == 0) {
+                const Color c = finish->main;
+                const uint8_t pixel[4] = {c.r, c.g, c.b, 0};
+                glGenTextures(1, &plain);
+                bind(kFinishUnit, plain);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, pixel);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+            }
+            picture = plain;
+        }
+        bind(kFinishUnit, picture);
+        return;
+    }
+    if (finish->picture == nullptr) {
+        return;
+    }
+    boundFinish_ = finish;
     const auto known = finishPictures_.find(finish->picture);
     GLuint picture = known != finishPictures_.end() ? known->second : 0;
     if (known == finishPictures_.end()) {
@@ -1429,6 +1477,12 @@ void SceneRenderer::bindFinish(const ShaderProgram& program, const Finish* finis
         finishPictures_[finish->picture] = picture;
     }
     bind(kFinishUnit, picture);
+}
+
+void SceneRenderer::finishSparks(const Finish* finish, LiveEffects::Around around, const Mat4& place, float length, float power, float amount) {
+    if (finish != nullptr && finish->effect != nullptr && !drawingShadows_ && !mirror_) {
+        live_.sparks(finish->effect, around, place, length, {finish->dark.toVec3(), finish->main.toVec3(), finish->light.toVec3()}, power, amount);
+    }
 }
 
 void SceneRenderer::finish(const Finish* finish, int material) {

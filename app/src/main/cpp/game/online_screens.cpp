@@ -307,6 +307,122 @@ void Game::drawAccount(Ui& ui) {
 
 // ---------------------------------------------------------------- Friends
 
+bool Game::sureButton(Ui& ui, const std::string& name, const char* text, Rect rect, float size) {
+    const bool sure = sure_ == name;
+    if (!ui.button(name, sure ? "SURE?" : text, rect, sure ? colors::kRed : colors::kSoft.withAlpha(0.75f), size)) {
+        return false;
+    }
+    if (sure) {
+        sure_.clear();
+        return canAsk();
+    }
+    sure_ = name;
+    sureLeft_ = 3.0f;
+    return false;
+}
+
+void Game::personRow(Ui& ui, const Online::Person& p, Rect r, const std::string& note) {
+    UiRenderer& draw = ui.draw();
+    const Color light = p.on == 2 ? colors::kGoldLight : p.on == 1 ? colors::kGreen : rgb(0x6A7698);
+    draw.panel(r, {Color{34, 50, 104, 215}, Color{16, 26, 64, 215}, light.withAlpha(p.on > 0 ? 0.55f : 0.2f), 2.0f, 9.0f, 0.0f});
+    drawBadgePicture(ui, rankOf(levelFor(p.points)), r.x + 50.0f, r.centerY(), 72.0f, 72.0f, p.on > 0 ? 1.0f : 0.5f);
+    ui.label(p.name, r.x + 100.0f, r.y + 28.0f, 29.0f, p.on > 0 ? colors::kWhite : colors::kSoft, Align::kLeft, Face::kTitle);
+    draw.panel({r.x + 101.0f, r.y + 53.0f, 14.0f, 14.0f}, {light, light, {}, 0.0f, 7.0f, 0.0f});
+    const std::string text = note + "    " + rankName(levelFor(p.points)) + "    ID " + std::to_string(p.id);
+    const float room = r.w - 124.0f - 440.0f;
+    ui.label(text, r.x + 124.0f, r.y + 60.0f, 21.0f * std::min(1.0f, room / std::max(1.0f, font_.measure(Face::kBody, 21.0f, text))), colors::kSoft);
+}
+
+// Everybody who was in the last match with other people: friends of the team first.
+void Game::drawLastMatch(Ui& ui, Rect area) {
+    UiRenderer& draw = ui.draw();
+    const Online::LastMatch& last = online_.lastMatch();
+    if (last.at <= 0) {
+        ui.glass(area, 0.0f, colors::kLine.withAlpha(0.3f));
+        ui.label("No match with other players yet.", area.centerX(), area.centerY() - 24.0f, 32.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+        ui.label("After a match you find everybody here.", area.centerX(), area.centerY() + 20.0f, 26.0f, colors::kSoft, Align::kCenter);
+        return;
+    }
+    std::string map = last.map;
+    for (const MapPlan& plan : content_.maps()) {
+        map = plan.id == last.map ? plan.name : map;
+    }
+    const Rect top{area.x, area.y, area.w, 84.0f};
+    ui.glass(top, 0.0f, (last.rank == 1 ? colors::kGold : colors::kLine).withAlpha(0.7f));
+    ui.title("#" + std::to_string(last.rank), top.x + 66.0f, top.centerY(), 50.0f, last.rank == 1 ? colors::kGold : colors::kWhite);
+    ui.label(map, top.x + 136.0f, top.y + 28.0f, 28.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+    const int64_t minutes = std::max<int64_t>(1, (nowMillis() - last.at) / 60000);
+    ui.label("of " + std::to_string(last.teams) + " teams    " + std::to_string(last.kills) + (last.kills == 1 ? " kill    " : " kills    ") +
+                 (minutes < 60 ? std::to_string(minutes) + " min ago" : minutes < 2880 ? std::to_string(minutes / 60) + " h ago" : std::to_string(minutes / 1440) + " days ago"),
+             top.x + 136.0f, top.y + 60.0f, 21.0f, colors::kSoft);
+    const Rect list{area.x, top.bottom() + 12.0f, area.w, area.bottom() - top.bottom() - 12.0f};
+    if (last.people.empty()) {
+        ui.label("Only bots were with you in this match.", list.centerX(), list.y + 90.0f, 26.0f, colors::kSoft, Align::kCenter);
+        return;
+    }
+    constexpr float kRow = 92.0f;
+    friendScroll_ = scroll(ui, list, friendScroll_, kRow * static_cast<float>(last.people.size()));
+    const auto isIn = [](const std::vector<Online::Person>& all, int id) { return std::any_of(all.begin(), all.end(), [id](const Online::Person& p) { return p.id == id; }); };
+    draw.clip(list);
+    for (std::size_t i = 0; i < last.people.size(); ++i) {
+        const Online::Person& p = last.people[i];
+        const Rect r{list.x, list.y + kRow * static_cast<float>(i) - friendScroll_, list.w, kRow - 10.0f};
+        if (r.bottom() < list.y || r.y > list.bottom()) {
+            continue;
+        }
+        personRow(ui, p, r, std::string(p.mate ? "Your team" : "Enemy") + "    " + std::to_string(p.kills) + (p.kills == 1 ? " kill" : " kills"));
+        if (typing_ != nullptr || r.y < list.y - 40.0f || r.bottom() > list.bottom() + 40.0f) {
+            continue;
+        }
+        const std::string id = std::to_string(p.id);
+        const Rect right{r.right() - 158.0f, r.y + 11.0f, 146.0f, 60.0f};
+        const Rect left{r.right() - 312.0f, r.y + 11.0f, 146.0f, 60.0f};
+        if (isIn(online_.blocked(), p.id)) {
+            if (ui.button("last unblock " + id, "UNBLOCK", right, colors::kLine.withAlpha(0.9f), 22.0f) && canAsk()) {
+                online_.ask("unblock", "id", p.id);
+            }
+            continue;
+        }
+        if (isIn(online_.friends(), p.id)) {
+            ui.label("Friend", left.centerX(), left.centerY(), 24.0f, colors::kGreen, Align::kCenter, Face::kTitle);
+        } else if (isIn(online_.asked(), p.id)) {
+            ui.label("Asked", left.centerX(), left.centerY(), 24.0f, colors::kSoft, Align::kCenter, Face::kTitle);
+        } else if (ui.button("last add " + id, "ADD", left, colors::kGold, 26.0f) && canAsk()) {
+            online_.ask("add", "who", id);
+        }
+        if (sureButton(ui, "last block " + id, "BLOCK", right, 23.0f)) {
+            online_.ask("block", "id", p.id);
+        }
+    }
+    draw.unclip();
+}
+
+void Game::drawBlocked(Ui& ui, Rect area) {
+    UiRenderer& draw = ui.draw();
+    const auto& all = online_.blocked();
+    if (all.empty()) {
+        ui.glass(area, 0.0f, colors::kLine.withAlpha(0.3f));
+        ui.label("Nobody is blocked.", area.centerX(), area.centerY() - 24.0f, 32.0f, colors::kWhite, Align::kCenter, Face::kTitle);
+        ui.label("Blocked players cannot write, speak to you or ask to be friends.", area.centerX(), area.centerY() + 20.0f, 25.0f, colors::kSoft, Align::kCenter);
+        return;
+    }
+    constexpr float kRow = 92.0f;
+    friendScroll_ = scroll(ui, area, friendScroll_, kRow * static_cast<float>(all.size()));
+    draw.clip(area);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const Rect r{area.x, area.y + kRow * static_cast<float>(i) - friendScroll_, area.w, kRow - 10.0f};
+        if (r.bottom() < area.y || r.y > area.bottom()) {
+            continue;
+        }
+        personRow(ui, all[i], r, "Blocked");
+        if (typing_ == nullptr && r.y >= area.y - 40.0f && r.bottom() <= area.bottom() + 40.0f &&
+            ui.button("unblock " + std::to_string(all[i].id), "UNBLOCK", {r.right() - 190.0f, r.y + 11.0f, 178.0f, 60.0f}, colors::kLine.withAlpha(0.9f), 24.0f) && canAsk()) {
+            online_.ask("unblock", "id", all[i].id);
+        }
+    }
+    draw.unclip();
+}
+
 void Game::drawFriends(Ui& ui) {
     UiRenderer& draw = ui.draw();
     backdrop(ui, seconds_, rgb(0x0A1238), rgb(0x143A66));
@@ -321,11 +437,24 @@ void Game::drawFriends(Ui& ui) {
     drawCrowd(ui, ui.right() - 24.0f, 58.0f, 22.0f);
 
     const float sideWidth = 500.0f;
-    const Rect area{ui.left(), 112.0f, ui.right() - ui.left() - sideWidth - 20.0f, 768.0f};
-    const auto& all = online_.friends();
+    const float listWidth = ui.right() - ui.left() - sideWidth - 20.0f;
+    const int page = ui.choices("friend page", {"Friends", "Last match", "Blocked"}, friendPage_, {ui.left(), 108.0f, listWidth, 58.0f});
+    if (page != friendPage_) {
+        friendPage_ = page;
+        friendScroll_ = 0.0f;
+    }
+    const Rect area{ui.left(), 180.0f, listWidth, 700.0f};
+    static const std::vector<Online::Person> kNobody;
+    const auto& all = friendPage_ == 0 ? online_.friends() : kNobody;
     constexpr float kRow = 92.0f;
-    friendScroll_ = scroll(ui, area, friendScroll_, kRow * static_cast<float>(all.size()));
-    if (all.empty()) {
+    if (friendPage_ == 1) {
+        drawLastMatch(ui, area);
+    } else if (friendPage_ == 2) {
+        drawBlocked(ui, area);
+    } else {
+        friendScroll_ = scroll(ui, area, friendScroll_, kRow * static_cast<float>(all.size()));
+    }
+    if (friendPage_ == 0 && all.empty()) {
         ui.glass(area, 0.0f, colors::kLine.withAlpha(0.3f));
         ui.label("No friends yet.", area.centerX(), area.centerY() - 24.0f, 32.0f, colors::kWhite, Align::kCenter, Face::kTitle);
         ui.label("Add them by name or player ID.", area.centerX(), area.centerY() + 20.0f, 26.0f, colors::kSoft, Align::kCenter);
@@ -344,24 +473,19 @@ void Game::drawFriends(Ui& ui) {
         if (r.bottom() < area.y || r.y > area.bottom()) {
             continue;
         }
-        const Color light = p.on == 2 ? colors::kGoldLight : p.on == 1 ? colors::kGreen : rgb(0x6A7698);
-        draw.panel(r, {Color{34, 50, 104, 215}, Color{16, 26, 64, 215}, light.withAlpha(p.on > 0 ? 0.55f : 0.2f), 2.0f, 9.0f, 0.0f});
-        drawBadgePicture(ui, rankOf(levelFor(p.points)), r.x + 50.0f, r.centerY(), 72.0f, 72.0f, p.on > 0 ? 1.0f : 0.5f);
-        ui.label(p.name, r.x + 100.0f, r.y + 28.0f, 29.0f, p.on > 0 ? colors::kWhite : colors::kSoft, Align::kLeft, Face::kTitle);
-        draw.panel({r.x + 101.0f, r.y + 53.0f, 14.0f, 14.0f}, {light, light, {}, 0.0f, 7.0f, 0.0f});
-        ui.label(state(p) + "    " + rankName(levelFor(p.points)) + "    ID " + std::to_string(p.id), r.x + 124.0f, r.y + 60.0f, 21.0f, colors::kSoft);
-        const bool inside = r.y >= area.y - 40.0f && r.bottom() <= area.bottom() + 40.0f && typing_ == nullptr;
-        if (inside && p.on > 0 && ui.button("invite " + std::to_string(p.id), "INVITE", {r.right() - 270.0f, r.y + 11.0f, 170.0f, 60.0f}, colors::kGold, 26.0f) && canAsk()) {
+        personRow(ui, p, r, state(p));
+        if (r.y < area.y - 40.0f || r.bottom() > area.bottom() + 40.0f || typing_ != nullptr) {
+            continue;
+        }
+        const std::string id = std::to_string(p.id);
+        if (p.on > 0 && ui.button("invite " + id, "INVITE", {r.right() - 438.0f, r.y + 11.0f, 138.0f, 60.0f}, colors::kGold, 24.0f) && canAsk()) {
             online_.ask("invite", "id", p.id);
         }
-        const std::string name = "remove " + std::to_string(p.id);
-        if (inside && ui.button(name, sure_ == name ? "SURE?" : "X", {r.right() - 88.0f, r.y + 11.0f, 76.0f, 60.0f}, sure_ == name ? colors::kRed : colors::kSoft.withAlpha(0.6f), sure_ == name ? 18.0f : 26.0f) && canAsk()) {
-            if (sure_ == name) {
-                online_.ask("remove", "id", p.id);
-            } else {
-                sure_ = name;
-                sureLeft_ = 3.0f;
-            }
+        if (sureButton(ui, "remove " + id, "DELETE", {r.right() - 292.0f, r.y + 11.0f, 136.0f, 60.0f}, 22.0f)) {
+            online_.ask("remove", "id", p.id);
+        }
+        if (sureButton(ui, "block " + id, "BLOCK", {r.right() - 148.0f, r.y + 11.0f, 136.0f, 60.0f}, 22.0f)) {
+            online_.ask("block", "id", p.id);
         }
     }
     draw.unclip();

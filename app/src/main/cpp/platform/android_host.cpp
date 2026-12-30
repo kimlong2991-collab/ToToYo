@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/log.h"
+#include "platform/guard.h"
 
 namespace totoyo {
 namespace {
@@ -24,6 +25,7 @@ std::atomic<int64_t> downloadTotal{0};
 std::atomic<int> downloadRevision{0};
 std::mutex appLock;
 AppUpdate appNow;
+std::string appKeyNow;  // guarded by appLock too
 std::atomic<int> netState{0};
 std::atomic<int> netPing{0};
 std::atomic<int> micAnswer{0};  // 1 yes, 2 no
@@ -80,6 +82,19 @@ DownloadStatus AndroidHost::downloadStatus() const {
 AppUpdate AndroidHost::appUpdate() const {
     const std::lock_guard<std::mutex> guard(appLock);
     return appNow;
+}
+
+std::string AndroidHost::appKey() const {
+    const std::lock_guard<std::mutex> guard(appLock);
+    return appKeyNow;
+}
+
+int AndroidHost::guardBits() const { return totoyo::guardBits(); }
+
+int64_t AndroidHost::clock() const {
+    timespec now{};
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return static_cast<int64_t>(now.tv_sec) * 1000 + now.tv_nsec / 1000000;
 }
 
 bool AndroidHost::forget() const {
@@ -292,6 +307,14 @@ extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onDownloadSt
     totoyo::downloadDone.store(done);
     totoyo::downloadTotal.store(total);
     totoyo::downloadState.store(state);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onAppKey(JNIEnv* env, jobject, jbyteArray key) {
+    std::string text(static_cast<std::size_t>(env->GetArrayLength(key)), '\0');
+    env->GetByteArrayRegion(key, 0, static_cast<jsize>(text.size()), reinterpret_cast<jbyte*>(text.data()));
+    totoyo::startGuard();
+    const std::lock_guard<std::mutex> guard(totoyo::appLock);
+    totoyo::appKeyNow = std::move(text);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onAppUpdate(

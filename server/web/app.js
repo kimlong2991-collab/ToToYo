@@ -25,7 +25,7 @@ let pendingWait = 0;
 async function api(action, body, raw) {
   const r = await fetch('/admin/api/' + action, { method: 'POST', headers: { 'x-totoyo': '1' }, body: raw || JSON.stringify(body || {}) });
   const j = await r.json().catch(() => ({ error: 'The server gave a strange answer' }));
-  if (r.status === 401 && action !== 'login') { login(); throw new Error('Please log in again'); }
+  if (r.status === 401) { login(); throw new Error('Please log in again'); }
   if (!r.ok) throw new Error(j.error || 'Error ' + r.status);
   if (/^(upload|file_save|file_delete|entry_save|entry_delete|publish)/.test(action)) { clearTimeout(pendingWait); pendingWait = setTimeout(showPending, 250); }
   return j;
@@ -76,6 +76,8 @@ const SIGNS = {
   shop: 'M4 8h16l-1 12H5zM8 8a4 4 0 018 0', lucky: 'M12 2l2.9 6.3 6.8.8-5 4.7 1.3 6.8L12 17.3 6 20.6l1.3-6.8-5-4.7 6.8-.8z', wheel: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', boxes: 'M3 10h18v10H3zM5 10V7a3 3 0 013-3h8a3 3 0 013 3v3M10 10v4h4v-4',
   events: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4', seasons: 'M7 4h10v5a5 5 0 01-10 0zM7 5H3v1a4 4 0 004 4M17 5h4v1a4 4 0 01-4 4M12 14v4M8 20h8', skins: 'M8 3L2 7l2.5 4L7 9.5V21h10V9.5l2.5 1.5L22 7l-6-4a4 4 0 01-8 0z', maker: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2-.8-1.6.2-3 2-3H18a3 3 0 003-3c0-6-4-10-9-10zM7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01',
   phone: 'M7 2h10v20H7zM11 18.5h2M12 6v7M9 10.5l3 3 3-3',
+  telegram: 'M21 4L3 11l6 2 2 6 3-4 5 4zM9 13l12-9-10 11',
+  studio: 'M9 7l-5 5 5 5M15 7l5 5-5 5M13 4l-2 16', guard: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5M12 16h.01',
   look: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h5M12 17h5',
   zip: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', slides: 'M2 6h20v12H2zM6 14l3-3 3 3 2-2 4 4M8 21h8', pictures: 'M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01', maps: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', files: 'M3 5h7l2 3h9v11H3z', settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 19.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', log: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', menu: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', out: 'M10 4H4v16h6M9 12h12M17 8l4 4-4 4',
 };
@@ -86,16 +88,16 @@ function sign(name) { const s = document.createElementNS(NS, 'svg'), p = documen
 const GROUPS = [
   ['', { dashboard: ['Home', 'home'] }],
   ['Players', { players: ['Players', 'players'], orders: ['Top-up orders', 'orders'], packs: ['Diamond packs', 'packs'] }],
-  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
+  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], studio: ['Effect studio', 'studio'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
   ['Luck and shop', { wheel: ['Lucky wheel', 'wheel'], boxes: ['Lucky boxes', 'boxes'], lucky: ['Lucky draw', 'lucky'], shop: ['Shop prices', 'shop'] }],
   ['Time', { events: ['Events', 'events'], seasons: ['Seasons', 'seasons'] }],
-  ['Server', { apk: ['App update', 'phone'], vps: ['CPU, RAM, disk', 'server'], files: ['Files & update', 'files'], settings: ['Settings', 'settings'], log: ['Admins & log', 'log'] }],
+  ['Server', { apk: ['App update', 'phone'], guard: ['Anti-cheat', 'guard'], vps: ['CPU, RAM, disk', 'server'], files: ['Files & update', 'files'], settings: ['Settings', 'settings'], log: ['Logins & log', 'log'] }],
 ];
 const PAGES = Object.assign({ menu: ['Menu', 'menu'] }, ...GROUPS.map(g => g[1]));
 // The bar at the bottom of a phone, and which pages belong to each of its signs.
-const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['look', 'Skins', 'maker', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
+const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['look', 'Skins', 'maker', 'studio', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
 // Pages that belong together have the same row on top.
-const ROWS = [['look', 'maker', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
+const ROWS = [['look', 'maker', 'studio', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
 let timer = 0;
 const brand = () => h('div.brand', {}, h('b', {}, 'ToToYo'), h('span', {}, 'Admin'));
 // Angkor at night: the one picture of this page.
@@ -105,12 +107,35 @@ function towers() {
   for (const [d, o] of [[tower(90, 24, 52) + tower(310, 24, 52), .35], [tower(140, 28, 32) + tower(260, 28, 32), .6], [tower(200, 36, 8) + 'M0 104h400v16H0z', 1]]) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('opacity', o); s.append(p); }
   return s;
 }
+// Login with Telegram: the bot sends six numbers to the admin. The key stays in this browser.
+const waits = { get: () => { try { const w = JSON.parse(sessionStorage.getItem('login')); return w && w.until > Date.now() ? w : null; } catch { return null; } }, set: w => { try { w ? sessionStorage.setItem('login', JSON.stringify(w)) : sessionStorage.removeItem('login'); } catch { /* private window */ } } };
 function login() {
   clearInterval(timer);
-  const name = text('', { autocomplete: 'username', required: true }), pass = h('input', { type: 'password', autocomplete: 'current-password', required: true });
-  $('#app').replaceChildren(h('div.gate', {}, towers(), h('form.login', { onsubmit: run(async e => { e.preventDefault(); await api('login', { name: name.value, pass: pass.value }); frame(); }) },
-    brand(), field('Name', name), field('Password', pass), h('button.main', {}, 'Log in'))));
-  name.focus();
+  const keep = check('Remember me for 30 days', true), form = h('form.login', { onsubmit: e => e.preventDefault() });
+  $('#app').replaceChildren(h('div.gate', {}, towers(), form));
+  const first = () => {
+    clearInterval(timer);
+    const b = h('button.main.telegram', { onclick: run(async () => { const w = await api('login_start'); waits.set(w); second(w); open(`https://t.me/${w.bot}?start=${w.word}`, '_blank', 'noopener'); }) }, sign('telegram'), 'Log in with Telegram');
+    form.replaceChildren(brand(), h('p.soft', {}, 'Only the owner of this game can come in.'), b);
+  };
+  const second = w => {
+    const code = h('input.code6', { type: 'text', inputmode: 'numeric', autocomplete: 'one-time-code', maxlength: 9, placeholder: '000000', 'aria-label': 'Login code' }), state = h('p.soft', { role: 'status' }, 'Press START in Telegram. The bot sends you a code.');
+    const enter = run(async () => {
+      const digits = code.value.replace(/\D/g, ''); if (digits.length !== 6) throw new Error('The code has 6 numbers');
+      try { await api('login_code', { key: w.key, code: digits, keep: keep.input.checked }); } catch (x) { code.value = ''; if (/again/.test(x.message)) { waits.set(null); first(); } throw x; }
+      waits.set(null); clearInterval(timer); frame();
+    });
+    form.onsubmit = e => { e.preventDefault(); enter(); };
+    code.addEventListener('input', () => { if (code.value.replace(/\D/g, '').length === 6) enter(); });
+    form.replaceChildren(brand(), state, h('a.button', { href: `https://t.me/${w.bot}?start=${w.word}`, target: '_blank', rel: 'noopener' }, sign('telegram'), 'Open Telegram'), field('Code from Telegram', code), keep, h('button.main', { type: 'submit' }, 'Log in'), h('button.plain', { type: 'button', onclick: () => { waits.set(null); first(); } }, 'Start again'));
+    clearInterval(timer);
+    timer = setInterval(async () => {
+      if (document.hidden) return;
+      try { const r = await api('login_look', { key: w.key }); state.className = r.problem ? 'red-text' : r.sent ? 'green' : 'soft'; state.textContent = r.problem || (r.sent ? 'The code is in Telegram. Write it here.' : 'Press START in Telegram. The bot sends you a code.'); }
+      catch (x) { if (/too old/.test(x.message)) { waits.set(null); first(); toast(x.message, true); } }
+    }, 2000);
+  };
+  const w = waits.get(); w ? second(w) : first();
 }
 const logout = run(async e => { e.preventDefault(); await api('logout'); login(); });
 function frame() {
@@ -132,6 +157,7 @@ async function go() {
   if (!main) return;
   const row = ROWS.find(r => r.includes(page)), top = row && h('div.tabs', {}, row.map(k => h('a' + (k === page ? '.on' : ''), { href: '#' + k }, PAGES[k][0])));
   try { const inside = await pages[page](); main.replaceChildren(...[top, inside].flat(9).filter(Boolean)); } catch (x) { main.replaceChildren(...[top, h('div.card', {}, x.message)].filter(Boolean)); }
+  if (top) top.scrollLeft = top.querySelector('.on').offsetLeft - top.offsetLeft - 90;
   if (shownPage !== page) scrollTo(0, 0);
   shownPage = page;
 }
@@ -354,6 +380,7 @@ function stage(entries, more = {}) {
     face.hidden = !/^(clothes|file)/.test(spec.model); if (!view.spec || view.spec.model !== spec.model) { face.near = false; face.textContent = 'Face'; }
     await view.set(spec);
   });
+  all.view = view;
   all.show = (kind, fields) => { last = [kind, fields]; return show(); };
   return all;
 }
@@ -385,22 +412,23 @@ pages.look = async () => {
 
 // ------------------------------------------------------------------ skins and items
 const THINGS = {
-  finish: { name: 'Skin for guns, clothes, cars …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'picture', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'draw_only'] },
+  finish: { name: 'Skin for guns, clothes, cars …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'picture', 'effect', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'draw_only'] },
   clothes: { name: 'Clothes', fields: ['name', 'like', 'dress', 'main', 'accent', 'price', 'diamonds', 'power', 'line1', 'line2', 'line3', 'model', 'body'] },
   pack: { name: 'Backpack', fields: ['name', 'like', 'main', 'accent', 'price', 'diamonds'] },
   blade: { name: 'Blade', fields: ['name', 'main', 'accent', 'price', 'diamonds'] }, hair: { name: 'Hair color', fields: ['name', 'main', 'accent', 'price', 'diamonds'] }, drop: { name: 'Drop style', fields: ['name', 'main', 'accent', 'price', 'diamonds'] },
   sky: { name: 'Sky of the lobby', fields: ['name', 'picture', 'main', 'accent', 'price', 'diamonds'] },
 };
-const LABELS = { name: 'Name', quality: 'Grade', price: 'Price in coins (0: free)', diamonds: 'Price in diamonds (0: coins)', pattern: 'Pattern', dark: 'Dark color', main: 'Main color', light: 'Light color', accent: 'Second color', size: 'Size of the pattern', metal: 'Metal, 0 to 1', dragon: 'Dragon of light', body: 'Body', draw_only: 'Only in the Lucky Draw', like: 'Shape of', dress: 'Covered with skin', power: 'Power', line1: 'Story, line 1', line2: 'Line 2', line3: 'Line 3', model: 'Own 3D model (characters/NAME.glb)', picture: 'Picture (sky/NAME.png, for a skin skins/NAME.png)' };
+const LABELS = { name: 'Name', quality: 'Grade', price: 'Price in coins (0: free)', diamonds: 'Price in diamonds (0: coins)', pattern: 'Pattern', effect: 'Effect (Effect studio)', dark: 'Dark color', main: 'Main color', light: 'Light color', accent: 'Second color', size: 'Size of the pattern', metal: 'Metal, 0 to 1', dragon: 'Dragon of light', body: 'Body', draw_only: 'Only in the Lucky Draw', like: 'Shape of', dress: 'Covered with skin', power: 'Power', line1: 'Story, line 1', line2: 'Line 2', line3: 'Line 3', model: 'Own 3D model (characters/NAME.glb)', picture: 'Picture (sky/NAME.png, for a skin skins/NAME.png)' };
 const SHAPES = { clothes: [['angkor', 'Man: Sun Warrior'], ['mage', 'Man: Fire Warlord'], ...['crimson', 'azure', 'jade', 'ink', 'sakura', 'gold', 'captain', 'snow', 'lotus', 'phoenix'].map(i => [i, 'Man: ' + i]), ['angel', 'Woman: Snow Angel'], ['firemage', 'Woman: Fire Mage']], pack: ['dragon', 'ranger', 'frost', 'volt', 'amethyst', 'bunny', 'panda', 'cat'] };
 pages.skins = async () => {
-  const [r, shop] = await Promise.all([api('entries'), api('shop')]), list = r.list.filter(e => THINGS[e.kind]);
+  const [r, shop, fx] = await Promise.all([api('entries'), api('shop'), api('effects')]), list = r.list.filter(e => THINGS[e.kind]);
   const edit = (e, fresh) => {
     const t = THINGS[e.kind], v = e.fields, id = text(v.id, { maxlength: 24, disabled: !fresh, placeholder: 'small letters and numbers' }), inputs = {};
     const make = k => {
       if (['dark', 'main', 'light', 'accent'].includes(k)) return h('input', { type: 'color', value: /^#[0-9a-f]{6}$/i.test(v[k] || '') ? v[k] : { dark: '#101828', main: '#8060c0', light: '#ffe8a0', accent: '#ffc040' }[k] });
       if (k === 'quality') return select(v[k] || 'epic', GRADES.map(g => [g.toLowerCase(), g]));
-      if (k === 'pattern') return select(v[k] || 'scales', ['paint', 'camo', 'tiger', 'scales', 'carbon', 'metal', 'marble', 'galaxy', 'lava', 'circuit', 'petals', 'ice', 'picture']);
+      if (k === 'pattern') return select(v[k] || 'scales', ['paint', 'camo', 'tiger', 'scales', 'carbon', 'metal', 'marble', 'galaxy', 'lava', 'circuit', 'petals', 'ice', 'picture', ['code', 'code: an effect paints it']]);
+      if (k === 'effect') return select(v[k] || '', [['', 'none'], ...fx.list.map(e => [e.id, nameOf(e)])]);
       if (k === 'like') return select(v[k], SHAPES[e.kind]);
       if (k === 'dress') return select(v[k] || '', [['', 'nothing'], ...shop.list.filter(i => i.key.startsWith('finish/')).map(i => [i.key.slice(7), i.name])]);
       if (k === 'body') return e.kind === 'clothes' ? select(v[k] || '', [['', 'as the shape'], 'man', 'woman']) : select(v[k] || '', [['', 'normal'], ['1', 'QBZ Moon Lotus'], ['2', 'AK-47 Golden Naga']]);
@@ -508,7 +536,7 @@ pages.files = async () => {
     const t = h('textarea.code', { value: (await api('file', { name: f.name })).text }), b = box(f.name, t, h('button.main', { onclick: run(async () => { await api('file_save', { name: f.name, text: t.value }); b.close(); go(); }, 'Saved') }, 'Save'));
   });
   return [head('Files & update'), h('div.card', {}, h('h2', {}, 'Publish an update'), h('p.soft', {}, `Phones have update ${r.revision}${old.title ? ': ' + old.title : ''}. Changes to skins, maps and files reach the players when you publish. No new app is needed.`), h('div.grid', {}, field('Title', title), news.map((n, i) => field('News ' + (i + 1), n))), h('div.foot', {}, h('button.main', { onclick: run(async () => { const p = await api('publish', { title: title.value || 'New update', news: news.map(n => n.value) }); toast(`Update ${p.revision} is out`); go(); }) }, 'Publish now'))),
-    h('div.card', {}, h('h2', {}, 'Cloudflare'), r.cloud.url ? h('p', {}, h('b' + (r.cloud.there === r.cloud.all && !r.cloud.error ? '.green' : '.gold'), {}, `${r.cloud.there} of ${r.cloud.all} files`), ' come from Cloudflare. ', h('span.soft', {}, r.cloud.there < r.cloud.all ? 'After Publish, new files need some minutes. Until then they come from this server.' : r.cloud.url)) : h('p.soft', {}, 'Not connected: all files come from this server. To connect, run in Termux: bash ~/storage/downloads/vps-totoyo.sh cloudflare'), r.cloud.error && h('p.red-text', {}, r.cloud.error)),
+    r.cloud.url && h('div.card', {}, h('h2', {}, 'Cloudflare'), h('p', {}, h('b' + (r.cloud.there === r.cloud.all && !r.cloud.error ? '.green' : '.gold'), {}, `${r.cloud.there} of ${r.cloud.all} files`), ' come from Cloudflare. ', h('span.soft', {}, r.cloud.there < r.cloud.all ? 'After Publish, new files need some minutes. Until then they come from this server.' : r.cloud.url)), r.cloud.error && h('p.red-text', {}, r.cloud.error)),
     h('div.card', {}, h('h2', {}, 'Upload'), h('div.row', {}, field('PNG picture, GLB model or TXT', file), field('Name in the game', name), h('button.main', { onclick: run(async () => { if (!file.files[0]) throw new Error('Choose a file first'); await api('upload?name=' + encodeURIComponent(name.value), null, await file.files[0].arrayBuffer()); go(); }, 'Uploaded') }, 'Upload')), h('p.soft', {}, 'pictures/loading.png: loading screen. pictures/payment.png: QR code for top-ups. sky/NAME.png: sky. maps/NAME.png: picture of a map. characters/NAME.glb: 3D model.')),
     h('div.card', {}, table(['Name', '#Size', ''], r.list.map(f => [h('a', { href: '#files', onclick: look(f), style: 'color:#4ea8ff' }, f.name), Math.ceil(f.size / 1024) + ' KB', h('button.small', { onclick: run(async () => { if (!confirm(`Delete ${f.name}?`)) return; await api('file_delete', { name: f.name }); go(); }) }, 'Delete')])))];
 };
@@ -517,8 +545,11 @@ pages.settings = async () => {
   return [head('Settings'), h('div.card', {}, h('div.grid', {}, field('Message in the lobby', f.motd, 'full'), field('Oldest app version that may play', f.minVersion), field('Coins of a new player', f.startCoins), field('Diamonds of a new player', f.startDiamonds), field('Daily gift: coins', f.giftCoins), field('Daily gift: diamonds', f.giftDiamonds), field('Diamonds for a win (10 each day)', f.winDiamonds), field('Minutes before UTC, Cambodia is 420', f.tz)), reg, stop, h('div.foot', {}, h('button.main', { onclick: run(async () => { const o = { register: reg.input.checked, maintenance: stop.input.checked }; for (const [k, i] of Object.entries(f)) o[k] = i.type === 'number' ? +i.value : i.value; await api('cfg_save', o); }, 'Saved') }, 'Save')))];
 };
 pages.log = async () => {
-  const [a, l] = await Promise.all([api('admins'), api('log')]), name = text('', { placeholder: 'Name' }), pass = h('input', { type: 'password', placeholder: '10 signs or more', autocomplete: 'new-password' });
-  return [head('Admins & log'), h('div.card', {}, h('h2', {}, 'Admins'), table(['Name', ''], a.list.map(n => [n, h('button.small', { onclick: run(async () => { if (!confirm(`Delete admin ${n}?`)) return; await api('admin_delete', { name: n }); go(); }) }, 'Delete')])), h('br'), h('div.row', {}, field('New admin, or a new password for an old one', name), field('Password', pass), h('button.main', { onclick: run(async () => { await api('admin_save', { name: name.value, pass: pass.value }); go(); }, 'Saved') }, 'Save'))), h('div.card', {}, h('h2', {}, 'What admins did'), table(['Date', 'Who', 'What'], l.list.map(x => [when(x.at), x.who, h('div', { style: 'white-space:normal;min-width:240px' }, x.what)])))];
+  const [a, l] = await Promise.all([api('logins'), api('log')]), device = t => (/Android|iPhone|iPad|Windows|Mac OS|Linux/.exec(t) || ['Unknown'])[0].replace('Mac OS', 'Mac') + ', ' + (/Edg|OPR|Firefox|Chrome|Safari/.exec(t) || ['browser'])[0].replace('Edg', 'Edge').replace('OPR', 'Opera');
+  const end = (id, ask) => run(async () => { if (!confirm(ask)) return; await api('logins_end', { id }); go(); });
+  return [head('Logins & log'), h('div.card', {}, h('h2', {}, 'Where you are logged in'), h('p.soft', {}, 'Only your Telegram account can log in. If you do not know a browser here, log it out.'),
+    table(['Browser', 'Address', 'Since', 'Until', ''], a.list.map(x => [device(x.agent), x.ip, when(x.at), when(x.until), x.here ? h('span.green', {}, 'This browser') : h('button.small', { onclick: end(x.id, 'Log out this browser?') }, 'Log out')])), a.list.length > 1 && h('div.foot', {}, h('button', { onclick: end('others', 'Log out all other browsers?') }, 'Log out all others'))),
+    h('div.card', {}, h('h2', {}, 'What was changed'), table(['Date', 'Who', 'What'], l.list.map(x => [when(x.at), x.who, h('div', { style: 'white-space:normal;min-width:240px' }, x.what)])))];
 };
 
 // ------------------------------------------------------------------ pictures: every phone photo becomes what the game needs
@@ -610,17 +641,17 @@ function prizeRows(prizes, shop) {
 }
 const chanceNote = 'Players always see these chances in the game. A larger number comes more often. Who has a thing already gets coins back for it.';
 pages.wheel = async () => {
-  const [r, shop] = await Promise.all([api('chests'), api('shop')]), w = r.wheel, prizes = w.prizes.map(p => ({ ...p })), on = check('The wheel is on', w.on), free = check('One free turn every day', w.free), one = num(w.one, { min: 1 }), money = select(w.money, [['coins', 'Coins'], ['diamonds', 'Diamonds']]), from = date(w.from), until = date(w.until);
+  const [r, shop, fx] = await Promise.all([api('chests'), api('shop'), api('effects')]), w = r.wheel, prizes = w.prizes.map(p => ({ ...p })), look = styleForm(w.style || {}, 'wheel', fx.list, () => prizes), on = check('The wheel is on', w.on), free = check('One free turn every day', w.free), one = num(w.one, { min: 1 }), money = select(w.money, [['coins', 'Coins'], ['diamonds', 'Diamonds']]), from = date(w.from), until = date(w.until);
   return [head('Lucky wheel', state(w, r.now)), h('div.card', {}, h('div.row', {}, on, free), h('div.grid', {}, field('Price of a turn', one), field('Paid with', money), field('From (empty: now)', from), field('Until (empty: no end)', until))),
-    h('div.card', {}, h('h2', {}, 'Prizes, 4 to 12'), h('p.soft', {}, chanceNote), prizeRows(prizes, shop)), h('div.foot', {}, h('button.main', { onclick: run(async () => { await api('wheel_save', { on: on.input.checked, free: free.input.checked, one: +one.value, money: money.value, from: dateOf(from), until: dateOf(until), prizes }); go(); }, 'Saved. Phones show it at once.') }, 'Save the wheel'))];
+    h('div.card', {}, h('h2', {}, 'Look and movement'), look.form), h('div.card', {}, h('h2', {}, 'Prizes, 4 to 12'), h('p.soft', {}, chanceNote), prizeRows(prizes, shop)), h('div.foot', {}, h('button.main', { onclick: run(async () => { await api('wheel_save', { on: on.input.checked, free: free.input.checked, one: +one.value, money: money.value, from: dateOf(from), until: dateOf(until), prizes, style: look.value() }); go(); }, 'Saved. Phones show it at once.') }, 'Save the wheel'))];
 };
 pages.boxes = async () => {
-  const [r, shop] = await Promise.all([api('chests'), api('shop')]);
+  const [r, shop, fx] = await Promise.all([api('chests'), api('shop'), api('effects')]);
   const chest = c => { const s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 100 80'); s.setAttribute('class', 'chest'); s.style.setProperty('--c', c); for (const [d, k] of [['M8 38h84v36a4 4 0 01-4 4H12a4 4 0 01-4-4z', 'a'], ['M5 36l8-26h74l8 26z', 'b'], ['M22 10h8v68h-8zM70 10h8v68h-8zM4 34h92v7H4zM42 32h16v16H42z', 'g']]) { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); p.setAttribute('class', k); s.append(p); } return s; };
   const edit = b => {
-    const prizes = (b.prizes || [{ k: 'coins', n: 100, w: 60 }, { k: 'diamonds', n: 5, w: 30 }, { k: 'finish/sakura', n: 0, w: 10 }]).map(p => ({ ...p })), name = text(b.name, { maxlength: 24 }), color = colorField(b.color || '#a24ae0'), one = num(b.one || 300, { min: 1 }), money = select(b.money || 'coins', [['coins', 'Coins'], ['diamonds', 'Diamonds']]), on = check('On', b.on !== false), from = date(b.from), until = date(b.until);
-    const d = box(b.id ? b.name : 'New box', [h('div.grid', {}, field('Name', name), field('Color', color), field('Price', one), field('Paid with', money), field('From (empty: now)', from), field('Until (empty: no end)', until), on), h('br'), h('h2', {}, 'What is inside'), h('p.soft', {}, chanceNote), prizeRows(prizes, shop)],
-      [b.id && h('button.red', { onclick: run(async () => { if (!confirm('Delete this box?')) return; await api('box_delete', { id: b.id }); d.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { await api('box_save', { id: b.id || '', name: name.value, color: color.value, one: +one.value, money: money.value, on: on.input.checked, from: dateOf(from), until: dateOf(until), prizes }); d.close(); go(); }, 'Saved. Phones show it at once.') }, 'Save')]);
+    const prizes = (b.prizes || [{ k: 'coins', n: 100, w: 60 }, { k: 'diamonds', n: 5, w: 30 }, { k: 'finish/sakura', n: 0, w: 10 }]).map(p => ({ ...p })), name = text(b.name, { maxlength: 24 }), color = colorField(b.color || '#a24ae0'), one = num(b.one || 300, { min: 1 }), money = select(b.money || 'coins', [['coins', 'Coins'], ['diamonds', 'Diamonds']]), on = check('On', b.on !== false), from = date(b.from), until = date(b.until), look = styleForm(b.style || {}, 'box', fx.list, () => prizes, () => color.value);
+    const d = box(b.id ? b.name : 'New box', [h('div.grid', {}, field('Name', name), field('Color', color), field('Price', one), field('Paid with', money), field('From (empty: now)', from), field('Until (empty: no end)', until), on), h('br'), h('h2', {}, 'Look and movement'), look.form, h('br'), h('h2', {}, 'What is inside'), h('p.soft', {}, chanceNote), prizeRows(prizes, shop)],
+      [b.id && h('button.red', { onclick: run(async () => { if (!confirm('Delete this box?')) return; await api('box_delete', { id: b.id }); d.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { await api('box_save', { id: b.id || '', name: name.value, color: color.value, one: +one.value, money: money.value, on: on.input.checked, from: dateOf(from), until: dateOf(until), prizes, style: look.value() }); d.close(); go(); }, 'Saved. Phones show it at once.') }, 'Save')]);
   };
   return [head('Lucky boxes', h('button.main', { onclick: () => edit({}) }, 'New box')), h('p.soft', {}, 'Up to 5 boxes. Each has its own color, price and prizes.'), h('div.cards', {}, r.boxes.map(b => h('button.card.tile2.pick', { onclick: () => edit(b) }, chest(b.color), h('b', {}, b.name), h('div.line', {}, h('span.gold', {}, `${number(b.one)} ${b.money}`), state(b, r.now)), h('small.soft', {}, b.prizes.length + ' prizes'))))];
 };
@@ -888,5 +919,3 @@ pages.zip = async () => {
   return [head('Upload a zip'), h('div.card', {}, h('p', {}, 'Put pictures, 3D models and skin code into one zip. Everything finds its place by itself.'), file, h('details', {}, h('summary', {}, 'What can be inside?'), h('ul', {}, [['PNG, JPG or WebP', 'becomes a skin for all guns and clothes. With loading, slide, sky or qr in its name it goes there.'], ['GLB model', 'becomes new clothes. It needs bones, and movements like idle, walk and run.'], ['TXT or JSON code', 'one [finish], [clothes], [hair], [blade], [pack], [drop] or [sky] after the other. CONTENT.md shows all words.'], ['TXT map', 'a map that was saved here or written by hand.']].map(([a, b]) => h('li', {}, h('b', {}, a), ' ', b))),
     h('p.soft', {}, 'Example of skin code:'), h('pre', {}, '[finish]\nid=ruby\nname=Ruby Scales\nquality=legendary\nprice=1500\npattern=scales\ndark=#3A0410\nmain=#B0142C\nlight=#FF8A90\nsize=20\nmetal=0.8'), h('p.soft', {}, 'Use only pictures and models that you made or that are free (CC0).'))), place];
 };
-
-api('me').then(frame).catch(login);
