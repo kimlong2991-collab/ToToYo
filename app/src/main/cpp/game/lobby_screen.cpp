@@ -516,6 +516,21 @@ void Game::drawLobby(Ui& ui) {
         }
     }
 
+    // The gun in the hands, or put away. Which gun it is comes from the wardrobe.
+    {
+        const Rect g{ui.width() * 0.5f + 146.0f, 732.0f, 176.0f, 62.0f};
+        const Ui::Touch t3 = ui.touch("lobby gun", g);
+        glass(draw, g, save_.holdGun ? colors::kGold : colors::kLine, 31.0f, t3.held);
+        draw.icon(Icon::kRifle, g.x + 34.0f, g.centerY(), 42.0f, save_.holdGun ? colors::kGoldLight : colors::kWhite);
+        ui.label(save_.holdGun ? "PUT AWAY" : "HOLD GUN", g.x + 62.0f, g.centerY(), 20.0f, colors::kWhite, Align::kLeft, Face::kTitle);
+        if (t3.clicked) {
+            save_.holdGun = !save_.holdGun;
+            homeDance_ = -1;
+            store();
+            mixer_.play(Sound::kClick);
+        }
+    }
+
     drawSlides(ui);
     if (busy) {
         drawSearch(ui);

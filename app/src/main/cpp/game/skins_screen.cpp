@@ -84,13 +84,19 @@ void Game::openWardrobe(Wardrobe wardrobe) {
     listScroll_ = cardScroll_ = 0.0f;
     charm_ = save_.charm;
     Shelf shelf{};
-    item_ = pageShelf(&shelf) ? save_.wornOn(shelf) : wardrobe == Wardrobe::kGuns ? static_cast<std::size_t>(kDragonId) : 0;
-    gunSection_ = 0;
+    item_ = pageShelf(&shelf) ? save_.wornOn(shelf) : wardrobe == Wardrobe::kGuns ? static_cast<std::size_t>(save_.homeGun) : 0;
+    gunSection_ = wardrobe == Wardrobe::kGuns ? static_cast<std::size_t>(gunOf(save_.homeGun).section) : 0;
     chooseItem(item_);
 }
 
 void Game::chooseItem(std::size_t item) {
     item_ = item;
+    // The gun that was looked at last is the one for the home screen.
+    if (wardrobe_ == Wardrobe::kGuns && static_cast<int>(item) != save_.homeGun) {
+        save_.homeGun = static_cast<int>(item);
+        save_.holdGun = true;
+        store();
+    }
     SkinKind kind{};
     finish_ = pageKind(&kind) ? save_.finishOn(kind, item) : 0;
     cardScroll_ = 0.0f;

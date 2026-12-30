@@ -297,6 +297,8 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         dance.packDesign = pose.packDesign;
         dance.bladeInHand = false;
         dance.dancing = true;
+        dance.held = HeroPose::Held::kNothing;
+        dance.melee = kFistsId;
         pose = dance;
     }
     // The vehicle stands behind.

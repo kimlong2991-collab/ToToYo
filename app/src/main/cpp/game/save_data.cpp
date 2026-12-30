@@ -232,7 +232,9 @@ std::string SaveData::toText() const {
         << "seasonWins=" << seasonWins << "\n"
         << "seasonKills=" << seasonKills << "\n"
         << "map=" << map << "\n"
-        << "offered=" << offered << "\n";
+        << "offered=" << offered << "\n"
+        << "homeGun=" << homeGun << "\n"
+        << "holdGun=" << (holdGun ? 1 : 0) << "\n";
     out << controls.toText();
     for (const auto& [number, best] : past) {
         out << "past=" << number << ":" << best << "\n";
@@ -312,6 +314,10 @@ SaveData SaveData::fromText(const std::string& text) {
         };
         if (key == "coins") {
             save.coins = limited(0, kMostCoins);
+        } else if (key == "homeGun" && number > kFistsId && number < static_cast<long long>(kGunCount)) {
+            save.homeGun = static_cast<int>(number);
+        } else if (key == "holdGun") {
+            save.holdGun = number != 0;
         } else if (key == "diamonds") {
             save.diamonds = limited(0, kMostCoins);
         } else if (key == "diamondDraws") {

@@ -878,7 +878,8 @@ void Game::drawWorld(float aspect) {
         view_.vehicles = &gpu_->match.vehicles;
         view_.skins = &skins;
         view_.pack = look.wornOn(Shelf::kPack);
-        view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : 0;
+        view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_)
+                    : wardrobe_ == Wardrobe::kClosed && save_.holdGun ? save_.homeGun : 0;
         view_.ride = rides ? static_cast<int>(item_) : 0;
         std::array<Skins, 3> theirs;
         for (std::size_t i = 0; i < theirs.size(); ++i) {

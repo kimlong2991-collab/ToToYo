@@ -49,6 +49,8 @@ struct SaveData {
     int listen = 2;                               // voices in a match: 0 none, 1 the team, 2 all
     bool smartPick = false;                       // useful things are picked up by themselves
     int reloadStyle = 0;                          // a place in kReloadNames
+    int homeGun = kDragonId;                      // the gun in the hands on the home screen, a place in kGuns
+    bool holdGun = true;                          // false: it is put away there
     int bots = 1;                                 // 0 easy, 1 normal, 2 hard
     ControlLayout controls;
     int wins = 0;

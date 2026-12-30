@@ -1,5 +1,13 @@
 # Changes
 
+## Next (app)
+
+**Your gun on the home screen**
+
+- The character in the lobby now holds a gun, with its skin. The first one is the Dragon AR.
+- Choose another in Wardrobe > Weapons: the gun that you touched last is the one.
+- A new button above DANCE puts the gun away or takes it out. While dancing the hands are free.
+
 ## 0.36.0 (app, server and game data)
 
 **New gun: Khmer Dragon, Royal Angkor**
