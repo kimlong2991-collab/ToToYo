@@ -55,7 +55,7 @@ public:
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
                        kRank, kRankUp, kSeasonEnd, kShop,
-                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit };
+                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit, kAppUpdate };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -115,6 +115,10 @@ private:
     bool loadStep(int step);
     // The island for the next match.
     const MapPlan& chosenMap() const;
+    void rollMap();
+    // In place of the name of a map: any of them.
+    static constexpr const char* kAnyMap = "random";
+    std::size_t anyMap_ = 0;
 
     // Matches with real players.
     bool playsOnline() const;
@@ -141,6 +145,10 @@ private:
     void guard(const char* stage);
     void readGuard();
     void stepDownload();
+    void stepAppUpdate(float stepSeconds);
+    void openUpdate();
+    void drawAppUpdate(Ui& ui);
+    bool appMust() const { return app_.must || (tooOld_ && app_.state != AppUpdate::State::kNone); }
     void checkNeeded();
     void stepFirstDownload(float stepSeconds);
     void drawFirstDownload(Ui& ui);
@@ -427,6 +435,19 @@ private:
     bool remakeWorld_ = false;
     DownloadStatus::State lastDownload_ = DownloadStatus::State::kIdle;
     float speedTime_ = 0.0f;
+    // The new version of the app, see update_screen.cpp.
+    AppUpdate app_;
+    AppUpdate::State lastApp_ = AppUpdate::State::kNone;
+    float appShown_ = 0.0f;  // of the bar, 0 to 1
+    float appStateTime_ = 0.0f;
+    float appSpeed_ = 0.0f;
+    float appSpeedTime_ = 0.0f;
+    int64_t appSpeedBytes_ = 0;
+    std::string appStamp_ = "?";  // of the server
+    bool appOffered_ = false;
+    bool appReadyShown_ = false;
+    bool appRests_ = false;  // paused for a match
+    bool tooOld_ = false;    // for the game server
     int64_t speedBytes_ = 0;
     float bytesPerSecond_ = 0.0f;
 

@@ -40,7 +40,10 @@ void SafeZone::start(const WorldMap& world, uint32_t seed) {
     state_ = seed * 2654435761u | 1u;
     step_ = 0;
     shrinking_ = false;
-    now_ = from_ = {0.0f, 0.0f, 430.0f * world.scale()};
+    // Every match begins at another place, but the whole island is inside at first.
+    const float angle = random() * 6.2831853f;
+    const float aside = 120.0f * std::sqrt(random()) * world.scale();
+    now_ = from_ = {std::cos(angle) * aside, std::sin(angle) * aside, 430.0f * world.scale() + aside};
     left_ = kPlan[0].wait * timeGrow();
     chooseNext();
 }
@@ -51,10 +54,14 @@ void SafeZone::chooseNext() {
     float best = -1e9f;
     for (int i = 0; i < 24; ++i) {
         const float angle = random() * 6.2831853f;
-        // The first circle stays away from the coast, later ones may be anywhere in the last.
-        const float reach = std::max(0.0f, std::min(now_.radius, 330.0f * world_->scale()) - radius) * std::sqrt(random()) *
-                            (step_ == 0 ? 0.85f : 0.95f);
-        const Circle circle{now_.x + std::cos(angle) * reach, now_.z + std::sin(angle) * reach, radius};
+        // The first circle can be anywhere on the island, also half over the sea. Later ones are anywhere in the last.
+        const bool first = step_ == 0;
+        const float reach = (first ? 235.0f * world_->scale() : std::max(0.0f, now_.radius - radius) * 0.97f) * std::sqrt(random());
+        Circle circle{(first ? 0.0f : now_.x) + std::cos(angle) * reach, (first ? 0.0f : now_.z) + std::sin(angle) * reach, radius};
+        const float over = std::hypot(circle.x - now_.x, circle.z - now_.z) - (now_.radius - radius) * 0.99f;
+        if (over > 0.0f) {
+            continue;  // never outside of the zone that is there
+        }
         // The middle is on dry, flat land.
         const float ground = world_->groundAt(circle.x, circle.z);
         const float flat = world_->groundNormalAt(circle.x, circle.z).y;
@@ -62,6 +69,9 @@ void SafeZone::chooseNext() {
         if (score > best) {
             best = score;
             next_ = circle;
+        }
+        if (ground > 1.5f && flat > 0.90f) {
+            break;  // good enough: looking for the very best place would always end at the same ones
         }
     }
 }

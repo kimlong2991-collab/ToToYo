@@ -38,6 +38,7 @@ pub fn make(data: &Path, name: &str, password: &str) -> Result<(), String> {
 const PAGE: &str = include_str!("../web/index.html");
 const SCRIPT: &str = include_str!("../web/app.js");
 const STYLE: &str = include_str!("../web/style.css");
+const VIEW: &str = include_str!("../web/show.js");
 
 pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
     const SAFE: &str = "Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'\r\nCache-Control: no-store\r\n";
@@ -45,13 +46,24 @@ pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
         ("GET", "/admin") => r.answer(200, "text/html; charset=utf-8", SAFE, PAGE.as_bytes()),
         ("GET", "/admin/app.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, SCRIPT.as_bytes()),
         ("GET", "/admin/style.css") => r.answer(200, "text/css; charset=utf-8", SAFE, STYLE.as_bytes()),
+        ("GET", "/admin/show.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, VIEW.as_bytes()),
+        ("GET", p) if p.starts_with("/admin/show/") => {
+            // 3D models of the game. The name changes with what is inside, so a phone can keep them.
+            let name = p["/admin/show/".len()..].to_string();
+            let file = user_of(shared, r).and_then(|_| crate::show::FILES.iter().find(|f| f.0 == name));
+            let keep = if name == "index.gz" { "no-cache" } else { "private, max-age=31536000, immutable" };
+            match file {
+                Some(f) => r.answer(200, if name.ends_with(".webp") { "image/webp" } else { "application/octet-stream" }, &format!("Cache-Control: {}\r\n", keep), f.1),
+                None => r.answer(404, "text/plain", SAFE, b"Not found"),
+            }
+        }
         ("GET", "/admin/file") => {
-            // Pictures of the content folder, for the page only.
+            // Pictures and 3D models of the content folder, for the page only.
             let name = r.param("name");
             let who = user_of(shared, r);
-            let data = who.and_then(|_| locked(shared).content.read(&name)).filter(|_| name.ends_with(".png"));
+            let data = who.and_then(|_| locked(shared).content.read(&name)).filter(|_| name.ends_with(".png") || name.ends_with(".glb"));
             match data {
-                Some(d) => r.answer(200, "image/png", SAFE, &d),
+                Some(d) => r.answer(200, if name.ends_with(".png") { "image/png" } else { "model/gltf-binary" }, SAFE, &d),
                 None => r.answer(404, "text/plain", SAFE, b"Not found"),
             }
         }
@@ -112,6 +124,16 @@ fn api(shared: &Shared, r: &mut Request, action: &str, safe: &str) -> io::Result
         let name = r.param("name");
         let body = r.body(64 << 20)?;
         upload(shared, &who, &name, &body)
+    } else if action == "app_upload" {
+        let about = J::obj().with("package", r.param("package")).with("code", r.param("code").parse::<i64>().unwrap_or(0)).with("name", r.param("name"));
+        let body = r.body(crate::app::LARGEST)?;
+        crate::app::receive(&data, &body).and_then(|fresh| {
+            let mut s = locked(shared);
+            s.apps.put(&about, fresh, now(), r.param("anyway") == "1")?;
+            s.log(&who, format!("uploaded app {} build {}", content::one_line(about.str("package"), 60), about.int("code")));
+            crate::tell_cfg(&mut s);
+            Ok(J::obj())
+        })
     } else {
         let body = r.body(2 << 20)?;
         match J::parse(&String::from_utf8_lossy(&body)) {
@@ -143,14 +165,6 @@ fn upload(shared: &Shared, who: &str, name: &str, body: &[u8]) -> Result<J, Stri
     s.log(who, format!("uploaded {}", name));
     s.refresh_items();
     Ok(J::obj())
-}
-
-fn system() -> J {
-    let read = |path: &str| std::fs::read_to_string(path).unwrap_or_default();
-    let mem = read("/proc/meminfo");
-    let kb = |key: &str| mem.lines().find(|l| l.starts_with(key)).and_then(|l| l.split_whitespace().nth(1)).and_then(|n| n.parse::<i64>().ok()).unwrap_or(0);
-    let load: f64 = read("/proc/loadavg").split(' ').next().and_then(|n| n.parse().ok()).unwrap_or(0.0);
-    J::obj().with("memory", kb("MemTotal")).with("free", kb("MemAvailable")).with("load", load).with("cores", std::thread::available_parallelism().map_or(1, |n| n.get()))
 }
 
 fn short(s: &State, u: &User) -> J {
@@ -293,8 +307,9 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
                 .with("started", s.started)
                 .with("revision", s.content.revision())
                 .with("maintenance", s.cfg.on("maintenance"))
-                .with("system", system()));
+                .with("system", crate::watch::report(false)));
         }
+        "vps" => return Ok(crate::watch::report(true)),
         "users" => {
             let q = m.str("q").trim().to_ascii_lowercase();
             let mut list: Vec<&User> = s.users.values().filter(|u| q.is_empty() || u.name.to_ascii_lowercase().contains(&q) || u.id.to_string().starts_with(&q)).filter(|u| !m.on("online") || s.online.contains_key(&u.id)).filter(|u| !m.on("banned") || u.ban.is_some()).collect();
@@ -572,7 +587,12 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
         }
         "files" => {
             let list = s.content.files().into_iter().map(|(n, size)| J::obj().with("name", n).with("size", size)).collect::<Vec<_>>();
-            return Ok(J::obj().with("list", list).with("revision", s.content.revision()).with("published", s.content.list().unwrap_or_default()));
+            let published = s.content.list().unwrap_or_default();
+            let cloud = s.content.cloud();
+            let all = published.lines().filter_map(|l| l.strip_prefix("file=")).filter_map(|l| l.get(..64)).collect::<Vec<_>>();
+            let there = all.iter().filter(|sum| cloud.files.contains(**sum)).count();
+            let about = J::obj().with("url", &cloud.url[..]).with("error", &cloud.error[..]).with("there", there as i64).with("all", all.len() as i64);
+            return Ok(J::obj().with("list", list).with("revision", s.content.revision()).with("cloud", about).with("published", published.clone()));
         }
         "file" => {
             let text = s.content.read(m.str("name")).and_then(|d| String::from_utf8(d).ok()).ok_or("This is no text file")?;
@@ -639,6 +659,17 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             s.content.write(file, text.as_bytes()).map_err(|e| e.to_string())?;
             s.log(who, format!("{} {}/{}", if action == "entry_save" { "saved" } else { "deleted" }, kind, entry_id));
             s.refresh_items();
+        }
+        "apps" => return Ok(J::obj().with("list", s.apps.list().clone())),
+        "app_save" => {
+            s.apps.change(m)?;
+            s.log(who, format!("app {}: {}{}", content::one_line(m.str("package"), 60), if m.on("on") { "phones get it" } else { "off" }, if m.on("must") { ", everybody must update" } else { "" }));
+            crate::tell_cfg(s);
+        }
+        "app_delete" => {
+            s.apps.remove(m.str("package"))?;
+            s.log(who, format!("deleted app {}", content::one_line(m.str("package"), 60)));
+            crate::tell_cfg(s);
         }
         "publish" => {
             let news: Vec<String> = m.list("news").iter().map(|n| n.as_str().to_string()).collect();

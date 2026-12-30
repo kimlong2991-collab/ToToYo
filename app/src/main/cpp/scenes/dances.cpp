@@ -505,7 +505,7 @@ void drawDanceLight(SceneRenderer& renderer, std::size_t dance, float seconds, V
     switch (style) {
         case 0:  // golden petals fall, light goes up behind
             rise(34, Spark::Shape::kPetal, 0.075f, 2.5f, 1.25f, 0.30f, true);
-            rise(18, Spark::Shape::kStar, 0.075f, 2.2f, 0.75f, 0.45f, false);
+            rise(18, Spark::Shape::kEmber, 0.055f, 2.2f, 0.75f, 0.45f, false);
             renderer.beam(floor, 3.4f, 0.55f, d.color, strength * 0.30f);
             break;
         case 1:  // flowers in a wreath around the dancer
@@ -524,7 +524,7 @@ void drawDanceLight(SceneRenderer& renderer, std::size_t dance, float seconds, V
             break;
         case 2:  // two ribbons of water
             renderer.swirl(floor, 2.2f, 0.80f, d.color, strength * 0.75f);
-            rise(24, Spark::Shape::kStar, 0.070f, 2.0f, 1.0f, 0.55f, false);
+            rise(24, Spark::Shape::kEmber, 0.055f, 2.0f, 1.0f, 0.55f, false);
             break;
         case 3: {  // lights of a stage that swing
             for (int i = 0; i < 4; ++i) {
@@ -533,7 +533,7 @@ void drawDanceLight(SceneRenderer& renderer, std::size_t dance, float seconds, V
                 const bool now = static_cast<int>(std::floor(b)) % 4 == i;
                 renderer.beam(foot, 3.4f, 0.30f, i % 2 == 0 ? d.color : d.second, strength * (now ? 0.75f + 0.75f * beat : 0.38f));
             }
-            ring(26, 1.5f, Spark::Shape::kStar, 0.10f);
+            ring(26, 1.5f, Spark::Shape::kEmber, 0.09f);
             break;
         }
         case 4:  // sharp pieces of light around the body, they turn in steps too
@@ -580,12 +580,31 @@ void drawDanceLight(SceneRenderer& renderer, std::size_t dance, float seconds, V
             light.color = d.color;
             light.light = strength;
             renderer.dragon(light);
+            // Flames blow off its body, along the same way as the dragon in the shader.
+            const float now = renderer.seconds();
+            for (int i = 0; i < count(18); ++i) {
+                const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(count(18));
+                const float at = kRound * light.turns * (t - 1.0f) + now * 1.5f + 0.35f * std::sin(now * 1.1f - t * 5.0f);
+                const float r = light.radius * (1.0f + 0.22f * std::sin(t * 11.0f - now * 5.0f)) * (0.55f + 0.45f * std::min(1.0f, t * 4.0f));
+                const auto way = [&](float a) { return light.place.transformPoint({std::cos(a) * r, std::sin(a) * r + 0.015f, light.back + (light.front - light.back) * t}); };
+                Cloud c;
+                c.at = way(at);
+                c.size = 0.13f + 0.05f * std::sin(static_cast<float>(i) * 2.3f);
+                c.heat = 0.72f;
+                c.cover = strength * 0.55f * std::min(1.0f, t * 5.0f);
+                c.seed = static_cast<float>(i) * 0.37f;
+                c.color = d.color;
+                c.energy = 1.0f;
+                c.tail = (way(at - 0.45f) - c.at) + Vec3{0.0f, 0.16f, 0.0f};
+                c.flow = 2.4f;
+                renderer.cloud(c);
+            }
             rise(26, Spark::Shape::kEmber, 0.045f, 2.4f, 1.1f, 0.65f, false);
             break;
         }
         default:  // stars jump out on every beat
-            ring(20, 1.7f, Spark::Shape::kStar, 0.17f);
-            rise(26, Spark::Shape::kStar, 0.12f, 2.6f, 1.2f, 0.40f, false);
+            ring(20, 1.7f, Spark::Shape::kStar, 0.14f);
+            rise(26, Spark::Shape::kEmber, 0.07f, 2.6f, 1.2f, 0.40f, false);
             break;
     }
 }

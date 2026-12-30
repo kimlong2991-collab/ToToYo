@@ -500,17 +500,36 @@ void MagicModels::drawSwordLight(SceneRenderer& renderer, Vec3 feet, Vec3 veloci
     const Vec3 color = swordColor(look);
     const Vec3 back = velocity * -1.0f;
     const Vec3 side = normalize(cross(velocity, {0.0f, 1.0f, 0.0f}), {1.0f, 0.0f, 0.0f});
-    const int count = renderer.quality() == 0 ? 16 : 34;
+    const bool less = renderer.quality() == 0;
+    // A jet of flame behind the blade, white at its root.
+    const Vec3 end = feet + normalize(back, {0.0f, 0.0f, 1.0f}) * 0.80f + Vec3{0.0f, -0.05f, 0.0f};
+    const int flames = less ? 3 : 7;
+    for (int i = 0; i < flames; ++i) {
+        const float t = std::fmod(seconds * 2.3f + static_cast<float>(i) / static_cast<float>(flames), 1.0f);
+        Cloud c;
+        c.at = end + Vec3{0.0f, 0.03f * std::sin(seconds * 9.0f + static_cast<float>(i)), 0.0f} + back * (0.26f * t) + side * (0.05f * std::sin(seconds * 7.0f + static_cast<float>(i) * 2.0f));
+        c.size = 0.17f + 0.20f * t;
+        c.heat = 1.0f - 0.65f * t;
+        c.cover = strength * (1.0f - t) * std::min(1.0f, t * 7.0f) * 0.85f;
+        c.seed = static_cast<float>(i) * 0.43f + std::floor(seconds * 2.3f + static_cast<float>(i) / static_cast<float>(flames)) * 0.17f;
+        c.color = color;
+        c.energy = 1.0f;
+        c.tail = back * 0.12f;
+        c.flow = 2.6f;
+        renderer.cloud(c);
+    }
+    const int count = less ? 12 : 26;
     for (int i = 0; i < count; ++i) {
         const float t = std::fmod(seconds * 1.7f + static_cast<float>(i) * 0.6180340f, 1.0f);
         const float a = static_cast<float>(i) * 2.399963f + seconds * 2.0f;
+        const Vec3 out = side * (0.22f * std::cos(a)) + Vec3{0.0f, 0.16f * std::sin(a), 0.0f};
         Spark s;
-        s.at = feet + Vec3{0.0f, -0.08f, 0.0f} + back * (0.05f + 0.42f * t) + side * (0.22f * std::cos(a) * (1.0f + t)) + Vec3{0.0f, 0.16f * std::sin(a), 0.0f};
+        s.at = end + back * (0.02f + 0.55f * t) + out * (0.6f + t);
         s.color = i % 4 == 0 ? Vec3{1.0f, 1.0f, 0.95f} : color;
-        s.shape = static_cast<float>(i % 3 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
-        s.size = 0.16f + 0.16f * (1.0f - t);
+        s.shape = static_cast<float>(i % 3 == 0 ? Spark::Shape::kEmber : Spark::Shape::kStreak);
+        s.size = 0.13f + 0.12f * (1.0f - t);
         s.light = strength * (1.0f - t) * 0.9f;
-        s.turn = a;
+        s.turn = renderer.turnOf(back * -1.0f + out * 2.0f);
         renderer.spark(s);
     }
 }
@@ -553,26 +572,65 @@ void MagicModels::drawLeaving(SceneRenderer& renderer, Vec3 place, Vec3 color, f
         const float power = smooth(0.25f, 0.60f, age) * (1.0f - smooth(1.35f, 2.2f, age));
         const float wide = (0.35f + 0.85f * smooth(0.25f, 0.85f, age)) * (1.0f - 0.75f * smooth(1.1f, 1.9f, age)) * (1.0f + far * 0.006f);
         if (power > 0.01f) {
-            renderer.beam(ground, 60.0f, wide, color, power);
+            renderer.beam(ground, 60.0f, wide, color, power * 0.70f);
         }
         if (far < 90.0f) {
             renderer.swirl(ground, 0.6f + 2.4f * smooth(0.2f, 1.1f, age), 0.85f - 0.35f * smooth(0.8f, 1.3f, age), color, 1.5f * power);
-            const int count = renderer.quality() == 0 ? 22 : 60;
+            // The body burns up in light: flames climb around it and take it along.
+            const bool less = renderer.quality() == 0;
+            const int flames = less ? 4 : 10;
+            for (int i = 0; i < flames; ++i) {
+                const float own = static_cast<float>(i) / static_cast<float>(flames);
+                const float t = (age - 0.12f - 0.70f * own) / 0.75f;
+                if (t <= 0.0f || t >= 1.0f) {
+                    continue;
+                }
+                const float a = static_cast<float>(i) * 2.399963f + t * 2.5f;
+                Cloud c;
+                c.at = place + Vec3{std::sin(a) * 0.30f, 0.25f + 2.3f * t, std::cos(a) * 0.30f};
+                c.size = 0.34f + 0.30f * t;
+                c.heat = 1.0f - 0.60f * t;
+                c.cover = std::sin(t * kPi) * 0.62f;
+                c.seed = own * 3.1f;
+                c.color = color;
+                c.energy = 1.0f;
+                c.tail = {0.0f, 0.9f + 0.8f * t, 0.0f};
+                c.flow = 2.2f;
+                renderer.cloud(c);
+            }
+            // Dust is pushed away over the ground.
+            for (int i = 0; i < (less ? 5 : 10); ++i) {
+                const float t = (age - 0.05f) / 1.5f;
+                if (t <= 0.0f || t >= 1.0f) {
+                    break;
+                }
+                const float a = static_cast<float>(i) * 6.2831853f / (less ? 5.0f : 10.0f) + 0.4f * std::sin(static_cast<float>(i) * 5.0f);
+                const float r = 0.35f + 1.5f * std::sqrt(t);
+                Cloud c;
+                c.at = place + Vec3{std::sin(a) * r, 0.16f + 0.20f * t, std::cos(a) * r};
+                c.size = 0.24f + 0.55f * t;
+                c.cover = 0.34f * (1.0f - t) * std::min(1.0f, t * 9.0f);
+                c.seed = static_cast<float>(i) * 0.31f + age * 0.06f;
+                c.shade = 0.62f;
+                c.color = mix({1.0f, 1.0f, 1.0f}, color, 0.30f * (1.0f - t));
+                renderer.cloud(c);
+            }
+            const int count = less ? 22 : 64;
             for (int i = 0; i < count; ++i) {
                 const float own = static_cast<float>(i) * 0.6180340f - std::floor(static_cast<float>(i) * 0.6180340f);
                 const float t = (age - 0.20f - 0.75f * own) / 0.95f;
                 if (t <= 0.0f || t >= 1.0f) {
                     continue;
                 }
-                const float a = static_cast<float>(i) * 2.399963f + t * 7.0f;
-                const float r = 1.35f * (1.0f - 0.72f * t);
+                const float a = static_cast<float>(i) * 2.399963f + t * (3.0f + 3.0f * own) + 0.4f * std::sin(t * 9.0f + own * 20.0f);
+                const float r = 0.25f + 0.75f * own * (1.0f - 0.5f * t);
                 Spark s;
                 s.at = place + Vec3{std::sin(a) * r, 0.1f + 5.2f * t * t, std::cos(a) * r};
                 s.color = i % 3 == 0 ? Vec3{1.0f, 1.0f, 0.95f} : color;
-                s.shape = static_cast<float>(i % 4 == 0 ? Spark::Shape::kPetal : i % 2 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
-                s.size = 0.09f + 0.10f * own;
-                s.light = std::sin(t * kPi);
-                s.turn = a;
+                s.shape = static_cast<float>(i % 2 == 0 ? Spark::Shape::kStreak : Spark::Shape::kEmber);
+                s.size = 0.05f + 0.07f * own + (i % 2 == 0 ? 0.10f * t : 0.0f);
+                s.light = std::sin(t * kPi) * (0.7f + 0.3f * std::sin(age * 31.0f + own * 40.0f));
+                s.turn = renderer.turnOf({std::cos(a) * r * 3.0f, 10.4f * t, -std::sin(a) * r * 3.0f});
                 renderer.spark(s);
             }
         }
@@ -586,8 +644,8 @@ void MagicModels::drawLeaving(SceneRenderer& renderer, Vec3 place, Vec3 color, f
             Spark s;
             s.at = place + Vec3{0.34f * std::sin(a), 0.55f + 1.3f * t, 0.34f * std::cos(a)};
             s.color = {0.60f, 1.0f, 0.88f};
-            s.shape = static_cast<float>(Spark::Shape::kStar);
-            s.size = 0.07f;
+            s.shape = static_cast<float>(Spark::Shape::kEmber);
+            s.size = 0.05f;
             s.light = boxed * std::sin(t * kPi);
             s.turn = a;
             renderer.spark(s);

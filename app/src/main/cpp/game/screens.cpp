@@ -161,7 +161,10 @@ void Game::drawTitle(Ui& ui) {
     }
     if (ui.roundButton("title data", "Update", Icon::kDownload, ui.right() - 262.0f, 780.0f,
                        72.0f)) {
-        openPopup(Popup::kGameData);
+        openUpdate();
+    }
+    if (app_.state != AppUpdate::State::kNone) {
+        redDot(ui.draw(), ui.right() - 262.0f + 26.0f, 754.0f, seconds_);
     }
     ui.label("Version " TOTOYO_VERSION, middle, 850.0f, 20.0f, colors::kWhite.withAlpha(0.75f),
              Align::kCenter);
@@ -218,18 +221,20 @@ void Game::drawSearch(Ui& ui) {
 
 void Game::drawPopup(Ui& ui) {
     if (popup_ == Popup::kMap) {
-        // The whole screen closes the map, which is quicker than finding a button.
         const float side = ui.height() - 60.0f;
         const Rect rect{(ui.width() - side) * 0.5f, 30.0f, side, side};
         match_.drawMap(ui, rect, gpu_->match);
-        ui.label("Tap to close", rect.right() + 24.0f, rect.bottom() - 20.0f, 26.0f, colors::kSoft);
-        if (ui.touch("map", {0.0f, 0.0f, ui.width(), ui.height()}).clicked) {
+        if (match_.useMap(ui, rect)) {
             popup_ = Popup::kNone;
         }
         return;
     }
     if (popup_ == Popup::kBag) {
         drawBackpack(ui);
+        return;
+    }
+    if (popup_ == Popup::kAppUpdate) {
+        drawAppUpdate(ui);
         return;
     }
     if (popup_ == Popup::kLucky) {
@@ -310,6 +315,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kEvents:
         case Popup::kChat:
         case Popup::kSense:
+        case Popup::kAppUpdate:
         case Popup::kControls: heading = ""; break;
         case Popup::kNotice: heading = "MESSAGE"; break;
         case Popup::kSeasonEnd: title = "SEASON " + std::to_string(seasonEnd_.number) + " IS OVER"; heading = title.c_str(); break;
@@ -407,6 +413,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kEvents:
         case Popup::kChat:
         case Popup::kSense:
+        case Popup::kAppUpdate:
         case Popup::kControls: break;
         case Popup::kNotice:
             paragraph(ui, notice_, box.centerX(), box.y + 142.0f, box.w - 90.0f, 28.0f, colors::kSoft, Align::kCenter);
@@ -602,7 +609,7 @@ void Game::drawFirstDownload(Ui& ui) {
     std::string note = "The first start gets the game data: maps, characters, pictures and sounds.";
     std::string action;
     Color color = colors::kWhite;
-    const std::string amount = known ? megabytes(static_cast<double>(status.done)) + " of " + megabytes(static_cast<double>(status.total)) : std::string();
+    const std::string amount = known ? megabytes(static_cast<double>(status.done)) + " / " + megabytes(static_cast<double>(status.total)) : std::string();
     switch (status.state) {
         case State::kRunning:
             title = "Downloading game data  " + amount;
@@ -639,7 +646,7 @@ void Game::drawFirstDownload(Ui& ui) {
     const float barWidth = std::min(ui.width() * 0.62f, 1150.0f);
     const Rect bar{middle - barWidth * 0.5f, 786.0f, barWidth, 34.0f};
     ui.title(title, middle, 742.0f, 40.0f, color);
-    ui.progressBar(bar, part);
+    shine::energyBar(ui.draw(), bar, part, seconds_, status.state == State::kRunning || status.state == State::kChecking, rgb(0x2E8CFF), rgb(0x86F6FF));
     ui.title(format("%d%%", static_cast<int>(part * 100.0f)), bar.right() + 26.0f, bar.centerY(), 40.0f, colors::kWhite, Align::kLeft);
     ui.title(note, middle, 858.0f, 27.0f, colors::kWhite);
     if (!action.empty() && ui.goldButton("first download", action, {middle - 240.0f, 596.0f, 480.0f, 100.0f}, Icon::kDownload, 46.0f)) {
@@ -679,11 +686,11 @@ void Game::drawGameData(Ui& ui, Rect box) {
     const float part =
         status.state == State::kReady ? 1.0f
                                       : static_cast<float>(static_cast<double>(status.done) / total);
-    ui.progressBar({box.x + 60.0f, box.y + 250.0f, box.w - 120.0f, 38.0f}, part);
+    shine::energyBar(ui.draw(), {box.x + 60.0f, box.y + 250.0f, box.w - 120.0f, 38.0f}, part, seconds_, status.state == State::kRunning, status.state == State::kReady ? rgb(0x2EC97A) : rgb(0x2E8CFF), status.state == State::kReady ? rgb(0x7CFFB0) : rgb(0x86F6FF));
     if (!nothing) {
         ui.label(megabytes(static_cast<double>(status.state == State::kReady ? status.total
                                                                               : status.done)) +
-                     " of " + megabytes(static_cast<double>(status.total)),
+                     " / " + megabytes(static_cast<double>(status.total)),
                  box.x + 60.0f, box.y + 316.0f, 26.0f, colors::kSoft);
     }
     ui.label(format("%d%%", static_cast<int>(part * 100.0f)), box.right() - 60.0f, box.y + 316.0f,

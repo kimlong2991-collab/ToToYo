@@ -125,6 +125,11 @@ std::string NetEvent::write() const {
             put8(&to, a);
             put8(&to, amount);
             break;
+        case kMark:
+            put8(&to, a);
+            put8(&to, flags);
+            putPlace(&to, place);
+            break;
         case kChat:
             put8(&to, flags);
             to += text;
@@ -222,6 +227,14 @@ bool NetEvent::read(const uint8_t* data, std::size_t size, NetEvent* to) {
             }
             e.a = b[0];
             e.amount = b[1];
+            break;
+        case kMark:
+            if (!has(8) || b[0] >= kSlots || b[1] > 1) {
+                return false;
+            }
+            e.a = b[0];
+            e.flags = b[1];
+            e.place = readPlace(b + 2);
             break;
         case kChat:
             if (size < 4 || size > 100 || b[0] > 1 || b[1] >= kSlots) {

@@ -1180,7 +1180,7 @@ void SceneRenderer::drawSparks(bool alpha) {
         effects_.dragon(dragon, seconds_, alpha);
     }
     dragons_.clear();
-    effects_.clouds(clouds_, right_, up_, environment_.sunDirection, environment_.light);
+    effects_.clouds(clouds_, right_, up_, environment_.sunDirection, environment_.light, seconds_);
     clouds_.clear();
     effects_.sparks(sparks_);
     sparks_.clear();

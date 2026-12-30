@@ -42,9 +42,6 @@ Rect nearbyRow(const Ui& ui, int row) {
 }
 
 // Half the width of the compass. Smaller on short screens, where the corners need the space.
-float compassHalf(const Ui& ui) {
-    return std::min(330.0f, ui.width() * 0.5f - ui.left() - 486.0f);
-}
 
 // Two large guns on top, pistol and blade side by side below them.
 Rect weaponBox(const Ui& ui, std::size_t weapon) {
@@ -122,65 +119,30 @@ void MatchModels::build(const ModelOf& modelOf) {
         shape(builder);
         mesh.upload(builder);
     };
-    for (std::size_t i = 0; i < kDrops.size(); ++i) {
-        const Color light = kDrops[i].accent;
-        make(stars[i], [light](MeshBuilder& b) {
-            std::vector<Point2> points;
-            b.paintGlowing(mix(light, rgb(0xFFFFFF), 0.25f));
-            // Five points, each its own piece because the whole star is not convex.
-            for (int k = 0; k < 5; ++k) {
-                const auto at = [](float turn, float r) {
-                    return Point2{std::sin(turn) * r, std::cos(turn) * r};
-                };
-                const float a = static_cast<float>(k) * 2.0f * kPi / 5.0f;
-                b.plate({{0.0f, 0.0f}, at(a + kPi / 5.0f, 0.44f), at(a, 1.0f), at(a - kPi / 5.0f, 0.44f)}, 0.16f);
-            }
-        });
-        // One streak of a tail: from the body at z = 0 back to a point at z = -1.
-        make(comets[i], [light](MeshBuilder& b) {
-            b.paintGlowing(mix(light, rgb(0xFFFFFF), 0.18f));
-            b.ball({0.0f, 0.0f, -0.5f}, {1.0f, 1.0f, 0.5f}, 14, 14, true, [](Vec3 p) {
-                const float t = -p.z;  // 0 at the body, 1 at the end
-                const float thin = 1.0f - 0.80f * std::pow(std::clamp(t, 0.0f, 1.0f), 0.6f);
-                return Vec3{p.x * thin, p.y * thin, p.z};
-            });
-        });
-        make(waves[i], [light](MeshBuilder& b) {
-            b.paintGlowing(light);
-            constexpr int kSides = 40;
-            const auto at = [](int k, float radius, float y) {
+    // A curtain of light: bright at the ground, with lines that run around it.
+    constexpr Color kWalls[][2] = {{rgb(0xFF6A1E), rgb(0xFFC04A)}, {rgb(0xF02A5C), rgb(0xFF9AB8)}, {rgb(0x8A4BFF), rgb(0x7CE0FF)}};
+    for (std::size_t w = 0; w < walls.size(); ++w) {
+        make(walls[w], [&, w](MeshBuilder& b) {
+            constexpr int kSides = 72;
+            constexpr float kSteps[] = {0.0f, 0.10f, 0.115f, 0.24f, 0.25f, 0.46f, 0.468f, 0.97f, 1.0f};
+            const auto at = [](int k, float y) {
                 const float a = static_cast<float>(k) / kSides * 2.0f * kPi;
-                return Vec3{std::cos(a) * radius, y, -std::sin(a) * radius};
+                return Vec3{std::cos(a), y, -std::sin(a)};
             };
-            for (int k = 0; k < kSides; ++k) {
-                b.quad(at(k, 0.80f, 0.0f), at(k, 1.0f, 0.0f), at(k + 1, 1.0f, 0.0f), at(k + 1, 0.80f, 0.0f));
+            for (std::size_t s = 0; s + 1 < std::size(kSteps); ++s) {
+                b.paintGlowing(s % 2 == 1 ? kWalls[w][1] : kWalls[w][0]);
+                for (int k = 0; k < kSides; ++k) {
+                    // Seen from both sides.
+                    b.quad(at(k, kSteps[s]), at(k + 1, kSteps[s]), at(k + 1, kSteps[s + 1]), at(k, kSteps[s + 1]));
+                    b.quad(at(k + 1, kSteps[s]), at(k, kSteps[s]), at(k, kSteps[s + 1]), at(k + 1, kSteps[s + 1]));
+                }
             }
         });
     }
-    make(plus, [](MeshBuilder& b) {
-        b.paintGlowing(rgb(0x5CFFA0));
-        b.box({}, {1.0f, 0.34f, 0.30f});
-        b.box({}, {0.34f, 1.0f, 0.30f});
-    });
-    make(redSmoke, [](MeshBuilder& b) {
-        b.paint(rgb(0xD8323A), 0.80f);
-        b.ball({}, {1.0f, 0.92f, 1.0f}, 22, 16, true, [](Vec3 p) {
-            return p * (1.0f + 0.10f * std::sin(p.x * 4.0f + 1.0f) + 0.09f * std::sin(p.y * 5.0f + p.z * 2.0f) + 0.07f * std::sin(p.z * 6.0f));
-        });
-    });
-    make(wall, [](MeshBuilder& b) {
-        b.paintGlowing(rgb(0x4FA8FF));
-        constexpr int kSides = 72;
-        const auto at = [](int k, float y) {
-            const float a = static_cast<float>(k) / kSides * 2.0f * kPi;
-            return Vec3{std::cos(a), y, -std::sin(a)};
-        };
-        for (int k = 0; k < kSides; ++k) {
-            // Seen from both sides.
-            b.quad(at(k, 0.0f), at(k + 1, 0.0f), at(k + 1, 1.0f), at(k, 1.0f));
-            b.quad(at(k + 1, 0.0f), at(k, 0.0f), at(k, 1.0f), at(k + 1, 1.0f));
-        }
-    });
+}
+
+float Match::compassHalf(const Ui& ui) {
+    return std::min(330.0f, ui.width() * 0.5f - ui.left() - 486.0f);
 }
 
 float Match::random() {
@@ -220,6 +182,8 @@ void Match::begin(uint32_t seed, NetPlay* net) {
         level_ = static_cast<BotLevel>(net->level());
     }
     netCars_.clear();
+    marks_ = {};
+    autoFly_ = false;
     phase_ = Phase::kWaiting;
     seed_ = seed;
     state_ = seed * 747796405u | 1u;
@@ -286,13 +250,15 @@ void Match::beginFlight() {
     panel_ = Panel::kNone;
     phase_ = Phase::kPlaying;
     flash_ = 1.0f;
-    const Flight flight = Flight::across(static_cast<float>(seed_ % 1000) / 1000.0f, island_.scale());
+    const Flight flight = Flight::across(static_cast<float>(seed_ % 1000) / 1000.0f, island_.scale(), static_cast<float>(seed_ / 1000 % 201) / 100.0f - 1.0f);
     battle_.start(island_, seed_);
     netCars_.clear();
     // The same cars at the same places on every phone.
     state_ = seed_ * 747796405u | 1u;
     parkVehicles();
     zone_.start(island_, seed_);
+    marks_ = {};
+    autoFly_ = false;
     inZone_ = true;
     outside_ = 0.0f;
     player_.board(flight);
@@ -1331,9 +1297,11 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
     const bool wasOnGround = player_.travel() == Travel::kGround;
     const bool slid = player_.sliding() > 0.0f;
+    flyToTarget(&input);
     if (driving_ < 0) {
         player_.update(here(), input, stepSeconds);
     }
+    updateTargets();
     updateVehicles(stepSeconds);
     // Steps and small stones move the feet up and down at once. What is seen follows softly, and
     // still stays exactly on a long slope.
@@ -1978,6 +1946,7 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     if (phase_ == Phase::kPlaying) {
         drawAirdrops(renderer, models, false);
         drawZone(renderer, models, seconds);
+        drawTargets(renderer);
         drawFarewells(renderer, models, true);
     }
     drawDances(renderer);
@@ -1997,15 +1966,15 @@ void Match::draw(SceneRenderer& renderer, const MatchModels& models, const Hero&
     }
     // After the windows, so smoke covers them.
     battle_.drawFire(renderer);
-    renderer.drawSparks();
-    battle_.drawEffects(renderer, models.battle, drawnFrom().eye, seconds);
-    drawComet(renderer, models, player_, dropStyle_, seconds);
+    drawComet(renderer, player_, dropStyle_, seconds);
     for (const Bot& bot : bots_.list()) {
         if (bot.alive && bot.there) {
-            drawComet(renderer, models, bot.body, bot.dropStyle, seconds);
+            drawComet(renderer, bot.body, bot.dropStyle, seconds + bot.skill * 9.0f);
         }
     }
-    drawMotes(renderer, models, seconds);
+    drawMotes(renderer);
+    renderer.drawSparks();
+    battle_.drawEffects(renderer, models.battle, drawnFrom().eye, seconds);
     throughLens_ = false;
 }
 
@@ -2059,7 +2028,7 @@ void Match::drawShotLights(SceneRenderer& renderer) const {
     Spark flash;
     flash.at = muzzle + way * 0.08f;
     flash.color = light;
-    flash.shape = static_cast<float>(Spark::Shape::kStar);
+    flash.shape = static_cast<float>(Spark::Shape::kEmber);
     flash.size = 0.55f + 0.35f * left;
     flash.light = left;
     flash.turn = left * 3.0f;
@@ -2071,8 +2040,9 @@ void Match::drawShotLights(SceneRenderer& renderer) const {
         Spark s;
         s.at = muzzle + way * (0.1f + far * 1.6f) + Vec3{std::sin(a), std::cos(a), std::sin(a * 1.7f)} * (far * 0.42f);
         s.color = i % 3 == 0 ? Vec3{1.0f, 1.0f, 1.0f} : light;
-        s.shape = static_cast<float>(i % 4 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
-        s.size = 0.05f + 0.03f * static_cast<float>(i % 3);
+        s.shape = static_cast<float>(Spark::Shape::kStreak);
+        s.size = 0.12f + 0.06f * static_cast<float>(i % 3);
+        s.turn = renderer.turnOf(way * 1.6f + Vec3{std::sin(a), std::cos(a), std::sin(a * 1.7f)} * 0.42f);
         s.light = left;
         renderer.spark(s);
         // The way of the bullet.
@@ -2154,7 +2124,7 @@ void Match::drawSword(SceneRenderer& renderer, const MatchModels& models, const 
         const float come = std::min(1.0f, body.sinceOpened() / 0.45f);
         const float left = (1.0f - come) * (1.0f - come);
         if (light) {
-            models.magic.drawSwordLight(renderer, body.position(), body.velocity(), look, seconds, come);
+            models.magic.drawSwordLight(renderer, body.position(), forward * (5.0f + 0.25f * body.speed()) + Vec3{0.0f, body.velocity().y * 0.22f, 0.0f}, look, seconds, come);
             if (const float open = body.sinceOpened(); open < 0.9f) {
                 renderer.magicCircle(body.position() + Vec3{0.0f, -0.1f, 0.0f}, 0.6f + 3.2f * open, MagicModels::swordColor(look), 1.4f * (1.0f - open / 0.9f));
             }
@@ -2242,7 +2212,7 @@ Mat4 Match::waitingShip() const {
     return Mat4::translation({29.0f, waiting_.groundAt(29.0f, 24.0f) + 11.0f, 24.0f}) * Mat4::rotationY(-0.6f);
 }
 
-void Match::drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,
+void Match::drawComet(SceneRenderer& renderer, const Player& body, std::size_t style,
                       float seconds) const {
     if (body.travel() != Travel::kFalling) {
         return;
@@ -2252,21 +2222,64 @@ void Match::drawComet(SceneRenderer& renderer, const MatchModels& models, const 
     if (far > 420.0f) {
         return;
     }
-    // Light around the body with a long tail against the way of the fall. Larger from far away.
-    const Vec3 way = normalize(body.velocity(), {0.0f, -1.0f, 0.0f});
-    const Mat4 along = Mat4::translation(at) * Mat4::rotationY(std::atan2(way.x, way.z)) *
-                       Mat4::rotationX(-std::asin(std::clamp(way.y, -1.0f, 1.0f)));
+    // The air in front of the body burns, like in front of a real meteor, and streams away behind it.
+    const Vec3 back = normalize(body.velocity(), {0.0f, -1.0f, 0.0f}) * -1.0f;
+    const Vec3 side = normalize(cross(back, {0.31f, 0.2f, 0.93f}), {1.0f, 0.0f, 0.0f});
+    const Vec3 other = cross(side, back);
+    const Vec3 color = kDrops[std::min(style, kDrops.size() - 1)].accent.toVec3();
     const float grow = 1.0f + std::max(0.0f, far - 25.0f) * 0.016f;
-    // Short wide streaks over long thin ones: bright at the body, fading to nothing. They start
-    // behind the body, so the hero himself stays clear.
-    constexpr int kStreaks = 7;
-    for (int i = 0; i < kStreaks; ++i) {
-        const float t = static_cast<float>(i) / (kStreaks - 1);
-        const float beat = 1.0f + 0.10f * std::sin(seconds * (17.0f + 5.0f * t) + t * 9.0f);
-        const float width = (0.50f - 0.40f * t) * grow;
-        const float longness = (1.6f + 8.4f * t * t) * grow * beat;
-        renderer.clearMesh(models.comets[style], along * Mat4::translation({0.0f, 0.0f, -0.55f}) * Mat4::scaling({width, width, longness}),
-                           0.13f + 0.20f * t, false);
+    const bool less = renderer.quality() == 0;
+    const int flames = far > 120.0f ? 4 : far > 45.0f ? 7 : less ? 9 : 20;
+    for (int i = 0; i < flames; ++i) {
+        const float life = seconds * 1.9f + static_cast<float>(i) / static_cast<float>(flames);
+        const float t = life - std::floor(life);
+        const float own = props::chance(i * 13 + static_cast<int>(std::floor(life)) % 613);
+        const float a = own * 6.2831853f + t * 1.5f;
+        const float wild = (0.10f + 0.55f * t * t) * grow;
+        Cloud c;
+        c.at = at + back * ((0.55f + 7.5f * t * t + 1.2f * t) * grow) + (side * std::sin(a) + other * std::cos(a)) * wild;
+        c.size = (0.62f - 0.10f * t + 0.45f * t * t) * grow * (0.8f + 0.4f * own);
+        c.heat = 1.0f - 0.75f * t;
+        c.cover = std::min(1.0f, t * 9.0f) * (1.0f - t) * 0.90f;
+        c.seed = own * 5.0f + static_cast<float>(i) * 0.21f;
+        c.color = color;
+        c.energy = 1.0f;
+        c.tail = back * ((0.9f + 2.2f * t) * grow);
+        c.flow = 3.4f;
+        renderer.cloud(c);
+    }
+    if (far < 120.0f) {
+        // Thin smoke stays behind.
+        for (int i = 0; i < (less ? 4 : 9); ++i) {
+            const float life = seconds * 0.55f + static_cast<float>(i) / (less ? 4.0f : 9.0f);
+            const float t = life - std::floor(life);
+            const float a = static_cast<float>(i) * 2.4f;
+            Cloud c;
+            c.at = at + back * ((4.5f + 15.0f * t) * grow) + (side * std::sin(a) + other * std::cos(a)) * (0.25f + 0.9f * t);
+            c.size = (0.45f + 1.25f * t) * grow;
+            c.cover = 0.24f * std::sin(t * kPi);
+            c.seed = static_cast<float>(i) * 0.37f + std::floor(life) * 0.19f;
+            c.shade = 0.45f;
+            c.color = mix({1.0f, 1.0f, 1.0f}, color, 0.25f);
+            c.tail = back * 1.2f;
+            renderer.cloud(c);
+        }
+        // Glowing grains are torn off.
+        const float turn = renderer.turnOf(back * -1.0f);
+        for (int i = 0; i < (less ? 10 : 30); ++i) {
+            const float life = seconds * (1.1f + 0.6f * props::chance(i)) + props::chance(i + 70);
+            const float t = life - std::floor(life);
+            const float a = static_cast<float>(i) * 2.399963f + std::floor(life);
+            const float r = 0.25f + (0.4f + 1.1f * props::chance(i + 140)) * t;
+            Spark s;
+            s.at = at + back * ((0.2f + 11.0f * t) * grow) + (side * std::sin(a) + other * std::cos(a)) * r;
+            s.color = mix({1.0f, 0.97f, 0.90f}, color, std::min(1.0f, t * 2.5f));
+            s.shape = static_cast<float>(Spark::Shape::kStreak);
+            s.size = (0.45f - 0.25f * t) * (0.6f + 0.6f * props::chance(i + 210));
+            s.light = (1.0f - t) * std::min(1.0f, t * 12.0f);
+            s.turn = turn;
+            renderer.spark(s);
+        }
     }
 }
 
@@ -2287,75 +2300,123 @@ void Match::drawAirdrops(SceneRenderer& renderer, const MatchModels& models, boo
             }
             continue;
         }
-        const Mesh& light = models.battle.glows[static_cast<std::size_t>(Tint::kGold)];
+        const bool less = renderer.quality() == 0;
         if (!drop.landed()) {
-            // A big star with a long tail that can be seen from the whole island.
+            // A burning meteor with a long tail of fire and smoke. It is seen from the whole island.
             const float grow = 1.0f + far * 0.012f;
-            const Mat4 along = Mat4::translation(at) * Mat4::rotationY(std::atan2(drop.way.x, drop.way.z)) *
-                               Mat4::rotationX(-std::asin(std::clamp(drop.way.y, -1.0f, 1.0f)));
-            for (int i = 0; i < 7; ++i) {
-                const float t = static_cast<float>(i) / 6.0f;
-                const float width = (1.9f - 1.6f * t) * grow;
-                renderer.clearMesh(models.comets[i % 2 == 0 ? 0 : 3], along * Mat4::scaling({width, width, (7.0f + 34.0f * t * t) * grow}), 0.16f + 0.20f * t, false);
+            const Vec3 back = normalize(drop.way, {0.0f, -1.0f, 0.0f}) * -1.0f;
+            const Vec3 side = normalize(cross(back, {0.31f, 0.2f, 0.93f}), {1.0f, 0.0f, 0.0f});
+            const Vec3 other = cross(side, back);
+            const int flames = less ? 10 : 20;
+            for (int i = 0; i < flames; ++i) {
+                const float life = drop.clock * 1.5f + static_cast<float>(i) / static_cast<float>(flames);
+                const float t = life - std::floor(life);
+                const float own = props::chance(i * 17 + static_cast<int>(std::floor(life)) % 509);
+                const float a = own * 6.2831853f;
+                const bool smoke = i % 4 == 3;
+                Cloud c;
+                c.at = at + back * (((smoke ? 9.0f : 0.0f) + 26.0f * t * t + 2.0f * t) * grow) + (side * std::sin(a) + other * std::cos(a)) * ((0.3f + 1.9f * t) * grow);
+                c.size = (1.5f + (smoke ? 2.8f : 1.1f) * t) * grow;
+                c.heat = smoke ? 0.0f : 1.05f - 0.95f * t;
+                c.cover = std::min(1.0f, t * 9.0f) * (1.0f - t) * (smoke ? 0.40f : 0.95f);
+                c.seed = own * 5.0f + static_cast<float>(i) * 0.21f;
+                c.shade = 0.28f;
+                c.tail = back * ((2.5f + 5.0f * t) * grow);
+                c.flow = smoke ? 0.6f : 2.8f;
+                renderer.cloud(c);
             }
-            const float beat = 1.0f + 0.12f * std::sin(drop.clock * 22.0f);
-            renderer.clearMesh(light, Mat4::translation(at) * Mat4::scaling({1.3f * grow * beat, 1.3f * grow * beat, 1.3f * grow * beat}), 0.45f, false);
-            renderer.clearMesh(models.stars[0], Mat4::translation(at) * facing(yaw_ + kPi) * Mat4::rotationX(pitch_) * Mat4::rotationZ(drop.clock * 4.0f) *
-                                                    Mat4::scaling({2.2f * grow, 2.2f * grow, 2.2f * grow}), 1.0f, false);
             // The place where it will land.
-            const float ring = 2.0f + 1.2f * std::fmod(drop.clock * 1.5f, 1.0f);
-            renderer.clearMesh(models.waves[0], Mat4::translation(drop.place + Vec3{0.0f, 0.12f, 0.0f}) * Mat4::scaling({ring, 1.0f, ring}), 0.7f, false);
+            renderer.magicCircle(drop.place + Vec3{0.0f, 0.12f, 0.0f}, 2.6f, {1.0f, 0.70f, 0.24f}, 0.9f);
             continue;
         }
         const float since = drop.clock - Airdrops::kFallSeconds;
         if (far < 420.0f) {
             // A pillar of light that gets thinner with time.
-            const float width = 0.35f + 1.6f * std::exp(-since * 0.5f);
-            renderer.clearMesh(light, Mat4::translation(at + Vec3{0.0f, 30.0f, 0.0f}) * Mat4::scaling({width, 32.0f, width}), 0.10f + 0.30f * std::exp(-since * 0.4f), false);
+            renderer.beam(at, 62.0f, (0.55f + 1.8f * std::exp(-since * 0.5f)) * (1.0f + far * 0.004f), {1.0f, 0.74f, 0.30f}, 0.45f + 0.9f * std::exp(-since * 0.4f));
         }
         const float smoke = drop.opened() ? std::max(0.0f, 1.0f - (drop.clock - drop.openedAt) / 40.0f) : 1.0f;
-        for (int i = 0; i < 20 && smoke > 0.0f && far < 420.0f; ++i) {
-            const float own = static_cast<float>(i) / 20.0f;
-            const float t = std::fmod(drop.clock * 0.15f + own, 1.0f);
+        const int puffs = less ? 10 : 22;
+        for (int i = 0; i < puffs && smoke > 0.0f && far < 420.0f; ++i) {
+            const float life = drop.clock * 0.15f + static_cast<float>(i) / static_cast<float>(puffs);
+            const float t = life - std::floor(life);
             if (since < t / 0.15f) {
                 continue;  // has not started yet
             }
-            const float size = (0.45f + 2.3f * t) * (0.85f + 0.3f * std::sin(static_cast<float>(i) * 2.4f));
-            const Vec3 up{2.2f * std::sin(static_cast<float>(i) * 1.9f) * t + 6.0f * t * t, 1.3f + 13.5f * t, 2.2f * std::cos(static_cast<float>(i) * 2.7f) * t - 2.0f * t * t};
-            // Four lumps beside each other look soft at the edge.
-            for (int k = 0; k < 4; ++k) {
-                const float a = static_cast<float>(i) * 2.1f + static_cast<float>(k) * 1.7f;
-                const float part = 1.0f - 0.16f * static_cast<float>(k);
-                const Vec3 aside = Vec3{std::sin(a), 0.6f * std::cos(a * 1.7f), std::cos(a)} * (size * 0.17f * static_cast<float>(k));
-                renderer.clearMesh(models.redSmoke, Mat4::translation(at + up + aside) * Mat4::rotationY(a + t * 2.0f) * Mat4::rotationX(a) *
-                                                        Mat4::scaling({size * part, size * part, size * part}),
-                                   0.13f * std::min(1.0f, t * 9.0f + 0.3f) * (1.0f - t * t) * smoke, false);
-            }
+            // Red signal smoke. The wind takes it along higher up.
+            const auto k = static_cast<float>(i);
+            Cloud c;
+            c.at = at + Vec3{1.6f * std::sin(k * 1.9f) * t + 6.0f * t * t, 0.9f + 13.5f * t, 1.6f * std::cos(k * 2.7f) * t - 2.0f * t * t};
+            c.size = (0.42f + 2.7f * t) * (0.85f + 0.3f * std::sin(k * 2.4f));
+            c.cover = 0.62f * std::min(1.0f, t * 9.0f + 0.2f) * (1.0f - t * t) * smoke;
+            c.seed = k * 0.37f + drop.clock * 0.03f;
+            c.shade = 0.80f;
+            c.color = {0.95f, 0.20f, 0.20f};
+            renderer.cloud(c);
         }
     }
 }
 
-void Match::drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const {
-    (void)seconds;
+void Match::drawMotes(SceneRenderer& renderer) const {
     for (const Mote& mote : motes_) {
         if (mote.age < 0.0f || !renderer.sees(mote.place, mote.size * 1.5f)) {
             continue;
         }
         const float t = mote.age / mote.life;
-        const Mat4 at = Mat4::translation(mote.place);
+        const Vec3 color = kDrops[std::min(mote.style, kDrops.size() - 1)].accent.toVec3();
         if (mote.kind == Mote::Kind::kWave) {
-            const float size = mote.size * (1.0f - (1.0f - t) * (1.0f - t));
-            renderer.clearMesh(models.waves[mote.style], at * Mat4::scaling({size, 1.0f, size}), 0.75f * (1.0f - t), false);
+            // The pressure of the landing: light and dust run outwards.
+            const float r = mote.size * (1.0f - (1.0f - t) * (1.0f - t));
+            const int parts = renderer.quality() == 0 ? 7 : 13;
+            for (int i = 0; i < parts; ++i) {
+                const float a = (static_cast<float>(i) + 0.6f * props::chance(i + 5)) / static_cast<float>(parts) * 2.0f * kPi;
+                const bool dust = i % 3 != 0;
+                Cloud c;
+                c.at = mote.place + Vec3{std::sin(a) * r, 0.12f + 0.25f * t, std::cos(a) * r};
+                c.size = mote.size * (0.10f + 0.16f * t) * (0.8f + 0.5f * props::chance(i + 40));
+                c.heat = dust ? 0.0f : 0.75f * (1.0f - t);
+                c.cover = (dust ? 0.42f : 0.60f) * (1.0f - t) * std::min(1.0f, 0.3f + t * 6.0f);
+                c.seed = static_cast<float>(i) * 0.29f + t * 0.2f;
+                c.shade = 0.66f;
+                c.color = dust ? mix({1.0f, 1.0f, 1.0f}, color, 0.25f * (1.0f - t)) : color;
+                c.energy = dust ? 0.0f : 1.0f;
+                c.tail = Vec3{std::sin(a), 0.0f, std::cos(a)} * (mote.size * -0.10f);
+                renderer.cloud(c);
+            }
             continue;
         }
-        // Faces the camera, so it is always seen as a star or a plus.
         const float grow = std::min(1.0f, t * 6.0f) * (1.0f - t * t);
-        const float size = mote.size * grow;
-        const bool star = mote.kind == Mote::Kind::kStar;
-        renderer.clearMesh(star ? models.stars[mote.style] : models.plus,
-                           at * facing(yaw_ + kPi) * Mat4::rotationX(pitch_) * Mat4::rotationZ(star ? mote.turn : 0.0f) *
-                               Mat4::scaling({size, size, size}),
-                           0.95f, false);
+        if (mote.kind == Mote::Kind::kPlus) {
+            // Healing: warm green light that rises like breath, with a few bright grains.
+            Cloud c;
+            c.at = mote.place;
+            c.size = mote.size * 1.4f;
+            c.heat = 0.52f;
+            c.cover = 0.42f * grow;
+            c.seed = mote.turn;
+            c.color = {0.30f, 1.0f, 0.55f};
+            c.energy = 1.0f;
+            c.tail = {0.0f, mote.size * 3.6f, 0.0f};
+            c.flow = 1.2f;
+            renderer.cloud(c);
+            Spark s;
+            s.at = mote.place + Vec3{0.05f * std::sin(mote.age * 5.0f + mote.turn), mote.size * 2.0f, 0.05f * std::cos(mote.age * 4.0f + mote.turn)};
+            s.color = {0.55f, 1.0f, 0.70f};
+            s.size = mote.size * 0.75f;
+            s.light = grow;
+            renderer.spark(s);
+            continue;
+        }
+        // A grain of fire. While it is fast, it is seen as a line.
+        const float speed = length(mote.velocity);
+        const bool fast = speed > 1.3f;
+        Spark s;
+        s.at = mote.place;
+        s.color = mix({1.0f, 0.97f, 0.90f}, color, std::min(1.0f, 0.25f + t * 2.0f));
+        s.shape = static_cast<float>(fast ? Spark::Shape::kStreak : Spark::Shape::kEmber);
+        s.size = mote.size * (fast ? 1.1f + 0.35f * std::min(speed, 7.0f) : 0.9f);
+        s.light = grow * (0.75f + 0.25f * std::sin(mote.age * 27.0f + mote.turn * 7.0f));
+        s.turn = renderer.turnOf(mote.velocity);
+        renderer.spark(s);
     }
 }
 
@@ -2367,7 +2428,7 @@ void Match::drawZone(SceneRenderer& renderer, const MatchModels& models, float s
     const float edge = std::fabs(zone.outside(drawnFrom().eye));
     // Clearest close to it.
     const float opacity = 0.24f + 0.26f * std::exp(-edge / 60.0f) + 0.02f * std::sin(seconds * 2.0f);
-    renderer.clearMesh(models.wall, Mat4::translation({zone.x, -6.0f, zone.z}) * Mat4::scaling({zone.radius, 130.0f, zone.radius}),
+    renderer.clearMesh(models.walls[zoneColors().wall], Mat4::translation({zone.x, -6.0f, zone.z}) * Mat4::scaling({zone.radius, 130.0f, zone.radius}),
                        opacity, false);
 }
 
@@ -2556,8 +2617,9 @@ void Match::drawMiniMap(Ui& ui, GLuint mapPicture) const {
             return Point2{x + (c.x - at.x) / reach * kRadius, kY + (c.z - at.z) / reach * kRadius};
         };
         const float scale = kRadius / reach;
-        circleLine(ui.draw(), on(zone_.now()), zone_.now().radius * scale, 3.5f, rgb(0x4FA8FF), inside);
-        circleLine(ui.draw(), on(zone_.next()), zone_.next().radius * scale, 3.0f, colors::kWhite, inside);
+        shadeOutside(ui.draw(), {x, kY}, on(zone_.now()), zone_.now().radius * scale, [](float) { return kRadius - 3.0f; });
+        circleLine(ui.draw(), on(zone_.now()), zone_.now().radius * scale, 3.5f, zoneColors().line, inside);
+        circleLine(ui.draw(), on(zone_.next()), zone_.next().radius * scale, 3.0f, kSafeColor, inside);
         for (const Bot& bot : bots_.list()) {
             const Vec3 other = bot.body.position();
             const Point2 p{x + (other.x - at.x) * scale, kY + (other.z - at.z) * scale};
@@ -2568,6 +2630,16 @@ void Match::drawMiniMap(Ui& ui, GLuint mapPicture) const {
     }
     if (!watching()) {
         drawRadar(ui, x, kY, kRadius, reach);
+    }
+    if (phase_ == Phase::kPlaying) {
+        // A target that is too far for this map stays at its edge.
+        const auto on = [&](float px, float pz) {
+            const float dx = (px - at.x) / reach * kRadius;
+            const float dy = (pz - at.z) / reach * kRadius;
+            const float k = std::min(1.0f, (kRadius - 10.0f) / std::max(1.0f, std::hypot(dx, dy)));
+            return Point2{x + dx * k, kY + dy * k};
+        };
+        drawMapTargets(ui, on, [x](Point2 p) { return std::hypot(p.x - x, p.y - kY) < kRadius; }, 20.0f);
     }
     arrow(ui.draw(), x, kY, yaw_, 14.0f, colors::kGoldLight);
     ui.title("N", x, kY - kRadius + 14.0f, 22.0f, colors::kWhite);
@@ -2641,7 +2713,7 @@ void Match::drawSpeed(Ui& ui) const {
 void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
     // The edge of the full picture is only sea, so the map shows the part with the island.
     const bool waiting = phase_ == Phase::kWaiting;
-    const float kShown = waiting ? 105.0f : 380.0f * island_.scale();
+    const float kShown = waiting ? 105.0f : mapReach();
     const float kInset = 0.5f - kShown / (here().halfSize() * 2.0f);
     ui.draw().setPicture((waiting ? models.waiting : models.world).mapPicture());
     ui.draw().picture(rect, kInset, kInset, 1.0f - kInset, 1.0f - kInset);
@@ -2665,8 +2737,10 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
     if (!waiting) {
         const auto inside = [&rect](Point2 q) { return rect.contains(q); };
         const float scale = rect.w * 0.5f / kShown;
-        circleLine(ui.draw(), on(zone_.now().x, zone_.now().z), zone_.now().radius * scale, 4.0f, rgb(0x4FA8FF), inside);
-        circleLine(ui.draw(), on(zone_.next().x, zone_.next().z), zone_.next().radius * scale, 3.5f, colors::kWhite, inside);
+        shadeOutside(ui.draw(), {rect.centerX(), rect.centerY()}, on(zone_.now().x, zone_.now().z), zone_.now().radius * scale,
+                     [&rect](float a) { return rect.w * 0.5f / std::max(std::fabs(std::cos(a)), std::fabs(std::sin(a))); });
+        circleLine(ui.draw(), on(zone_.now().x, zone_.now().z), zone_.now().radius * scale, 4.5f, zoneColors().line, inside);
+        circleLine(ui.draw(), on(zone_.next().x, zone_.next().z), zone_.next().radius * scale, 4.0f, kSafeColor, inside);
         for (const Bot& bot : bots_.list()) {
             if (bot.team == 0 && bot.alive) {
                 const Point2 q = on(bot.body.position().x, bot.body.position().z);
@@ -2702,6 +2776,9 @@ void Match::drawMap(Ui& ui, Rect rect, const MatchModels& models) const {
         const Point2 q = on(blip.place.x, blip.place.z);
         const Color red = rgb(0xFF4030).withAlpha(1.0f - blip.age / kBlipSeconds);
         ui.draw().panel({q.x - 7.0f, q.y - 7.0f, 14.0f, 14.0f}, {red, red, {}, 0.0f, 7.0f, 0.0f});
+    }
+    if (!waiting) {
+        drawMapTargets(ui, on, [&rect](Point2 q) { return rect.contains(q); }, 30.0f);
     }
     const Vec3 at = player_.position();
     const Point2 p = on(std::clamp(at.x, -kShown, kShown), std::clamp(at.z, -kShown, kShown));
@@ -3506,6 +3583,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
     drawKnockout(ui);
     drawConnection(ui);
     drawDropMarks(ui, renderer);
+    drawTargetSigns(ui, renderer);
     drawMiniMap(ui, (phase_ == Phase::kWaiting ? models.waiting : models.world).mapPicture());
     UiRenderer& draw = ui.draw();
 

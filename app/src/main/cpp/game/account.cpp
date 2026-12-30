@@ -333,6 +333,13 @@ void Game::stepOnline() {
             if (m["revision"].number() > std::max(host_.downloadStatus().revision, content_.revision())) {
                 host_.lookForUpdate();
             }
+            if (m["app"].text() != appStamp_) {
+                // The admin has put a new version of the app on the server, or has taken it back.
+                // The first time it is what the phone has asked for at its start already.
+                appOffered_ = appOffered_ && appStamp_ == "?";
+                appStamp_ = m["app"].text();
+                host_.lookForApp();
+            }
         } else if (kind == "in") {
             look_ = m["look"].text();
             typedPassword_.clear();
@@ -452,7 +459,10 @@ void Game::stepOnline() {
             online_.ask("look", "look", look);
         }
     }
-    if (screen_ == Screen::kLobby && account() && versionOf(TOTOYO_VERSION) < versionOf(online_.cfg()["min"].text()) && popup_ == Popup::kNone) {
+    tooOld_ = account() && versionOf(TOTOYO_VERSION) < versionOf(online_.cfg()["min"].text());
+    // With an update at hand its own screen comes up, see update_screen.cpp.
+    if (screen_ == Screen::kLobby && tooOld_ && app_.state == AppUpdate::State::kNone && popup_ == Popup::kNone) {
+        host_.lookForApp();
         notice_ = "This version is too old for the server. Please install the newest version of the game.";
         go(Screen::kTitle);
         openPopup(Popup::kNotice);

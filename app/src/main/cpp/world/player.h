@@ -35,7 +35,8 @@ struct Flight {
     static constexpr float kHeight = 300.0f;
     static constexpr float kSpeed = 42.0f;
     // direction picks one of the ways across the island, from 0 to 1.
-    static Flight across(float direction, float scale = 1.0f);
+    // aside: how far it passes beside the middle, from -1 to 1.
+    static Flight across(float direction, float scale = 1.0f, float aside = 0.0f);
     Vec3 position() const { return start + direction * done; }
     bool overIsland() const;
 };

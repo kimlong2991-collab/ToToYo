@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -45,12 +46,7 @@ struct MatchModels {
     static constexpr std::size_t kLooks = 8;
     std::array<Hero, kLooks> fighters;
     std::array<Hero, kLooks> farFighters;
-    std::array<Mesh, Shelfful<Item>::kMost> stars;
-    std::array<Mesh, Shelfful<Item>::kMost> comets;
-    std::array<Mesh, Shelfful<Item>::kMost> waves;
-    Mesh plus;
-    Mesh redSmoke;
-    Mesh wall;  // edge of the safe zone, 1 wide and 1 high
+    std::array<Mesh, 3> walls;  // edge of the safe zone, 1 wide and 1 high: closing, the last ones, waiting
 
     // The look that is closest to these clothes.
     static std::size_t lookFor(const std::string& outfit);
@@ -63,6 +59,14 @@ void drawNoSign(UiRenderer& draw, float x, float y, float r);
 
 // One match: waiting for players on a small island, the flight, the jump and the fight until
 // only one team is left.
+// Colors of the zone: they tell at once if it waits or closes.
+struct ZoneColors {
+    Color line;
+    Color fill;
+    std::size_t wall = 0;  // which mesh
+};
+constexpr Color kSafeColor = rgb(0x5CFFB0);  // where the next zone will be
+
 class Match {
 public:
     Match(const WorldMap& island, const WorldMap& waiting)
@@ -135,6 +139,24 @@ public:
     float danceMusic(Sound music) const;
     void setControls(const ControlLayout& layout) { layout_ = layout; }
     void drawMap(Ui& ui, Rect rect, const MatchModels& models) const;
+    // Touches and buttons of the large map. Returns true when it should close.
+    bool useMap(Ui& ui, Rect rect);
+
+    // Everybody of the team can set one target.
+    static constexpr std::size_t kMarks = 4;
+    struct Mark {
+        bool on = false;
+        Vec3 place;
+        float since = 0.0f;
+    };
+    const Mark& target() const;
+    const std::array<Mark, kMarks>& marks() const { return marks_; }
+    void setTarget(float x, float z);
+    void clearTarget();
+    // A house that can be reached. In the air the hero flies there by itself.
+    void randomTarget();
+    bool fliesAlone() const { return autoFly_; }
+    void flyAlone(bool on) { autoFly_ = on; }
 
     bool wantsPause() const { return controls_.pressed(MatchButton::kPause); }
     bool wantsMap() const { return controls_.pressed(MatchButton::kMap); }
@@ -333,16 +355,32 @@ private:
     void drawShotLights(SceneRenderer& renderer) const;
     void drawPetals(SceneRenderer& renderer) const;
     void drawFighters(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
-    void drawMotes(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
+    void drawMotes(SceneRenderer& renderer) const;
     // The sword of light that carries a player down.
     void drawSword(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t look, float seconds, bool light) const;
     // Somebody was knocked out: the body flies away as light and a box with the things stays.
     void sayFarewell(int fighter, Vec3 place, float heading, Color color);
     void updateFarewells(float stepSeconds);
     void drawFarewells(SceneRenderer& renderer, const MatchModels& models, bool light) const;
-    void drawComet(SceneRenderer& renderer, const MatchModels& models, const Player& body, std::size_t style,
+    void drawComet(SceneRenderer& renderer, const Player& body, std::size_t style,
                    float seconds) const;
     void drawZone(SceneRenderer& renderer, const MatchModels& models, float seconds) const;
+    ZoneColors zoneColors() const;
+    void shadeOutside(UiRenderer& draw, Point2 middle, Point2 zone, float radius, const std::function<float(float)>& edge) const;
+    std::size_t ownMark() const;
+    Color markColor(std::size_t i) const;
+    float mapReach() const;
+    float glideReach() const;
+    bool mayTarget() const;
+    bool mayFly() const;
+    void tellTarget();
+    void takeTarget(const NetEvent& e);
+    void flyToTarget(PlayerInput* input);
+    void updateTargets();
+    void drawTargets(SceneRenderer& renderer) const;
+    void drawTargetSigns(Ui& ui, const SceneRenderer& renderer) const;
+    void drawMapTargets(Ui& ui, const std::function<Point2(float, float)>& on, const std::function<bool(Point2)>& inside, float size) const;
+    static float compassHalf(const Ui& ui);
     void drawStatus(Ui& ui) const;
     void drawFeed(Ui& ui) const;
     void drawTeam(Ui& ui, const SceneRenderer& renderer) const;
@@ -405,6 +443,9 @@ private:
     Phase phase_ = Phase::kWaiting;
     Bots bots_;
     SafeZone zone_;
+    std::array<Mark, kMarks> marks_{};
+    bool autoFly_ = false;  // on the way to the target without the player
+    uint32_t luck_ = 1;
     ControlLayout layout_;
     std::vector<Mote> motes_;
     std::vector<Farewell> farewells_;

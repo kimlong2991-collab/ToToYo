@@ -75,6 +75,8 @@ const SIGNS = {
   home: 'M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5', players: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 20c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 010 7M18 14c2.5.7 4 2.6 4 6', orders: 'M4 4h13l3 3v13H4zM8 9h8M8 13h8M8 17h4', packs: 'M6 4h12l4 6-10 11L2 10zM2 10h20M9 4l-1 6 4 11 4-11-1-6',
   shop: 'M4 8h16l-1 12H5zM8 8a4 4 0 018 0', lucky: 'M12 2l2.9 6.3 6.8.8-5 4.7 1.3 6.8L12 17.3 6 20.6l1.3-6.8-5-4.7 6.8-.8z', wheel: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', boxes: 'M3 10h18v10H3zM5 10V7a3 3 0 013-3h8a3 3 0 013 3v3M10 10v4h4v-4',
   events: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4', seasons: 'M7 4h10v5a5 5 0 01-10 0zM7 5H3v1a4 4 0 004 4M17 5h4v1a4 4 0 01-4 4M12 14v4M8 20h8', skins: 'M8 3L2 7l2.5 4L7 9.5V21h10V9.5l2.5 1.5L22 7l-6-4a4 4 0 01-8 0z', maker: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2-.8-1.6.2-3 2-3H18a3 3 0 003-3c0-6-4-10-9-10zM7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01',
+  phone: 'M7 2h10v20H7zM11 18.5h2M12 6v7M9 10.5l3 3 3-3',
+  look: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h5M12 17h5',
   zip: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', slides: 'M2 6h20v12H2zM6 14l3-3 3 3 2-2 4 4M8 21h8', pictures: 'M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01', maps: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', files: 'M3 5h7l2 3h9v11H3z', settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 19.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', log: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', menu: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', out: 'M10 4H4v16h6M9 12h12M17 8l4 4-4 4',
 };
 const NS = 'http://www.w3.org/2000/svg';
@@ -84,16 +86,16 @@ function sign(name) { const s = document.createElementNS(NS, 'svg'), p = documen
 const GROUPS = [
   ['', { dashboard: ['Home', 'home'] }],
   ['Players', { players: ['Players', 'players'], orders: ['Top-up orders', 'orders'], packs: ['Diamond packs', 'packs'] }],
-  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], maker: ['Skin maker', 'maker'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
+  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
   ['Luck and shop', { wheel: ['Lucky wheel', 'wheel'], boxes: ['Lucky boxes', 'boxes'], lucky: ['Lucky draw', 'lucky'], shop: ['Shop prices', 'shop'] }],
   ['Time', { events: ['Events', 'events'], seasons: ['Seasons', 'seasons'] }],
-  ['Server', { files: ['Files & update', 'files'], settings: ['Settings', 'settings'], log: ['Admins & log', 'log'] }],
+  ['Server', { apk: ['App update', 'phone'], vps: ['CPU, RAM, disk', 'server'], files: ['Files & update', 'files'], settings: ['Settings', 'settings'], log: ['Admins & log', 'log'] }],
 ];
 const PAGES = Object.assign({ menu: ['Menu', 'menu'] }, ...GROUPS.map(g => g[1]));
 // The bar at the bottom of a phone, and which pages belong to each of its signs.
-const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['maker', 'Skins', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
+const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['look', 'Skins', 'maker', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
 // Pages that belong together have the same row on top.
-const ROWS = [['maker', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
+const ROWS = [['look', 'maker', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
 let timer = 0;
 const brand = () => h('div.brand', {}, h('b', {}, 'ToToYo'), h('span', {}, 'Admin'));
 // Angkor at night: the one picture of this page.
@@ -165,12 +167,44 @@ pages.dashboard = async () => {
       maintenance,
       h('div.card', {}, h('h2', {}, 'Players online, last 24 hours'), s.graph.length > 1 ? chart(s.graph, '#3ddc97') : h('p.soft', {}, 'The first points come after two minutes.')),
       h('div.two', {}, [['new', 'New accounts', '#4ea8ff'], ['active', 'Players of the day', '#3ddc97'], ['matches', 'Matches', '#ffc53d'], ['sold', 'Diamonds sold', '#c78bff']].map(([k, t, c]) => h('div.card', {}, h('h2', {}, t), bars(s.days, k, c)))),
-      h('div.card', {}, h('h2', {}, 'Server'), h('p', {}, `Running since ${when(s.started)}. Update ${s.revision}. Memory ${Math.round((y.memory - y.free) / 1024)} of ${Math.round(y.memory / 1024)} MB, load ${y.load} on ${y.cores} cores.`)));
+      h('div.card', {}, h('h2', {}, 'Server'), h('p', {}, `Running since ${when(s.started)}. Update ${s.revision}.`), h('a.meters', { href: '#vps' }, meter('CPU', y.cpu), meter('RAM', (y.memory - y.free) / y.memory * 100), meter('Storage', y.diskUsed / y.disk * 100)), h('p.soft', {}, `Bandwidth now: ↓ ${size(y.down)}/s, ↑ ${size(y.up)}/s. Touch for more.`)));
   };
   await show();
   timer = setInterval(() => show().catch(() => {}), 5000);
-  const quick = [['maker', 'New skin'], ['zip', 'Upload zip'], ['slides', 'Slides'], ['wheel', 'Wheel'], ['boxes', 'Boxes'], ['pictures', 'Loading']];
+  const quick = [['look', 'Look in 3D'], ['maker', 'New skin'], ['zip', 'Upload zip'], ['slides', 'Slides'], ['wheel', 'Wheel'], ['boxes', 'Boxes'], ['vps', 'Server'], ['pictures', 'Loading']];
   return [h('div.hero', {}, towers(), h('h1', {}, 'ToToYo'), h('p', {}, 'Everything of your game, in your hand.')), h('div.quick', {}, quick.map(([k, t]) => h('a', { href: '#' + k }, sign(PAGES[k][1]), t))), place, h('div.card', {}, h('h2', {}, 'Message to all'), h('div.row', {}, say, h('button', { onclick: run(async () => { await api('say', { text: say.value }); say.value = ''; }, 'Sent') }, 'Send')))];
+};
+
+// ------------------------------------------------------------------ the VPS
+const size = b => { let i = 0; while (b >= 1000 && i < 4) { b /= 1000; i++; } return (i && b < 100 ? b.toFixed(1) : Math.round(b)) + ' ' + ['B', 'KB', 'MB', 'GB', 'TB'][i]; };
+const meter = (name, part, more) => {
+  const p = Number.isFinite(part) ? Math.max(0, Math.min(100, part)) : 0, color = p >= 90 ? 'var(--red)' : p >= 75 ? 'var(--gold)' : 'var(--green)', s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '0 0 80 80'); s.setAttribute('aria-hidden', 'true');
+  for (const [c, l] of [['var(--line)', 100], [color, p]]) { const o = document.createElementNS(NS, 'circle'); for (const [k, v] of Object.entries({ cx: 40, cy: 40, r: 33, fill: 'none', stroke: c, 'stroke-width': 8, 'stroke-linecap': l ? 'round' : 'butt', pathLength: 100, 'stroke-dasharray': `${l} 100`, transform: 'rotate(-90 40 40)' })) o.setAttribute(k, v); s.append(o); }
+  return h('div.meter', {}, h('div.ring', {}, s, h('b', {}, Math.round(p) + '%')), h('span', {}, name), more && h('small.soft', {}, more));
+};
+// Lines over time. Every line has its name and its last value above the chart.
+const lines = (points, list, most, unit) => {
+  const top = most || Math.max(1, ...points.flatMap(p => list.map(l => p[l.at]))) * 1.1, first = points[0][0], span = Math.max(1, points.at(-1)[0] - first), s = document.createElementNS(NS, 'svg'), clock = t => new Date(t).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+  s.setAttribute('class', 'chart'); s.setAttribute('viewBox', '0 0 600 160'); s.setAttribute('preserveAspectRatio', 'none');
+  const add = (d, more) => { const p = document.createElementNS(NS, 'path'); p.setAttribute('d', d); for (const [k, v] of Object.entries({ fill: 'none', 'vector-effect': 'non-scaling-stroke', ...more })) p.setAttribute(k, v); s.append(p); };
+  for (const y of [2, 80, 158]) add(`M0 ${y}H600`, { stroke: 'var(--line)', 'stroke-width': 1 });
+  for (const l of list) add('M' + points.map(p => `${((p[0] - first) / span * 600).toFixed(1)} ${(158 - p[l.at] / top * 156).toFixed(1)}`).join('L'), { stroke: l.color, 'stroke-width': 2 });
+  return h('div', {}, h('div.keys', {}, list.map(l => h('span', {}, h('i', { style: 'background:' + l.color }), l.name, ' ', h('b', {}, unit(points.at(-1)[l.at])))), h('span.soft.right', {}, 'top line ' + unit(top))), s, h('div.keys.soft', {}, h('span', {}, clock(first)), h('span.right', {}, clock(points.at(-1)[0]))));
+};
+pages.vps = async () => {
+  const place = h('div');
+  const show = async () => {
+    const v = await api('vps'), used = v.memory - v.free, gb = kb => size(kb * 1024), month = v.days.filter(d => dayText(d.day).slice(0, 7) === dayText(v.days.at(-1).day).slice(0, 7)), sum = k => month.reduce((a, d) => a + d[k], 0), today = v.days.at(-1) || { down: 0, up: 0 }, up = v.uptime;
+    const full = v.disk > 0 && v.diskUsed / v.disk > .9, warn = [full && 'The disk is almost full. Delete old files or take a larger disk.', v.cpu > 90 && 'The processor is very busy.', used / v.memory > .92 && 'The memory is almost full.'].filter(Boolean);
+    place.replaceChildren(...[warn.length > 0 && h('div.card.red-text', {}, warn.map(t => h('div', {}, t))),
+      h('div.card', {}, h('div.meters.big', {}, meter('CPU', v.cpu, `${v.cores.length} core${v.cores.length === 1 ? '' : 's'}, load ${v.load[0] ?? 0}`), meter('RAM', used / v.memory * 100, `${gb(used)} of ${gb(v.memory)}`), meter('Storage', v.diskUsed / v.disk * 100, `${gb(v.diskUsed)} of ${gb(v.disk)}`))),
+      h('div.tiles', {}, [[size(v.down) + '/s', 'Download now'], [size(v.up) + '/s', 'Upload now'], [size(today.down + today.up), 'Bandwidth today'], [size(sum('down') + sum('up')), 'Bandwidth this month']].map(([b, t]) => h('div.tile', {}, h('b', {}, b), h('span', {}, t)))),
+      v.history.length > 1 ? h('div.two', {}, h('div.card', {}, h('h2', {}, 'CPU and RAM, last 24 hours'), lines(v.history, [{ name: 'CPU', at: 1, color: '#62b4ff' }, { name: 'RAM', at: 2, color: '#ff86b8' }], 100, n => Math.round(n) + '%')), h('div.card', {}, h('h2', {}, 'Bandwidth, last 24 hours'), lines(v.history, [{ name: 'Down', at: 3, color: '#45dc9c' }, { name: 'Up', at: 4, color: '#ffc53d' }], 0, n => size(n) + '/s'))) : h('div.card.soft', {}, 'The lines over time come after two minutes.'),
+      h('div.two', {}, h('div.card', {}, h('h2', {}, 'Bandwidth of each day'), table(['Day', '#Down', '#Up', '#Together'], [...v.days].reverse().slice(0, 14).map(d => [dayText(d.day), size(d.down), size(d.up), size(d.down + d.up)]))),
+        h('div.card', {}, h('h2', {}, 'More'), table(['What', '#Value'], [['Every core', v.cores.map(c => Math.round(c) + '%').join('  ')], ['ToToYo server uses', gb(v.own) + ' RAM'], ['Files of ToToYo', size(v.files)], ['Swap', v.swap ? `${gb(v.swap - v.swapFree)} of ${gb(v.swap)}` : 'none'], ['VPS runs since', `${Math.floor(up / 86400)} days ${Math.floor(up % 86400 / 3600)} h ${Math.floor(up % 3600 / 60)} min`], v.chip && ['Processor', v.chip]].filter(Boolean))))].filter(Boolean));
+  };
+  await show(); timer = setInterval(() => show().catch(() => {}), 2000);
+  return [head('CPU, RAM, disk'), h('p.soft', {}, 'New numbers every 2 seconds. Bandwidth is everything that goes through the network card of the VPS.'), place];
 };
 
 pages.menu = async () => [head('Menu'), GROUPS.slice(1).map(([t, list]) => [h('h2.soft', {}, t), h('div.quick.wide', {}, Object.entries(list).map(([k, [name, s]]) => h('a', { href: '#' + k }, sign(s), name)))]), h('button', { onclick: logout }, 'Log out')];
@@ -232,16 +266,17 @@ pages.packs = async () => {
 // ------------------------------------------------------------------ shop
 const GRADES = ['Rare', 'Epic', 'Legendary', 'Mythic'], KINDS = { outfit: 'Clothes', finish: 'Skins', pack: 'Backpacks', blade: 'Blades', hair: 'Hair', drop: 'Drop styles', sky: 'Skies', charm: 'Ornaments' };
 pages.shop = async () => {
-  const r = await api('shop'), kind = select('', [['', 'Everything'], ...Object.entries(KINDS)]), q = text('', { placeholder: 'Search' }), on = check('Shop is open', r.on), place = h('div.card'), chosen = new Set();
+  const [r, own] = await Promise.all([api('shop'), api('entries')]), kind = select('', [['', 'Everything'], ...Object.entries(KINDS)]), q = text('', { placeholder: 'Search' }), on = check('Shop is open', r.on), place = h('div.card'), chosen = new Set();
   const edit = keys => {
     const i = keys.length === 1 ? r.list.find(x => x.key === keys[0]) : {}, price = num(keys.length === 1 ? i.price : ''), gems = num(keys.length === 1 ? i.diamonds : ''), a = check('On', i.on !== false), from = date(i.from), until = date(i.until);
     const save = more => run(async () => { await api('item_save', { keys, ...more() }); b.close(); go(); }, 'Saved');
-    const b = box(keys.length === 1 ? i.name : keys.length + ' things', [h('div.grid', {}, field('Coins', price), field('Diamonds (0: costs coins)', gems), field('From (empty: now)', from), field('Until (empty: no end)', until), a), h('p.soft', {}, 'Off, or outside of these dates: nobody can buy or win it. Who has it keeps it.')], [h('button', { onclick: save(() => ({ reset: true })) }, 'As in the app'), h('button.main', { onclick: save(() => ({ ...(price.value !== '' && { price: +price.value }), ...(gems.value !== '' && { diamonds: +gems.value }), on: a.input.checked, from: dateOf(from), until: dateOf(until) })) }, 'Save')]);
+    const st = keys.length === 1 && stage(own.list), b = box(keys.length === 1 ? i.name : keys.length + ' things', [st, h('div.grid', {}, field('Coins', price), field('Diamonds (0: costs coins)', gems), field('From (empty: now)', from), field('Until (empty: no end)', until), a), h('p.soft', {}, 'Off, or outside of these dates: nobody can buy or win it. Who has it keeps it.')], [h('button', { onclick: save(() => ({ reset: true })) }, 'As in the app'), h('button.main', { onclick: save(() => ({ ...(price.value !== '' && { price: +price.value }), ...(gems.value !== '' && { diamonds: +gems.value }), on: a.input.checked, from: dateOf(from), until: dateOf(until) })) }, 'Save')]);
+    if (st) thingOf(keys[0], own.list).then(([k, f]) => st.show(k, f)).catch(x => toast(x.message, true));
   };
   const show = () => {
     const list = r.list.filter(i => (!kind.value || i.key.startsWith(kind.value + '/')) && (i.name + i.key).toLowerCase().includes(q.value.toLowerCase()));
     const all = h('input', { type: 'checkbox', onclick: e => { list.forEach(i => e.target.checked ? chosen.add(i.key) : chosen.delete(i.key)); show(); } });
-    place.replaceChildren(h('div.row', {}, h('label.check', {}, all, 'Choose all'), h('button', { disabled: !chosen.size, onclick: () => edit([...chosen]) }, `Change ${chosen.size} chosen`)), table(['', 'Name', 'Key', 'Grade', '#Coins', '#Diamonds', 'State', 'Until'], list.map(i => [h('input', { type: 'checkbox', checked: chosen.has(i.key), onclick: e => { e.stopPropagation(); e.target.checked ? chosen.add(i.key) : chosen.delete(i.key); show(); } }), [i.name, i.changed && h('span.tag.gold', {}, 'changed')], h('span.soft', {}, i.key), GRADES[i.quality], i.diamonds ? '' : i.price ? number(i.nowPrice) : 'free', i.diamonds ? number(i.nowDiamonds) : '', i.drawOnly ? 'only Lucky Draw' : i.open ? h('span.green', {}, 'on') : h('span.red-text', {}, 'off'), when(i.until)]), n => edit([list[n].key])));
+    place.replaceChildren(h('div.row', {}, h('label.check', {}, all, 'Choose all'), h('button', { disabled: !chosen.size, onclick: () => edit([...chosen]) }, `Change ${chosen.size} chosen`)), table(['', 'Name', 'Key', 'Grade', '#Coins', '#Diamonds', 'State', 'Until'], list.map(i => [h('input', { type: 'checkbox', checked: chosen.has(i.key), onclick: e => { e.stopPropagation(); e.target.checked ? chosen.add(i.key) : chosen.delete(i.key); show(); } }), h('div.named', {}, small3D(i.key, own.list), h('span', {}, i.name, i.changed && h('span.tag.gold', {}, 'changed'))), h('span.soft', {}, i.key), GRADES[i.quality], i.diamonds ? '' : i.price ? number(i.nowPrice) : 'free', i.diamonds ? number(i.nowDiamonds) : '', i.drawOnly ? 'only Lucky Draw' : i.open ? h('span.green', {}, 'on') : h('span.red-text', {}, 'off'), when(i.until)]), n => edit([list[n].key])));
   };
   kind.addEventListener('change', show); q.addEventListener('input', show); on.input.addEventListener('change', run(() => api('cfg_save', { shop: on.input.checked }), 'Saved')); show();
   return [head('Shop prices', on), r.sale > 0 && h('p.gold', {}, `A sale of ${r.sale}% runs now.`), h('div.card', {}, h('div.row', {}, field('Kind', kind), field('Search', q))), place];
@@ -277,6 +312,77 @@ pages.seasons = async () => {
   return [head('Seasons'), h('p', {}, `Now: season ${n.number}, ${n.name}, ${dayText(n.first)} to ${dayText(n.last)}.`), h('p.soft', {}, 'After the last season of this list a new one begins every 60 days by itself. At the end of a season everybody gets diamonds and starts two ranks lower. The number must go up, or nothing happens.'), place];
 };
 
+// ------------------------------------------------------------------ skins and clothes like in the game
+const PLACES3D = { 'gun-rifle': 'Rifle', 'gun-smg': 'SMG', 'gun-sniper': 'Sniper', 'gun-shotgun': 'Shotgun', 'clothes-angkor': 'Man', 'clothes-angel': 'Woman', 'pack-dragon': 'Backpack', blade: 'Blade', turtle: 'Turtle' };
+// A star that falls from the sky, in the colors of a drop style.
+function starFall(canvas, main, accent) {
+  const g = canvas.getContext('2d'), began = performance.now(), dots = Array.from({ length: 70 }, () => [Math.random(), Math.random(), Math.random()]);
+  const step = now => {
+    if (!canvas.isConnected && now - began > 1500) return;
+    const w = canvas.width = Math.round((canvas.clientWidth || 300) * Math.min(2, devicePixelRatio)), H = canvas.height = Math.round((canvas.clientHeight || 300) * Math.min(2, devicePixelRatio)), t = (now - began) / 1000, fall = t % 3.2, u = Math.min(1, fall / 2), x = w * (.82 - .34 * u), y = H * (.06 + .74 * u * u), size = Math.min(w, H);
+    const sky = g.createLinearGradient(0, 0, 0, H); sky.addColorStop(0, main); sky.addColorStop(1, '#0a0f26'); g.fillStyle = sky; g.fillRect(0, 0, w, H); g.globalCompositeOperation = 'lighter';
+    const ball = (px, py, q, c, a) => { const s = g.createRadialGradient(px, py, 0, px, py, q); s.addColorStop(0, c + Math.round(a * 255).toString(16).padStart(2, '0')); s.addColorStop(1, c + '00'); g.fillStyle = s; g.fillRect(px - q, py - q, q * 2, q * 2); };
+    for (const [a, b, c] of dots) { const age = (c + t * .7) % 1, back = u - age * .3; if (back > 0 && u < 1) ball(w * (.82 - .34 * back) + (a - .5) * size * .1 * age * 2, H * (.06 + .74 * back * back) + (b - .5) * size * .1 * age, size * .035 * (1 - age), accent, .8 * (1 - age)); }
+    if (u < 1) { ball(x, y, size * .16, accent, .5); ball(x, y, size * .05, '#ffffff', .95); } else { const q = (fall - 2) / 1.2; ball(x, H * .8, size * .5 * Math.sqrt(q), accent, .8 * (1 - q)); g.strokeStyle = accent; g.globalAlpha = Math.max(0, 1 - q); g.lineWidth = size * .008; g.beginPath(); g.ellipse(x, H * .82, size * .46 * q, size * .12 * q, 0, 0, 7); g.stroke(); g.globalAlpha = 1; }
+    g.globalCompositeOperation = 'source-over'; requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+// The big view. show(kind, fields) can be called again and again while colors change.
+function stage(entries, more = {}) {
+  const canvas = h('canvas'), note = h('p.note'), tabs = h('div.chips.where'), flat = h('div.flat', { hidden: true }), view = Show.live(canvas, t => { note.textContent = t; note.hidden = !t; });
+  const face = h('button.small', { onclick: () => { if (face.near) view.whole(); else view.face(); face.near = !face.near; face.textContent = face.near ? 'Whole body' : 'Face'; } }, 'Face');
+  const all = h('div.stage', {}, h('div.view', {}, canvas, flat, note, h('div.tools', {}, face)), tabs); let on = '', last = null;
+  const show = run(async () => {
+    const [kind, fields] = last, sky = kind === 'sky' || kind === 'drop'; flat.hidden = !sky; canvas.hidden = sky; note.hidden = true; tabs.replaceChildren(); face.hidden = true;
+    if (kind === 'sky') { flat.replaceChildren(fields.picture ? picture(fields.picture) : h('i', { style: `background:linear-gradient(${fields.main || '#2c7be8'}, ${fields.accent || '#bfe6ff'})` })); return; }
+    if (kind === 'drop') { if (flat.key === fields.main + fields.accent && flat.firstChild) return; flat.key = fields.main + fields.accent; const c = h('canvas'); flat.replaceChildren(c); starFall(c, fields.main || '#2a2350', fields.accent || '#ffd23c'); return; }
+    let spec;
+    if (kind === 'finish') {
+      const f = Show.finishFrom(fields); if (fields.pattern === 'picture' && more.image && more.image()) f.picture = more.image();
+      const own = f.body === 1 ? { 'gun-qbz': 'QBZ' } : f.body === 2 ? { 'gun-ak': 'AK-47' } : {}, list = { ...own, ...PLACES3D }, extra = more.set ? more.set() : {};
+      if (extra.hair) list.hair = 'Hair'; if (extra.drop) list.drop = 'Drop';
+      if (!list[on]) on = Object.keys(list)[0];
+      tabs.replaceChildren(...Object.entries(list).map(([k, t]) => h('button.small' + (k === on ? '.main' : ''), { onclick: () => { on = k; show(); } }, t)));
+      const two = { main: fields.main, accent: fields.accent || fields.light };
+      if (on === 'drop') { flat.hidden = false; canvas.hidden = true; flat.key = ''; const c = h('canvas'); flat.replaceChildren(c); starFall(c, two.main, two.accent); return; }
+      // Things of a set have the colors of the skin. The skin itself can go on all others.
+      spec = on === 'hair' ? await Show.specOf('hair', two) : on === 'pack-dragon' && extra.pack ? await Show.specOf('pack', { like: 'dragon', ...two }) : on === 'blade' && extra.blade ? await Show.specOf('blade', two) : { model: on, finish: f };
+      if (spec.finish && f.pattern === 'picture' && !f.picture) { note.textContent = 'Choose your picture first'; note.hidden = false; return; }
+    } else spec = kind === 'file' ? fields.path ? { model: 'file:' + fields.path } : Show.useFile(fields.name, fields.data) : kind === 'key' ? await Show.specOfKey(fields.key, entries) : await Show.specOf(kind, fields, entries);
+    if (!spec) { canvas.hidden = true; note.textContent = 'There is no 3D view for this'; note.hidden = false; return; }
+    face.hidden = !/^(clothes|file)/.test(spec.model); if (!view.spec || view.spec.model !== spec.model) { face.near = false; face.textContent = 'Face'; }
+    await view.set(spec);
+  });
+  all.show = (kind, fields) => { last = [kind, fields]; return show(); };
+  return all;
+}
+// What the page knows about a thing of the shop: an own one, or one inside the app.
+async function thingOf(key, entries) {
+  const [kind, id] = key.split('/'), e = entries.find(x => (x.kind === 'clothes' ? 'outfit' : x.kind) === kind && x.fields.id === id); if (e) return [e.kind, e.fields];
+  const l = (await Show.index()).looks[key];
+  if (kind === 'finish' && l) return ['finish', { ...l, id, pattern: Show.PATTERN[l.pattern], quality: ['rare', 'epic', 'legendary', 'mythic'][l.quality] }];
+  return (kind === 'sky' || kind === 'drop') && l ? [kind, l] : ['key', { key }];
+}
+const small3D = (key, entries) => {
+  const kind = key.split('/')[0], c = h('div.pic3');
+  if (kind === 'sky' || kind === 'drop') thingOf(key, entries).then(([, f]) => c.append(f.picture ? picture(f.picture) : h('i', { style: `background:linear-gradient(${f.main || '#345'}, ${f.accent || '#89a'})` }))).catch(() => {});
+  else { const s = Show.still(() => Show.specOfKey(key, entries)); s.addEventListener('none', () => c.classList.add('empty')); c.append(s); }
+  return c;
+};
+async function look3D(item, entries) {
+  const st = stage(entries), [kind, fields] = await thingOf(item.key, entries);
+  box(item.name, [st, h('p.soft', {}, 'Turn it with one finger. Two fingers make it larger.')], []);
+  st.show(kind, fields);
+}
+pages.look = async () => {
+  const [r, shop] = await Promise.all([api('entries'), api('shop')]), kind = select('outfit', Object.entries(KINDS)), q = text('', { placeholder: 'Search' }), place = h('div.cards.looks');
+  const show = () => place.replaceChildren(...shop.list.filter(i => i.key.startsWith(kind.value + '/') && i.name.toLowerCase().includes(q.value.toLowerCase())).map(i => h('button.card.tile2.pick', { onclick: run(() => look3D(i, r.list)) }, small3D(i.key, r.list), h('b', {}, i.name), h('div.line', {}, h('span.g' + i.quality, {}, GRADES[i.quality]), i.drawOnly ? h('span.soft', {}, 'Lucky Draw') : i.diamonds ? h('span.blue', {}, number(i.diamonds) + ' diamonds') : h('span.gold', {}, i.price ? number(i.price) + ' coins' : 'free')))));
+  const chips = h('div.chips.where', {}, Object.entries(KINDS).map(([k, t]) => h('button.small' + (k === kind.value ? '.main' : ''), { onclick: e => { kind.value = k; for (const b of chips.children) b.classList.toggle('main', b === e.currentTarget); show(); } }, t)));
+  q.addEventListener('input', show); show();
+  return [head('Look in 3D'), h('p.soft', {}, 'Everything exactly like in the game, with its light and effects. Touch one to turn it around.'), chips, h('div.card', {}, q), place];
+};
+
 // ------------------------------------------------------------------ skins and items
 const THINGS = {
   finish: { name: 'Skin for guns, clothes, cars …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'picture', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'draw_only'] },
@@ -303,11 +409,13 @@ pages.skins = async () => {
       return text(v[k], { maxlength: k === 'name' ? 24 : 32 });
     };
     for (const k of t.fields) inputs[k] = make(k);
-    const b = box(fresh ? 'New: ' + t.name : v.name, h('div.grid', {}, field('ID, never change it later', id), t.fields.map(k => field(LABELS[k], inputs[k]))), [!fresh && h('button.red', { onclick: run(async () => { if (!confirm('Delete it? Players who have it do not see it any more.')) return; await api('entry_delete', { file: e.file, kind: e.kind, entry: v.id }); b.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { const fields = {}; for (const k of t.fields) if (inputs[k].value !== '' && !(k === 'diamonds' && +inputs[k].value === 0)) fields[k] = inputs[k].value; await api('entry_save', { file: e.file || '', kind: e.kind, entry: id.value, fields }); b.close(); go(); }, 'Saved. Press Publish to send it out.') }, 'Save')]);
+    const st = stage(r.list), now = () => st.show(e.kind, { ...v, ...Object.fromEntries(t.fields.map(k => [k, inputs[k].value])) });
+    for (const k of t.fields) inputs[k].addEventListener(/^(name|price|diamonds|power|line\d|model|picture)$/.test(k) ? 'change' : 'input', now);
+    const b = box(fresh ? 'New: ' + t.name : v.name, h('div.with3d', {}, st, h('div.grid', {}, field('ID, never change it later', id), t.fields.map(k => field(LABELS[k], inputs[k])))), [!fresh && h('button.red', { onclick: run(async () => { if (!confirm('Delete it? Players who have it do not see it any more.')) return; await api('entry_delete', { file: e.file, kind: e.kind, entry: v.id }); b.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { const fields = {}; for (const k of t.fields) if (inputs[k].value !== '' && !(k === 'diamonds' && +inputs[k].value === 0)) fields[k] = inputs[k].value; await api('entry_save', { file: e.file || '', kind: e.kind, entry: id.value, fields }); b.close(); go(); }, 'Saved. Press Publish to send it out.') }, 'Save')]);
+    now();
   };
   const kind = select('finish', Object.entries(THINGS).map(([k, t]) => [k, t.name]));
-  const color = c => h('span', { style: `display:inline-block;width:16px;height:16px;border-radius:4px;margin-right:3px;vertical-align:middle;background:${/^#[0-9a-f]{6}$/i.test(c || '') ? c : 'transparent'}` });
-  return [head('Skins & items', kind, h('button.main', { onclick: () => edit({ kind: kind.value, fields: {} }, true) }, 'New')), h('p.soft', {}, 'These come to the phones with the next update. Prices and dates of everything, also of things inside the app, are under Shop prices.'), h('div.card', {}, table(['Name', 'Kind', 'Colors', '#Coins', '#Diamonds', 'File'], list.map(e => [e.fields.name, THINGS[e.kind].name.split(' for')[0], [color(e.fields.dark), color(e.fields.main), color(e.fields.light || e.fields.accent)], e.fields.diamonds ? '' : e.fields.price || '', e.fields.diamonds || '', h('span.soft', {}, e.file)]), n => edit(list[n])))];
+  return [head('Skins & items', kind, h('button.main', { onclick: () => edit({ kind: kind.value, fields: {} }, true) }, 'New')), h('p.soft', {}, 'These come to the phones with the next update. Prices and dates of everything, also of things inside the app, are under Shop prices.'), h('div.cards.looks', {}, list.map(e => h('button.card.tile2.pick', { onclick: () => edit(e) }, small3D((e.kind === 'clothes' ? 'outfit' : e.kind) + '/' + e.fields.id, r.list), h('b', {}, e.fields.name), h('div.line', {}, h('span.soft', {}, THINGS[e.kind].name.split(' for')[0]), +e.fields.diamonds ? h('span.blue', {}, number(e.fields.diamonds) + ' diamonds') : h('span.gold', {}, +e.fields.price ? number(e.fields.price) + ' coins' : 'free'))))), !list.length && h('div.card.soft', {}, 'No skins of your own yet. Make one in the Skin maker.')];
 };
 
 // ------------------------------------------------------------------ maps
@@ -395,10 +503,12 @@ pages.files = async () => {
   file.addEventListener('change', () => { const f = file.files[0]; if (!f) return; const n = f.name.toLowerCase().replace(/[^a-z0-9_.-]+/g, '-'); name.value = (n.endsWith('.glb') ? 'characters/' : n.endsWith('.png') ? 'pictures/' : 'maps/') + n; });
   const look = f => run(async () => {
     if (f.name.endsWith('.png')) return void box(f.name, h('img', { src: '/admin/file?name=' + encodeURIComponent(f.name), alt: f.name, style: 'max-width:100%;border-radius:8px' }));
+    if (f.name.endsWith('.glb')) { const st = stage([]); box(f.name, st, []); return void st.show('file', { path: f.name }); }
     if (!f.name.endsWith('.txt')) return;
     const t = h('textarea.code', { value: (await api('file', { name: f.name })).text }), b = box(f.name, t, h('button.main', { onclick: run(async () => { await api('file_save', { name: f.name, text: t.value }); b.close(); go(); }, 'Saved') }, 'Save'));
   });
   return [head('Files & update'), h('div.card', {}, h('h2', {}, 'Publish an update'), h('p.soft', {}, `Phones have update ${r.revision}${old.title ? ': ' + old.title : ''}. Changes to skins, maps and files reach the players when you publish. No new app is needed.`), h('div.grid', {}, field('Title', title), news.map((n, i) => field('News ' + (i + 1), n))), h('div.foot', {}, h('button.main', { onclick: run(async () => { const p = await api('publish', { title: title.value || 'New update', news: news.map(n => n.value) }); toast(`Update ${p.revision} is out`); go(); }) }, 'Publish now'))),
+    h('div.card', {}, h('h2', {}, 'Cloudflare'), r.cloud.url ? h('p', {}, h('b' + (r.cloud.there === r.cloud.all && !r.cloud.error ? '.green' : '.gold'), {}, `${r.cloud.there} of ${r.cloud.all} files`), ' come from Cloudflare. ', h('span.soft', {}, r.cloud.there < r.cloud.all ? 'After Publish, new files need some minutes. Until then they come from this server.' : r.cloud.url)) : h('p.soft', {}, 'Not connected: all files come from this server. To connect, run in Termux: bash ~/storage/downloads/vps-totoyo.sh cloudflare'), r.cloud.error && h('p.red-text', {}, r.cloud.error)),
     h('div.card', {}, h('h2', {}, 'Upload'), h('div.row', {}, field('PNG picture, GLB model or TXT', file), field('Name in the game', name), h('button.main', { onclick: run(async () => { if (!file.files[0]) throw new Error('Choose a file first'); await api('upload?name=' + encodeURIComponent(name.value), null, await file.files[0].arrayBuffer()); go(); }, 'Uploaded') }, 'Upload')), h('p.soft', {}, 'pictures/loading.png: loading screen. pictures/payment.png: QR code for top-ups. sky/NAME.png: sky. maps/NAME.png: picture of a map. characters/NAME.glb: 3D model.')),
     h('div.card', {}, table(['Name', '#Size', ''], r.list.map(f => [h('a', { href: '#files', onclick: look(f), style: 'color:#4ea8ff' }, f.name), Math.ceil(f.size / 1024) + ' KB', h('button.small', { onclick: run(async () => { if (!confirm(`Delete ${f.name}?`)) return; await api('file_delete', { name: f.name }); go(); }) }, 'Delete')])))];
 };
@@ -538,35 +648,6 @@ function colorsOf(image) {
   return { dark, main, light, accent: best[1][0] ? of(best[1]) : light };
 }
 const PATTERNS = { picture: 'My picture', paint: 'Paint', camo: 'Camo', tiger: 'Tiger', scales: 'Dragon scales', carbon: 'Carbon', metal: 'Metal', marble: 'Marble', galaxy: 'Galaxy', lava: 'Lava', circuit: 'Kbach lines', petals: 'Petals', ice: 'Ice' };
-// About how the pattern looks. The game draws it finer, with light.
-function pattern(g, w, h2, kind, c, image) {
-  let n = 7; const dice = () => (n = (n * 16807) % 2147483647) / 2147483647, many = (count, work) => { for (let i = 0; i < count; i++) work(dice() * w, dice() * h2, dice()); };
-  const base = g.createLinearGradient(0, 0, w, h2); base.addColorStop(0, blend(c.main, c.light, .25)); base.addColorStop(.6, c.main); base.addColorStop(1, c.dark); g.fillStyle = base; g.fillRect(0, 0, w, h2);
-  const blob = (x, y, r, color) => { g.fillStyle = color; g.beginPath(); for (let a = 0; a < 8; a++) { const q = r * (.6 + dice() * .7); g.lineTo(x + Math.cos(a * .785) * q * 1.4, y + Math.sin(a * .785) * q); } g.closePath(); g.fill(); };
-  const line = (color, width, points) => { g.strokeStyle = color; g.lineWidth = width; g.beginPath(); points.forEach(p => g.lineTo(...p)); g.stroke(); };
-  if (kind === 'picture' && image) g.drawImage(cover(image, w, h2), 0, 0);
-  if (kind === 'paint') { g.fillStyle = c.light; g.fillRect(0, h2 * .44, w, h2 * .05); }
-  if (kind === 'camo') { many(26, (x, y, r) => blob(x, y, 14 + r * 24, c.dark)); many(20, (x, y, r) => blob(x, y, 10 + r * 16, c.light)); }
-  if (kind === 'tiger') for (let x = -40; x < w + 40; x += 34) { g.fillStyle = c.dark; g.beginPath(); g.moveTo(x, 0); g.quadraticCurveTo(x + 40, h2 * .5, x + 6, h2); g.quadraticCurveTo(x + 58, h2 * .5, x + 18, 0); g.fill(); }
-  if (kind === 'scales') for (let y = h2 + 12, r = 0; y > -14; y -= 11, r++) for (let x = r % 2 * 11 - 11; x < w + 12; x += 22) { const s = g.createLinearGradient(0, y - 12, 0, y + 12); s.addColorStop(0, c.dark); s.addColorStop(1, c.main); g.fillStyle = s; g.beginPath(); g.arc(x, y, 12, 0, 7); g.fill(); g.strokeStyle = c.light; g.lineWidth = 1.6; g.beginPath(); g.arc(x, y, 11, .3, 2.84); g.stroke(); }
-  if (kind === 'carbon') for (let x = 0; x < w; x += 8) for (let y = 0; y < h2; y += 8) { g.fillStyle = (x + y) / 8 % 2 ? c.dark : c.main; g.fillRect(x, y, 8, 8); g.fillStyle = c.light + '33'; g.fillRect(x, y, (x + y) / 8 % 2 ? 8 : 2, (x + y) / 8 % 2 ? 2 : 8); }
-  if (kind === 'metal') for (let x = 0; x < w; x += 2) { g.fillStyle = (dice() > .5 ? c.light : c.dark) + '22'; g.fillRect(0, x * h2 / w, w, 1.5); }
-  if (kind === 'marble' || kind === 'lava') { g.fillStyle = kind === 'lava' ? c.dark : c.main; g.fillRect(0, 0, w, h2); many(26, (x, y, r) => { const p = [[x, y]]; for (let i = 0; i < 6; i++) p.push([x += 6 + dice() * 20, y += (dice() - .5) * 34]); if (kind === 'lava') line(c.main, 6, p); line(c.light, kind === 'lava' ? 2.2 : 1 + r, p); }); }
-  if (kind === 'galaxy') { g.fillStyle = c.dark; g.fillRect(0, 0, w, h2); many(9, (x, y, r) => { const s = g.createRadialGradient(x, y, 0, x, y, 40 + r * 60); s.addColorStop(0, (r > .5 ? c.main : c.light) + 'aa'); s.addColorStop(1, c.main + '00'); g.fillStyle = s; g.fillRect(0, 0, w, h2); }); many(90, (x, y, r) => { g.fillStyle = '#fff'; g.fillRect(x, y, r * 2.4, r * 2.4); }); }
-  if (kind === 'circuit') { g.fillStyle = c.dark; g.fillRect(0, 0, w, h2); many(34, (x, y) => { const X = Math.round(x / 14) * 14, Y = Math.round(y / 14) * 14; line(c.light, 2, [[X, Y], [X + 28, Y], [X + 42, Y + 14], [X + 70, Y + 14]]); g.fillStyle = c.light; g.beginPath(); g.arc(X, Y, 3.5, 0, 7); g.fill(); }); }
-  if (kind === 'petals') many(70, (x, y, r) => { g.save(); g.translate(x, y); g.rotate(r * 6); g.fillStyle = r > .5 ? c.light : c.dark; g.beginPath(); g.ellipse(0, 0, 9, 4.5, 0, 0, 7); g.fill(); g.restore(); });
-  if (kind === 'ice') many(40, (x, y, r) => { g.fillStyle = (r > .5 ? c.light : c.main) + 'bb'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 30 * dice(), y - 24); g.lineTo(x + 46, y + 20 * dice()); g.fill(); line(c.light, 1, [[x, y], [x + 40, y - 8]]); });
-}
-// A rifle of this page's own, cut out of the pattern.
-const RIFLE = 'M14 62h70l12-10h120l8-12h26v-10h34v10h18v10h96v6h66v10h-66v5h-80l-6 10H250l6 34 14 38h-34l-14-36-8-36h-26l-14 44h-30l10-46h-40L70 108H14z';
-function gun(kind, c, image) {
-  const v = canvasOf(520, 190), g = v.getContext('2d'), glow = g.createRadialGradient(260, 90, 10, 260, 90, 260);
-  glow.addColorStop(0, c.main + '88'); glow.addColorStop(1, c.dark + '00'); g.fillStyle = glow; g.fillRect(0, 0, 520, 190);
-  const shape = new Path2D(RIFLE); g.save(); g.translate(20, 6); g.save(); g.clip(shape); pattern(g, 480, 170, kind, c, image);
-  const light = g.createLinearGradient(0, 30, 0, 150); light.addColorStop(0, '#ffffff66'); light.addColorStop(.25, '#ffffff00'); light.addColorStop(1, '#00000088'); g.fillStyle = light; g.fillRect(0, 0, 480, 170); g.restore();
-  g.strokeStyle = blend(c.dark, '#000000', .4); g.lineWidth = 2.5; g.stroke(shape); g.restore();
-  return v;
-}
 const WORDS = [['Moon', 'Storm', 'Lotus', 'Naga', 'Royal', 'Shadow', 'Jade', 'Thunder', 'Phoenix', 'Mekong', 'Star', 'Frost', 'Ember', 'Angkor', 'Spirit'], ['Glory', 'Dream', 'Fang', 'Light', 'Silk', 'Crown', 'Soul', 'River', 'Song', 'Dance', 'Heart', 'Blade', 'Wing']];
 const pickOf = l => l[Math.floor(Math.random() * l.length)];
 const PRICES = { rare: 300, epic: 700, legendary: 1500, mythic: 3000 };
@@ -594,31 +675,35 @@ async function makeSkin({ name, quality, diamonds, drawOnly, kind, colors, size,
 }
 pages.maker = async () => {
   let image = null, accent = '#ffc040';
-  const file = upload('image/*'), show = h('div.shot.dark'), name = text('', { maxlength: 24, placeholder: 'like Moon Lotus' }), kind = select('scales', Object.entries(PATTERNS)), quality = select('legendary', GRADES.map(g => [g.toLowerCase(), g])), gems = num(0, { max: 99999 }), size = h('input', { type: 'range', min: 1, max: 40, step: 1, value: 14 }), metal = h('input', { type: 'range', min: 0, max: 1, step: .05, value: .5 }), dragon = check('Dragon of light around the gun', false), only = check('Only from the Lucky Draw', false);
+  const file = upload('image/*'), name = text('', { maxlength: 24, placeholder: 'like Moon Lotus' }), kind = select('scales', Object.entries(PATTERNS)), quality = select('legendary', GRADES.map(g => [g.toLowerCase(), g])), gems = num(0, { max: 99999 }), size = h('input', { type: 'range', min: 1, max: 40, step: 1, value: 14 }), metal = h('input', { type: 'range', min: 0, max: 1, step: .05, value: .5 }), dragon = check('Dragon of light around the gun', false), only = check('Only from the Lucky Draw', false);
   const c = { dark: colorField('#2a0a30'), main: colorField('#c23a8a'), light: colorField('#ffd27a') }, set = Object.fromEntries([['clothes', 'Clothes'], ['pack', 'Backpack'], ['blade', 'Blade'], ['hair', 'Hair'], ['drop', 'Drop style']].map(([k, t]) => [k, check(t, false)]));
   const colors = () => ({ dark: c.dark.value, main: c.main.value, light: c.light.value, accent });
-  const now = () => show.replaceChildren(gun(kind.value, colors(), image));
+  const st = stage([], { image: () => image, set: () => Object.fromEntries(Object.entries(set).map(([k, v]) => [k, v.input.checked])) });
+  const now = () => st.show('finish', { ...colors(), pattern: kind.value, size: size.value, metal: metal.value, dragon: dragon.input.checked ? 1 : 0, quality: quality.value });
   const take = v => { for (const k of ['dark', 'main', 'light']) c[k].value = v[k]; accent = v.accent; };
   for (const i of [kind, ...Object.values(c)]) i.addEventListener('input', () => { if (kind.value === 'picture') { size.value = 2; if (!image) toast('Now choose your picture'); } else if (+size.value < 4) size.value = 14; now(); });
+  for (const i of [size, metal, quality, dragon.input, ...Object.values(set).map(x => x.input)]) i.addEventListener('input', now);
   file.input.addEventListener('change', run(async () => { if (!file.input.files[0]) return; image = await readPicture(file.input.files[0]); take(colorsOf(image)); kind.value = 'picture'; size.value = 2; if (!name.value) name.value = pickOf(WORDS[0]) + ' ' + pickOf(WORDS[1]); now(); }, 'Colors taken from your picture'));
   const random = () => { const H = Math.random() * 360, near = pickOf([30, 150, 180, 210, 330]); take({ dark: hsl(H, .7, .1 + Math.random() * .08), main: hsl(H, .75, .4 + Math.random() * .15), light: hsl((H + near) % 360, .9, .74), accent: hsl((H + near) % 360, .85, .6) }); kind.value = pickOf(Object.keys(PATTERNS).slice(1)); size.value = 8 + Math.floor(Math.random() * 18); metal.value = (.3 + Math.random() * .6).toFixed(2); name.value = pickOf(WORDS[0]) + ' ' + pickOf(WORDS[1]); now(); };
   now();
   return [head('Skin maker', h('button', { onclick: random }, '🎲 Surprise me')), h('p.soft', {}, 'Choose a picture, or play with colors and a pattern. The skin fits on all guns, clothes and turtles.'),
-    h('div.two', {}, h('div.card', {}, show, h('p.soft', {}, 'About like this. In the game it is finer and has real light.'), file), h('div.card', {}, h('div.grid', {}, field('Name', name), field('Pattern', kind), field('Grade', quality), field('Price in diamonds (0: coins)', gems)), h('div.colors', {}, field('Dark', c.dark), field('Main', c.main), field('Light', c.light)), h('div.grid', {}, field('Small or fine pattern', size), field('Cloth or metal', metal)), dragon, only,
+    h('div.two', {}, h('div.card', {}, st, h('p.soft', {}, 'Exactly like in the game. Turn it with a finger, and look at it on all things.'), file), h('div.card', {}, h('div.grid', {}, field('Name', name), field('Pattern', kind), field('Grade', quality), field('Price in diamonds (0: coins)', gems)), h('div.colors', {}, field('Dark', c.dark), field('Main', c.main), field('Light', c.light)), h('div.grid', {}, field('Small or fine pattern', size), field('Cloth or metal', metal)), dragon, only,
       h('h2', {}, 'Make a set: add things in the same colors'), h('div.chips', {}, Object.values(set)), h('div.foot', {}, h('button.main', { onclick: run(async () => { const done = await makeSkin({ name: name.value, quality: quality.value, diamonds: +gems.value, drawOnly: only.input.checked, kind: kind.value, colors: colors(), size: +size.value, metal: +metal.value, dragon: dragon.input.checked, image, set: Object.fromEntries(Object.entries(set).map(([k, v]) => [k, v.input.checked])) }); toast(done.join(', ') + ': ready. Press Publish.'); name.value = ''; }) }, 'Make it'))))];
 };
 
 // ------------------------------------------------------------------ zip: everything inside finds its place by itself
-async function unzip(file) {
+// want: takes only the files with these names.
+async function unzip(file, want) {
   const d = new DataView(await file.arrayBuffer()), bytes = new Uint8Array(d.buffer), out = []; let end = d.byteLength - 22;
   while (end >= 0 && d.getUint32(end, true) !== 0x06054b50) end--;
   if (end < 0) throw new Error('This is no zip file');
   const count = d.getUint16(end + 10, true); let at = d.getUint32(end + 16, true), sum = 0;
-  if (count > 400) throw new Error('More than 400 files in the zip');
+  if (!want && count > 400) throw new Error('More than 400 files in the zip');
   for (let i = 0; i < count; i++) {
     if (at + 46 > d.byteLength || d.getUint32(at, true) !== 0x02014b50) throw new Error('The zip is damaged');
     const flags = d.getUint16(at + 8, true), way = d.getUint16(at + 10, true), size = d.getUint32(at + 20, true), whole = d.getUint32(at + 24, true), a = d.getUint16(at + 28, true), b = d.getUint16(at + 30, true), e = d.getUint16(at + 32, true), start = d.getUint32(at + 42, true), name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + a));
     at += 46 + a + b + e;
+    if (want && !want(name)) continue;
     if (name.endsWith('/') || /(^|\/)(\.|__MACOSX)/.test(name)) continue;
     if (flags & 1) throw new Error('The zip has a password. Make one without it.');
     if (whole > 64 << 20 || (sum += whole) > 256 << 20) throw new Error('Too large: one file up to 64 MB, all together up to 256 MB');
@@ -636,6 +721,91 @@ async function unzip(file) {
   }
   return out;
 }
+// Reads the list of facts inside an APK: which app it is and which version. It is XML in Android's own packed form.
+function aboutApk(data) {
+  const d = new DataView(data.buffer, data.byteOffset, data.byteLength), out = {}, strings = [];
+  if (data.length < 8 || d.getUint16(0, true) !== 3) throw new Error('This APK cannot be read');
+  for (let at = 8; at + 8 <= data.length;) {
+    const kind = d.getUint16(at, true), head = d.getUint16(at + 2, true), size = d.getUint32(at + 4, true);
+    if (size < 8 || at + size > data.length) break;
+    if (kind === 1) {
+      const count = d.getUint32(at + 8, true), utf8 = d.getUint32(at + 16, true) & 256, start = at + d.getUint32(at + 20, true);
+      for (let i = 0; i < count; i++) {
+        let p = start + d.getUint32(at + head + i * 4, true), n;
+        if (utf8) {
+          p += data[p] & 128 ? 2 : 1; n = data[p++]; if (n & 128) n = (n & 127) << 8 | data[p++];
+          strings.push(new TextDecoder().decode(data.subarray(p, p + n)));
+        } else {
+          n = d.getUint16(p, true); p += 2; if (n & 32768) { n = (n & 32767) << 16 | d.getUint16(p, true); p += 2; }
+          strings.push(new TextDecoder('utf-16le').decode(data.subarray(p, p + n * 2)));
+        }
+      }
+    } else if (kind === 0x102) {
+      const body = at + head, first = body + d.getUint16(body + 8, true), step = d.getUint16(body + 10, true), count = d.getUint16(body + 12, true);
+      if (strings[d.getUint32(body + 4, true)] !== 'manifest') break;
+      for (let i = 0; i < count; i++) {
+        const a = first + i * step, name = strings[d.getUint32(a + 4, true)], type = data[a + 15], value = d.getUint32(a + 16, true);
+        out[name] = type === 3 ? strings[value] : value;
+      }
+      break;
+    }
+    at += size;
+  }
+  if (!out.package || !out.versionCode) throw new Error('This APK cannot be read');
+  return { package: String(out.package), code: Number(out.versionCode), name: String(out.versionName ?? out.versionCode) };
+}
+// Takes an APK, or the zip from GitHub with an APK in it.
+async function readApk(file) {
+  if (/\.aab$/i.test(file.name)) throw new Error('This AAB file is for Google Play. Here you need the APK.');
+  let apk = file;
+  if (!/\.apk$/i.test(file.name)) {
+    const inside = await unzip(file, n => /\.(apk|aab)$/i.test(n)), found = inside.find(f => /\.apk$/i.test(f.name));
+    if (!found) throw new Error(inside.length ? 'This AAB file is for Google Play. Here you need the APK.' : 'There is no APK in this file');
+    apk = new Blob([found.data]);
+  }
+  if (apk.size > 64 << 20) throw new Error('The APK is larger than 64 MB');
+  const [m] = await unzip(apk, n => n === 'AndroidManifest.xml');
+  if (!m) throw new Error('This is no APK');
+  return { ...aboutApk(m.data), data: apk };
+}
+// Like fetch, but it tells how much has gone out.
+const sendFile = (address, data, step) => new Promise((good, bad) => {
+  const r = new XMLHttpRequest(); r.open('POST', '/admin/api/' + address); r.setRequestHeader('x-totoyo', '1');
+  r.upload.onprogress = e => step(e.loaded, e.total || data.size); r.onerror = () => bad(new Error('The connection stopped'));
+  r.onload = () => { let j = {}; try { j = JSON.parse(r.responseText); } catch { j = { error: r.status === 413 ? 'The web server does not take files of this size' : 'The server gave a strange answer' }; } if (r.status === 401) { login(); return bad(new Error('Please log in again')); } r.status === 200 ? good(j) : bad(new Error(j.error || 'Error ' + r.status)); };
+  r.send(data);
+});
+pages.apk = async () => {
+  const r = await api('apps'), all = Object.entries(r.list), kind = p => p.endsWith('.debug') ? 'Test app (debug)' : p === 'com.totoyo.game' ? 'The game (release)' : p;
+  const newsBox = list => h('textarea', { rows: 4, maxlength: 250, placeholder: 'One line for each thing that is new, up to 4' , value: (list || []).join('\n') }), newsOf = t => t.value.split('\n').map(x => x.trim()).filter(Boolean).slice(0, 4);
+  const file = upload('.apk,.zip,.aab,application/vnd.android.package-archive,application/zip'), place = h('div'); let apk = null;
+  file.input.addEventListener('change', run(async () => {
+    if (!file.input.files[0]) return;
+    apk = await readApk(file.input.files[0]);
+    const old = r.list[apk.package], news = newsBox(), must = check('Everybody must update: the old version cannot play any more', false), bar = h('i'), count = h('span', {}, ''), track = h('div.send', { hidden: true }, h('div.track', {}, bar), count), b = h('button.main', {}, 'Send to all phones');
+    const work = async anyway => {
+      track.hidden = false;
+      const step = (n, of) => { const p = Math.min(100, Math.floor(n / of * 100)); bar.style.width = p + '%'; count.textContent = `${p}%   ${size(n)} / ${size(of)}`; };
+      step(0, apk.data.size);
+      try { await sendFile(`app_upload?package=${encodeURIComponent(apk.package)}&code=${apk.code}&name=${encodeURIComponent(apk.name)}${anyway ? '&anyway=1' : ''}`, apk.data, step); }
+      catch (x) { track.hidden = true; if (!anyway && /^(OTHER KEY|OLDER):/.test(x.message)) { if (confirm(x.message + '\n\nPut it here anyway?')) return work(true); return false; } throw x; }
+      await api('app_save', { package: apk.package, on: true, must: must.input.checked, news: newsOf(news) });
+      return true;
+    };
+    b.addEventListener('click', run(async () => { if (newsOf(news).some(l => /[^ -~]/.test(l))) throw new Error('The game can only show English letters'); if (await work()) { toast(`Version ${apk.name} is out`); go(); } }));
+    place.replaceChildren(h('div.version', {}, sign('phone'), h('div', {}, h('b', {}, `Version ${apk.name}`), h('small.soft', {}, `${kind(apk.package)}, build ${apk.code}, ${size(apk.data.size)}`), old && h('small' + (apk.code > old.code ? '.green' : '.gold'), {}, apk.code > old.code ? `Newer than build ${old.code}` : `Build ${old.code} is here already: phones only take a higher number`))), field('What is new', news), must, track, h('div.foot', {}, b));
+  }));
+  const card = ([name, a]) => {
+    const news = newsBox(a.news), on = check('Phones get this version', a.on), must = check('Everybody must update', a.must), link = `${location.origin}/app/${a.sum}.apk`;
+    return h('div.card', {}, h('div.version', {}, sign('phone'), h('div', {}, h('b', {}, `${kind(name)}: ${a.name}`), h('small.soft', {}, `Build ${a.code}, ${size(a.size)}, ${when(a.at)}`), h('small' + (a.on ? '.green' : '.soft'), {}, a.on ? a.must ? 'Out. Everybody must update.' : 'Out. Older phones see the update screen.' : 'Off: no phone gets it.'))),
+      field('What is new', news), on, must, h('p.soft', {}, 'Signing key: ', h('code', {}, a.key.slice(0, 16)), '. The next APK needs the same one.'),
+      h('div.foot', {}, h('button', { onclick: run(async () => { if (!confirm(`Delete version ${a.name} from the server?`)) return; await api('app_delete', { package: name }); go(); }) }, 'Delete'), a.on && h('button', { onclick: run(async () => { await navigator.clipboard.writeText(link); }, 'Link copied') }, 'Copy link'), h('button.main', { onclick: run(async () => { await api('app_save', { package: name, on: on.input.checked, must: must.input.checked, news: newsOf(news) }); go(); }, 'Saved') }, 'Save')));
+  };
+  const first = `${location.origin}/app/ToToYo.apk`, live = all.some(([, a]) => a.on);
+  return [head('App update'), h('div.card', {}, h('h2', {}, 'Put a new version here'), h('p.soft', {}, 'Choose the file from GitHub Actions: ToToYo-release-apk.zip, or the APK in it. Players see the update screen in the game, download it there and install it.'), file, place), all.map(card),
+    live && h('div.card', {}, h('h2', {}, 'Link for new players'), h('p', {}, h('a', { href: first, style: 'color:#4ea8ff;word-break:break-all' }, first)), h('p.soft', {}, 'This link always gives the newest version.')),
+    h('div.card', {}, h('h2', {}, 'Google Play'), h('p.soft', {}, 'Players who have the game from Google Play get updates from there, in the same screen. Upload ToToYo-play-aab in the Play Console, not here.'))];
+};
 // What a 3D model has inside, so that nothing goes out that cannot work.
 function aboutModel(data) {
   const d = new DataView(data.buffer, data.byteOffset, data.byteLength);
@@ -685,7 +855,10 @@ pages.zip = async () => {
       const pic = j.kind === 'picture' ? cover(j.image, 96, 96) : sign({ model: 'players', map: 'maps', code: 'skins' }[j.kind]);
       let more = h('small.soft', {}, j.kind === 'code' ? THINGS[j.entry.kind].name + (j.part ? ', with ' + j.part.file.split('/').at(-1) : '') : j.kind === 'map' ? 'Map' : j.note);
       if (j.kind === 'picture') { more = select(j.job, Object.entries(JOBS)); more.addEventListener('change', () => { j.job = more.value; }); }
-      if (j.kind === 'model') { const who = select(j.woman ? 'woman' : 'man', [['man', 'Clothes for the man'], ['woman', 'Clothes for the woman'], ['no', 'Leave it out']]); who.addEventListener('change', () => { j.woman = who.value === 'woman'; j.off = who.value === 'no'; }); more = [who, h('small.soft', {}, j.note)]; }
+      const see = (kind, f, more2) => h('button.small', { onclick: () => { const st = stage(jobs.filter(x => x.kind === 'code').map(x => x.entry), more2); box(j.name, st, []); st.show(kind, f()); } }, 'Look in 3D');
+      if (j.kind === 'code' && !(j.entry.kind === 'sky' && j.part)) more = [more, see(j.entry.kind, () => j.entry.fields, { image: () => j.part?.image })];
+      if (j.kind === 'picture') more = [more, see('finish', () => ({ ...colorsOf(j.image), pattern: j.job === 'colors' ? 'scales' : 'picture', size: j.job === 'colors' ? 16 : 2, metal: .5, quality: 'legendary' }), { image: () => j.image })];
+      if (j.kind === 'model') { const who = select(j.woman ? 'woman' : 'man', [['man', 'Clothes for the man'], ['woman', 'Clothes for the woman'], ['no', 'Leave it out']]); who.addEventListener('change', () => { j.woman = who.value === 'woman'; j.off = who.value === 'no'; }); more = [who, see('file', () => ({ name: j.file, data: j.data })), h('small.soft', {}, j.note)]; }
       return h('div.found', {}, h('div.pic', {}, pic), h('div', {}, j.kind === 'code' || j.kind === 'map' ? h('b', {}, j.name) : name, more));
     };
     const work = run(async e => {

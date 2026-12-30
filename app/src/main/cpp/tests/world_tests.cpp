@@ -452,6 +452,28 @@ void botsFindTheirWay(const WorldMap& world) {
     CHECK(!navigation.isOpen(345.0f, 0.0f));
 }
 
+// Every match has its zone somewhere else, and nobody starts outside.
+void zoneIsSomewhereElse(const WorldMap& world) {
+    int west = 0;
+    int north = 0;
+    int far = 0;
+    constexpr int kMatches = 200;
+    for (uint32_t seed = 1; seed <= kMatches; ++seed) {
+        SafeZone zone;
+        zone.start(world, seed * 7919u);
+        for (int i = 0; i < 16; ++i) {
+            const float a = static_cast<float>(i) * 0.3927f;
+            CHECK(zone.now().outside({std::cos(a) * 400.0f * world.scale(), 0.0f, std::sin(a) * 400.0f * world.scale()}) < 0.0f);
+        }
+        west += zone.next().x < 0.0f ? 1 : 0;
+        north += zone.next().z < 0.0f ? 1 : 0;
+        far += std::hypot(zone.next().x, zone.next().z) > 100.0f * world.scale() ? 1 : 0;
+    }
+    std::printf("zone: %d west, %d north, %d far from the middle, of %d\n", west, north, far, kMatches);
+    CHECK(west > 60 && west < 140 && north > 60 && north < 140);
+    CHECK(far > 120);
+}
+
 void zoneGetsSmaller(const WorldMap& world) {
     for (uint32_t seed = 1; seed < 30; ++seed) {
         SafeZone zone;
@@ -793,6 +815,7 @@ int main(int argc, char** argv) {
     fingersWorkTogether();
     botsFindTheirWay(world);
     zoneGetsSmaller(world);
+    zoneIsSomewhereElse(world);
     waitingIslandIsReady();
     vehiclesDrive(world);
     riverCutsTheIsland(world);

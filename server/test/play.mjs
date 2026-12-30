@@ -238,6 +238,28 @@ const whole = await (await fetch(`${base}/content/files/${sum}.bin`)).text();
 const rest = await fetch(`${base}/content/files/${sum}.bin`, { headers: { range: 'bytes=5-' } });
 check('download', whole.length === +size && rest.status === 206 && (await rest.text()) === whole.slice(5));
 await admin('entry_delete', { file: 'catalog-admin.txt', kind: 'finish', entry: 'testskin' + tag });
+// A new version of the app: a small file that is signed like an APK.
+const le = (n, bytes) => { const b = Buffer.alloc(bytes); b.writeUIntLE(n, 0, Math.min(bytes, 6)); return b; }, long = b => Buffer.concat([le(b.length, 4), b]);
+const apkOf = (key, inside) => {
+  const value = long(long(long(Buffer.concat([long(long(Buffer.from('digest'))), long(long(Buffer.from(key))), long(Buffer.alloc(0))])))), pairs = Buffer.concat([le(value.length + 4, 8), le(0x7109871a, 4), value]), size = le(pairs.length + 24, 8);
+  const all = Buffer.concat([Buffer.from('PK\x03\x04'), Buffer.from(inside), size, pairs, size, Buffer.from('APK Sig Block 42')]);
+  return Buffer.concat([all, Buffer.from('PK\x05\x06'), Buffer.alloc(12), le(all.length, 4), Buffer.alloc(2)]);
+};
+const sendApk = (code, data, more = '') => fetch(`${base}/admin/api/app_upload?package=com.totoyo.test${tag}&code=${code}&name=9.9.${code}${more}`, { method: 'POST', headers: { 'x-totoyo': '1', cookie }, body: data }).then(r => r.status);
+const app = 'com.totoyo.test' + tag, phoneSees = () => fetch(`${base}/app/${app}.txt`);
+check('app needs an admin', (await fetch(`${base}/admin/api/app_upload?package=${app}&code=1`, { method: 'POST', headers: { 'x-totoyo': '1' }, body: 'x' })).status === 401);
+check('app without a signature', (await sendApk(5, Buffer.from('PK\x03\x04 nothing'))) === 400);
+const apk = apkOf('key one', 'version five ' + tag);
+check('app upload', (await sendApk(5, apk)) === 200 && (await phoneSees()).status === 404);
+check('app goes out', (await admin('app_save', { package: app, on: true, must: false, news: ['Faster', 'New island'] })).code === 200);
+const about = await (await phoneSees()).text(), appSum = about.match(/^sum=(\w{64})$/m)[1];
+check('app facts', about.includes('code=5\n') && about.includes(`size=${apk.length}\n`) && about.includes('oldest=0\n') && about.includes('news=New island\n'));
+const appFile = await fetch(`${base}/app/${appSum}.apk`), appRest = await fetch(`${base}/app/${appSum}.apk`, { headers: { range: 'bytes=9-' } });
+check('app download', Buffer.from(await appFile.arrayBuffer()).equals(apk) && appRest.status === 206 && Buffer.from(await appRest.arrayBuffer()).equals(apk.subarray(9)));
+check('app with another key', (await sendApk(6, apkOf('key two', 'x'))) === 400 && (await sendApk(4, apkOf('key one', 'x'))) === 400 && (await (await phoneSees()).text()) === about);
+check('app list is closed', (await fetch(`${base}/app/apps.json`)).status === 404 && (await fetch(`${base}/app/..%2Fapps.json`)).status === 404);
+await admin('app_delete', { package: app });
+check('app is gone', (await phoneSees()).status === 404 && (await fetch(`${base}/app/${appSum}.apk`)).status === 404);
 // Ban, new login, second phone.
 const c = await phone();
 const [gone, back] = await Promise.all([a.closed, c.ask('resume', { token: hello.token }, 'in', 'out')]);

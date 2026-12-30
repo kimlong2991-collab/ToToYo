@@ -4,8 +4,10 @@
 #include <game-activity/GameActivity.h>
 #include <time.h>
 
+#include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <string>
 #include <utility>
 
 #include "core/log.h"
@@ -20,6 +22,8 @@ std::atomic<int> downloadState{0};
 std::atomic<int64_t> downloadDone{0};
 std::atomic<int64_t> downloadTotal{0};
 std::atomic<int> downloadRevision{0};
+std::mutex appLock;
+AppUpdate appNow;
 std::atomic<int> netState{0};
 std::atomic<int> netPing{0};
 std::atomic<int> micAnswer{0};  // 1 yes, 2 no
@@ -73,6 +77,11 @@ DownloadStatus AndroidHost::downloadStatus() const {
             downloadTotal.load(), downloadRevision.load()};
 }
 
+AppUpdate AndroidHost::appUpdate() const {
+    const std::lock_guard<std::mutex> guard(appLock);
+    return appNow;
+}
+
 bool AndroidHost::forget() const {
     // A Java error left in place would crash the next call.
     if (env_->ExceptionCheck() == JNI_FALSE) {
@@ -106,6 +115,22 @@ void AndroidHost::pauseDownload() {
 
 void AndroidHost::lookForUpdate() {
     call("lookForUpdate");
+}
+
+void AndroidHost::lookForApp() {
+    call("lookForApp");
+}
+
+void AndroidHost::startApp() {
+    call("startApp");
+}
+
+void AndroidHost::pauseApp() {
+    call("pauseApp");
+}
+
+void AndroidHost::installApp() {
+    call("installApp");
 }
 
 bool AndroidHost::ask(const char* method) const {
@@ -267,6 +292,31 @@ extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onDownloadSt
     totoyo::downloadDone.store(done);
     totoyo::downloadTotal.store(total);
     totoyo::downloadState.store(state);
+}
+
+extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onAppUpdate(
+    JNIEnv* env, jobject, jint state, jlong done, jlong total, jbyteArray text) {
+    std::string all(static_cast<std::size_t>(env->GetArrayLength(text)), '\0');
+    env->GetByteArrayRegion(text, 0, static_cast<jsize>(all.size()), reinterpret_cast<jbyte*>(all.data()));
+    std::vector<std::string> lines;
+    std::size_t from = 0;
+    while (from < all.size()) {
+        const std::size_t end = std::min(all.find('\n', from), all.size());
+        lines.push_back(all.substr(from, end - from));
+        from = end + 1;
+    }
+    lines.resize(std::max<std::size_t>(lines.size(), 4));
+    totoyo::AppUpdate now;
+    now.state = static_cast<totoyo::AppUpdate::State>(state);
+    now.done = done;
+    now.total = total;
+    now.version = lines[0];
+    now.must = lines[1] == "1";
+    now.store = lines[2] == "1";
+    now.problem = lines[3];
+    now.news.assign(lines.begin() + 4, lines.end());
+    const std::lock_guard<std::mutex> guard(totoyo::appLock);
+    totoyo::appNow = std::move(now);
 }
 
 extern "C" JNIEXPORT void JNICALL Java_com_totoyo_game_MainActivity_onMicrophoneAnswer(JNIEnv*, jobject, jboolean allowed) {

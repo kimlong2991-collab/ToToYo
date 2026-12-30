@@ -207,15 +207,20 @@ void Game::drawModeCard(Ui& ui) {
     // The island of the next match. A touch goes on to the next one.
     const Rect picture{card.x + 12.0f, card.y + 12.0f, card.w - 24.0f, 124.0f};
     const std::vector<MapPlan>& maps = content_.maps();
-    const MapPlan& map = chosenMap();
+    const bool any = maps.size() > 1 && save_.map == kAnyMap;
+    if (!finding_ && !matchmaking_.searching()) {
+        rollMap();
+    }
+    const MapPlan& map = any ? maps[static_cast<std::size_t>(seconds_ / 1.6f) % maps.size()] : chosenMap();
     drawMapPicture(ui, map, picture);
     draw.panel(picture, {Color{4, 10, 34, 165}, Color{4, 10, 34, 0}, colors::kWhite.withAlpha(0.35f), 2.0f, 4.0f, 0.0f});
     ui.title("BATTLE ROYALE", picture.x + 18.0f, picture.y + 30.0f, 27.0f, colors::kWhite, Align::kLeft);
-    ui.title(map.name, picture.x + 18.0f, picture.y + 64.0f, 23.0f, colors::kGoldLight, Align::kLeft);
+    ui.title(any ? std::string("Random map") : map.name, picture.x + 18.0f, picture.y + 64.0f, 23.0f, colors::kGoldLight, Align::kLeft);
     drawCrowd(ui, picture.right() - 12.0f, picture.y + 62.0f, 20.0f);
     if (maps.size() > 1) {
-        const auto at = static_cast<std::size_t>(&map - maps.data());
-        for (std::size_t i = 0; i < std::min<std::size_t>(maps.size(), 8); ++i) {
+        // After the last map comes: any of them.
+        const std::size_t at = any ? maps.size() : static_cast<std::size_t>(&map - maps.data());
+        for (std::size_t i = 0; i < std::min<std::size_t>(maps.size() + 1, 8); ++i) {
             const Color dot = i == at ? colors::kGold : colors::kWhite.withAlpha(0.45f);
             draw.panel({picture.x + 20.0f + 22.0f * static_cast<float>(i), picture.bottom() - 20.0f, i == at ? 16.0f : 9.0f, 8.0f}, {dot, dot, {}, 0.0f, 4.0f, 0.0f});
         }
@@ -227,7 +232,7 @@ void Game::drawModeCard(Ui& ui) {
         }
         if (ui.touch("change map", picture).clicked) {
             markSeen("map/");
-            save_.map = maps[(at + 1) % maps.size()].id;
+            save_.map = at + 1 == maps.size() ? std::string(kAnyMap) : maps[any ? 0 : at + 1].id;
             store();
             mixer_.play(Sound::kClick);
         }
@@ -347,8 +352,8 @@ void Game::drawLobby(Ui& ui) {
     if (round("lobby settings", Icon::kGear, false)) {
         openPopup(Popup::kSettings);
     }
-    if (round("lobby data", Icon::kDownload, host_.downloadStatus().state == DownloadStatus::State::kIdle && host_.downloadStatus().total > 0)) {
-        openPopup(Popup::kGameData);
+    if (round("lobby data", Icon::kDownload, app_.state != AppUpdate::State::kNone || (host_.downloadStatus().state == DownloadStatus::State::kIdle && host_.downloadStatus().total > 0))) {
+        openUpdate();
     }
     if (round("lobby credits", Icon::kInfo, false)) {
         openPopup(Popup::kCredits);

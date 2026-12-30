@@ -20,13 +20,14 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * Thin host: a full-screen window, the Back button and the download of new content.
+ * Thin host: a full-screen window, the Back button, the download of new content and of new versions of the app.
  * All game code is C++ in libtotoyo.so.
  */
 @Keep
 class MainActivity : GameActivity() {
 
     private lateinit var downloader: ContentDownloader
+    private lateinit var updater: AppUpdater
     private val online = OnlineSocket(::onNetMessage, ::onNetState)
 
     // Voice chat. The question appears only when the player turns the microphone on.
@@ -37,6 +38,7 @@ class MainActivity : GameActivity() {
     // C++ functions, in android_host.cpp.
     private external fun onBackPress()
     private external fun onDownloadStatus(state: Int, done: Long, total: Long, revision: Int)
+    private external fun onAppUpdate(state: Int, done: Long, total: Long, text: ByteArray)
     private external fun onScreenRate(rate: Int)
     private external fun onNetMessage(message: ByteArray)
     private external fun onNetState(state: Int, ping: Int)
@@ -50,17 +52,18 @@ class MainActivity : GameActivity() {
         onScreenRate(screenModes().maxOfOrNull { it.refreshRate }?.roundToInt() ?: 60)
 
         // The address of the own game server. All data and the online game come from there.
-        val server = assets.open("server.txt").bufferedReader().use { it.readText().trim() }
-        online.setHost(server.ifEmpty { null })
+        val servers = listOf(assets.open("server.txt").bufferedReader().use { it.readText().trim() })
+        online.setHosts(servers)
 
         // The game reads the status at its start, so look before it runs.
         downloader = ContentDownloader(
             folder = File(filesDir, "content"),
-            url = "https://$server/content",
+            url = "https://${servers.first()}/content",
             onStatus = ::onDownloadStatus,
             needed = assets.open("needed.txt").bufferedReader().useLines { lines -> lines.map(String::trim).filter(String::isNotEmpty).toSet() },
         )
         downloader.refresh()
+        updater = makeUpdater(this, servers, ::onAppUpdate)
         // From versions before 0.14.0.
         Thread { File(filesDir, "gamedata").deleteRecursively() }.start()
 
@@ -76,6 +79,11 @@ class MainActivity : GameActivity() {
         online.start()
     }
 
+    override fun onResume() {
+        super.onResume()
+        updater.resumed()
+    }
+
     // In the background the player is offline, and the phone can rest.
     override fun onStop() {
         online.stop()
@@ -84,6 +92,7 @@ class MainActivity : GameActivity() {
 
     override fun onDestroy() {
         downloader.pause()
+        updater.close()
         super.onDestroy()
     }
 
@@ -96,7 +105,7 @@ class MainActivity : GameActivity() {
         window.decorView.postDelayed(::hideSystemBars, 2_500)
     }
 
-    // The next eight are called by C++ on the game thread.
+    // The next ones are called by C++ on the game thread.
 
     @Keep
     fun startDownload() = downloader.start()
@@ -106,6 +115,18 @@ class MainActivity : GameActivity() {
 
     @Keep
     fun lookForUpdate() = downloader.look()
+
+    @Keep
+    fun lookForApp() = updater.look()
+
+    @Keep
+    fun startApp() = updater.start()
+
+    @Keep
+    fun pauseApp() = updater.pause()
+
+    @Keep
+    fun installApp() = updater.install()
 
     @Keep
     fun sendNet(message: ByteArray) {

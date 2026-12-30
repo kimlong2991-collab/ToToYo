@@ -164,6 +164,7 @@ void Match::happened(const NetEvent& e) {
                 bots_.dance(static_cast<std::size_t>(who - 1), std::min(e.amount, static_cast<int>(kDanceCount)) - 1, 0.0f, 9.0f);
             }
             break;
+        case NetEvent::kMark: takeTarget(e); break;
         case NetEvent::kChat:
             if (talk_ != nullptr) {
                 talk_->hear(e.a, e.flags != 0, e.text);

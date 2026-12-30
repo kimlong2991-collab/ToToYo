@@ -5,11 +5,14 @@ kotlin = "2.3.0"
 appcompat = "1.7.1"
 core = "1.16.0"
 gamesActivity = "4.4.0"
+playAppUpdate = "2.1.0"
 
 [libraries]
 androidx-appcompat = { module = "androidx.appcompat:appcompat", version.ref = "appcompat" }
 androidx-core = { module = "androidx.core:core-ktx", version.ref = "core" }
 androidx-games-activity = { module = "androidx.games:games-activity", version.ref = "gamesActivity" }
+# Only in the version for Google Play. It is free, but not open source.
+play-app-update = { module = "com.google.android.play:app-update", version.ref = "playAppUpdate" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

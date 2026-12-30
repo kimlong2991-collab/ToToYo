@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Installs or updates the ToToYo server on a VPS with Debian 12+ or Ubuntu 22.04+. Run it as root:
-#   bash install.sh play.example.com        your own domain, its A record must point to this VPS
-#   bash install.sh auto                    without a domain: uses the free name <ip>.sslip.io
+#   bash install.sh auto                    the domain from last time, at first totoyo.kz.ci
+#   bash install.sh play.example.com        another domain, its A record must point to this VPS
 #   bash install.sh password                a new password for an admin
 #   bash install.sh backup                  a backup right now
+#   bash install.sh cloudflare              game files on Cloudflare, free plan (cloudflare-off: back to this server)
 #   bash install.sh remove                  removes the program, keeps the players
 # Run it again with a newer zip to update. Players and settings stay.
 set -euo pipefail
@@ -51,11 +52,66 @@ backup() {
   echo "Backup: $to"
 }
 
+# After every Publish the new files go to Cloudflare. The timer is for days when the net was away.
+cloud_units() {
+  cat > /etc/systemd/system/totoyo-cloudflare.service <<EOF
+[Unit]
+Description=Game files of ToToYo to Cloudflare
+After=network-online.target
+[Service]
+Type=oneshot
+Environment=TOTOYO_HOME=$HOME_DIR
+ExecStart=/usr/bin/python3 -I $HOME_DIR/cloudflare/cloudflare.py sync
+TimeoutStartSec=1800
+Nice=10
+ProtectSystem=strict
+ReadWritePaths=$HOME_DIR/cloudflare
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+EOF
+  cat > /etc/systemd/system/totoyo-cloudflare.path <<EOF
+[Unit]
+Description=Watches the published update of ToToYo
+[Path]
+PathChanged=$DATA/published/content-1.txt
+[Install]
+WantedBy=multi-user.target
+EOF
+  cat > /etc/systemd/system/totoyo-cloudflare.timer <<EOF
+[Unit]
+Description=Game files of ToToYo to Cloudflare
+[Timer]
+OnBootSec=3min
+OnUnitInactiveSec=15min
+[Install]
+WantedBy=timers.target
+EOF
+  systemctl daemon-reload
+  systemctl enable totoyo-cloudflare.path totoyo-cloudflare.timer >/dev/null 2>&1
+  systemctl restart totoyo-cloudflare.path totoyo-cloudflare.timer
+}
+cloud_stop() {
+  systemctl disable --now totoyo-cloudflare.path totoyo-cloudflare.timer 2>/dev/null || true
+  rm -f /etc/systemd/system/totoyo-cloudflare.{service,path,timer}
+  systemctl daemon-reload
+}
+
 case "${1:-}" in
-  "") sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
+  "") sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
   password) ask_admin; exit 0;;
   backup) backup; exit 0;;
+  cloudflare)
+    [ -f "$HOME_DIR/cloudflare/cloudflare.py" ] && grep -q TOTOYO_CLOUD "$UNIT" 2>/dev/null || die "Update the server first, with the newest ToToYo-server.zip."
+    command -v python3 >/dev/null || { apt-get update -q; apt-get install -y -q python3 ca-certificates; }
+    TOTOYO_HOME="$HOME_DIR" python3 -I "$HOME_DIR/cloudflare/cloudflare.py" setup || die "Cloudflare is not connected yet. The game goes on as before."
+    cloud_units; exit 0;;
+  cloudflare-off) cloud_stop; TOTOYO_HOME="$HOME_DIR" python3 -I "$HOME_DIR/cloudflare/cloudflare.py" off; exit 0;;
+  cloudflare-status) TOTOYO_HOME="$HOME_DIR" python3 -I "$HOME_DIR/cloudflare/cloudflare.py" status; exit 0;;
   remove)
+    cloud_stop; rm -f "$HOME_DIR/cloudflare/token.json" "$HOME_DIR/cloudflare/ready.txt"
     systemctl disable --now totoyo.service totoyo-backup.timer 2>/dev/null || true
     rm -f "$UNIT" /etc/systemd/system/totoyo-backup.{service,timer} /etc/nginx/sites-enabled/totoyo /etc/caddy/totoyo.caddy
     sed -i '\#^import /etc/caddy/totoyo.caddy#d' /etc/caddy/Caddyfile 2>/dev/null || true
@@ -70,13 +126,34 @@ command -v systemctl >/dev/null || die "This script needs systemd."
 export DEBIAN_FRONTEND=noninteractive
 
 DOMAIN="$1"
+SAVED="$HOME_DIR/domain.txt"
+apt-get install -y -q curl ca-certificates >/dev/null
+IP="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
+[[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || IP=""
 if [ "$DOMAIN" = auto ]; then
-  apt-get install -y -q curl ca-certificates >/dev/null
-  IP="$(curl -4 -fsS --max-time 10 https://api.ipify.org || true)"
-  [[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || die "Could not find the address of this VPS."
-  DOMAIN="${IP//./-}.sslip.io"
+  # An update keeps the domain that was chosen before.
+  DOMAIN="$(tr -d ' \r\n' < "$SAVED" 2>/dev/null || true)"
+  # Names made of the IP are from versions before 0.30.1.
+  case "$DOMAIN" in ""|*.sslip.io) DOMAIN=totoyo.kz.ci;; esac
 fi
+DOMAIN="$(printf %s "$DOMAIN" | tr 'A-Z' 'a-z')"
 [[ "$DOMAIN" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9-]+)+$ ]] || die "This is no domain: $DOMAIN"
+[[ ! "$DOMAIN" =~ ^[0-9.]+$ ]] || die "Write a domain, not an IP address."
+# The domain is the only address of the game, so it must work before anything is changed here.
+if [ -n "$IP" ]; then
+  POINTS="$(getent ahostsv4 "$DOMAIN" 2>/dev/null | awk '{print $1}' | sort -u | tr '\n' ' ' || true)"
+  if [ -z "$POINTS" ]; then
+    say "$DOMAIN points to nothing yet"
+    echo "Open the DNS page of your domain and add:   type A,   name $DOMAIN,   value $IP"
+    die "Nothing was changed. Do this first, wait some minutes, then run this again."
+  elif [[ " $POINTS" != *" $IP "* ]]; then
+    # That is fine if a proxy like Cloudflare stands between.
+    if [ "$(curl -fsS --max-time 10 "https://$DOMAIN/health" 2>/dev/null)" != ok ] && ! curl -sI --max-time 10 "http://$DOMAIN/" 2>/dev/null | grep -qi '^server: *cloudflare'; then
+      say "$DOMAIN points to ${POINTS% }, not to this VPS ($IP)"
+      die "Nothing was changed. Correct it on the DNS page of your domain: type A, value $IP. Then run this again."
+    fi
+  fi
+fi
 
 say "1/6  Programs"
 apt-get update -q
@@ -95,6 +172,8 @@ say "3/6  Installing to $HOME_DIR"
 install -m 755 target/release/totoyo-server "$HOME_DIR/totoyo-server.new"
 mv -f "$HOME_DIR/totoyo-server.new" "$HOME_DIR/totoyo-server"
 install -m 755 install.sh "$HOME_DIR/install.sh"
+mkdir -p "$HOME_DIR/cloudflare"; chown root:root "$HOME_DIR/cloudflare"; chmod 755 "$HOME_DIR/cloudflare"
+install -m 644 cloudflare.py "$HOME_DIR/cloudflare/cloudflare.py"
 # The skins, maps and game data of this version. The server takes what is new and publishes it when it starts.
 # What the admin changed is never touched.
 if [ -d content ]; then
@@ -114,6 +193,7 @@ User=totoyo
 Group=totoyo
 Environment=TOTOYO_DATA=$DATA
 Environment=TOTOYO_LISTEN=127.0.0.1:$PORT
+Environment=TOTOYO_CLOUD=$HOME_DIR/cloudflare/ready.txt
 ExecStart=$HOME_DIR/totoyo-server run
 Restart=always
 RestartSec=1
@@ -159,6 +239,7 @@ systemctl daemon-reload
 systemctl enable totoyo.service totoyo-backup.timer >/dev/null 2>&1
 systemctl restart totoyo.service
 systemctl start totoyo-backup.timer
+if [ -f "$HOME_DIR/cloudflare/token.json" ]; then cloud_units; fi
 for _ in $(seq 20); do curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break; sleep 0.5; done
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || { journalctl -u totoyo -n 20 --no-pager; die "The server did not start, see above."; }
 
@@ -193,8 +274,8 @@ EOF
   grep -rqs "sites-enabled" /etc/nginx/nginx.conf || cp /etc/nginx/sites-available/totoyo /etc/nginx/conf.d/totoyo.conf
   nginx -t && systemctl reload nginx
   apt-get install -y -q certbot python3-certbot-nginx
-  certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect ||
-    die "No certificate. Does $DOMAIN point to this VPS? Correct it and run this script again."
+  certbot --nginx -d "$DOMAIN" --non-interactive --agree-tos --register-unsafely-without-email --redirect --keep-until-expiring ||
+    die "No certificate for $DOMAIN, so the game cannot connect. Does it point to this VPS? Correct it and run this script again."
 elif { [ -z "$ON80" ] || [ "$ON80" = caddy ]; } && { [ -z "$ON443" ] || [ "$ON443" = caddy ]; }; then
   if ! command -v caddy >/dev/null; then
     apt-get install -y -q caddy || {
@@ -217,6 +298,8 @@ else
 Move that program to another port, or let its web server send $DOMAIN to http://127.0.0.1:$PORT (with WebSocket)."
 fi
 
+echo "$DOMAIN" > "$SAVED"
+
 say "5/6  Admin"
 if [ -s "$DATA/admins.json" ]; then echo "There is an admin already. New password:  bash $HOME_DIR/install.sh password"; else ask_admin; fi
 
@@ -230,10 +313,16 @@ else
   echo "Check that $DOMAIN points to this VPS and that the ports 80 and 443 are open at your provider."
   echo "Caddy tells more:  journalctl -u caddy -n 30"
 fi
+if [ $OK = 1 ] && [ -t 0 ] && [ ! -f "$HOME_DIR/cloudflare/token.json" ]; then
+  echo
+  echo "Skins, maps and pictures can come from Cloudflare: free, no bank card, no domain. Players and matches stay here."
+  read -rp "Connect Cloudflare now? (y/n) " YES || YES=n
+  if [[ "$YES" =~ ^[Yy] ]]; then bash "$HOME_DIR/install.sh" cloudflare || true; fi
+  echo
+fi
+if [ "$DOMAIN" != totoyo.kz.ci ]; then echo "The app must know this domain. In Termux:  bash ~/storage/downloads/push-totoyo.sh server $DOMAIN"; fi
 cat <<EOF
 Admin page:   https://$DOMAIN/admin
-In Termux, tell the game about this server (no new app is needed later if the address changes):
-              bash ~/storage/downloads/push-totoyo.sh server $DOMAIN
 Look inside:  journalctl -u totoyo -f
 Backups:      $HOME_DIR/backups, every night, the last 14
 EOF

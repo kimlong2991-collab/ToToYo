@@ -43,7 +43,9 @@ add_library(totoyo_game STATIC
     game/matchmaking.cpp
     game/net_play.cpp
     game/talk.cpp
+    game/map_target.cpp
     game/talk_screen.cpp
+    game/update_screen.cpp
     game/online.cpp
     game/online_screens.cpp
     game/play_online.cpp

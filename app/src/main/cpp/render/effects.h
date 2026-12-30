@@ -12,7 +12,7 @@ namespace totoyo {
 
 // One small light that flies in the air.
 struct Spark {
-    enum class Shape : uint8_t { kEmber, kSnow, kShard, kPetal, kStar };
+    enum class Shape : uint8_t { kEmber, kSnow, kShard, kPetal, kStar, kStreak };  // a streak is a spark that flies fast
     Vec3 at;
     float size = 0.03f;   // in meters
     Vec3 color{1.0f, 1.0f, 1.0f};
@@ -29,6 +29,10 @@ struct Cloud {
     float cover = 1.0f;   // how much it hides
     float seed = 0.0f;
     float shade = 0.3f;   // brightness of the smoke: 0 black, 1 light dust
+    Vec3 color{1.0f, 1.0f, 1.0f};  // of the smoke or the energy
+    float energy = 0.0f;  // 0: fire and smoke. 1: only light, white hot inside and in the color outside
+    Vec3 tail;            // a flame: how far it is pulled, and to which side
+    float flow = 0.0f;    // how fast it runs along the tail
 };
 
 // A dragon of light that winds around something long, like a gun.
@@ -57,7 +61,7 @@ public:
     // All sparks together are one draw.
     void sparks(const std::vector<Spark>& list);
     // Sorted from far to near by itself.
-    void clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Vec3 light);
+    void clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Vec3 light, float seconds);
     // A turning ring of signs on the ground.
     void circle(Vec3 center, float radius, Vec3 color, float seconds, float light);
     // Two ribbons of light that rise around a body.

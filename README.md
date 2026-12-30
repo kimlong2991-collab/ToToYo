@@ -3,7 +3,7 @@
 A 3D Android game. The game is C++17 with OpenGL ES 3.0, built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity.
 
-**Version 0.27.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.30.1.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -12,7 +12,11 @@ follow their team. Solo, duo and squad work.
 parties, events, sales, seasons, diamond packs and an admin page. Money, prizes and rank points are then decided by the server.
 
 **No code needed.** The admin page is made for a phone. It has slides for the lobby, the loading picture, a lucky wheel, lucky boxes, a skin maker that takes
-colors from any picture, and an upload for zips that finds the place of pictures, 3D models and skin code by itself.
+colors from any picture, an upload for zips that finds the place of pictures, 3D models and skin code by itself, a 3D view of all skins and clothes
+like in the game, and the CPU, RAM, storage and bandwidth of the VPS.
+
+**Target.** Touch the large map to set a target. It is on both maps, on the compass and in the world, and the team sees it. On the ship, RANDOM PLACE chooses a house and the hero
+flies there by itself. The zone is somewhere else in every match: violet waits, orange closes, green comes next.
 
 **Real players.** With an account START looks for other players of about the same rank on the same map and team size. All meet on the
 waiting island for 25 seconds, and bots fill the free places. The bots are stronger in higher ranks. A party plays as one team. The ping and the pictures per second are at the bottom of the screen. Who loses the connection has 25 seconds to come back. Every phone moves its own fighter, one phone moves the
@@ -150,9 +154,9 @@ The phone needs Android 8.0 or newer and OpenGL ES 3.0.
 Needs JDK 17 and the Android SDK with `platforms;android-36`, `build-tools;36.0.0`,
 `cmake;3.22.1` and `ndk;28.2.13676358`.
 
-    ./gradlew assembleDebug
+    ./gradlew assembleDirectDebug
 
-The APK is written to `app/build/outputs/apk/debug/app-debug.apk`.
+The APK is written to `app/build/outputs/apk/direct/debug/app-direct-debug.apk`.
 
 ## Run the C++ tests (Ubuntu)
 
@@ -248,7 +252,29 @@ Run this once, on a phone in Termux or on a computer:
 
 It makes a signing key in `~/totoyo-keys` with a strong random password, and stores it in the repo as four encrypted
 GitHub secrets (`TOTOYO_KEYSTORE_BASE64`, `TOTOYO_KEYSTORE_PASSWORD`, `TOTOYO_KEY_ALIAS`, `TOTOYO_KEY_PASSWORD`).
-From then on every run also uploads `ToToYo-release-apk`.
+From then on every run also uploads `ToToYo-release-apk` and `ToToYo-play-aab`.
+
+## New versions of the app
+
+There are two kinds of the app with the same game. Both show the same update screen.
+
+| | From your own server | From Google Play |
+| --- | --- | --- |
+| File from GitHub | `ToToYo-release-apk` | `ToToYo-play-aab` |
+| Where to put it | Admin page > App update | Play Console > your app > release |
+| Who asks the player | Android, before each install | Google Play |
+| Code | `app/src/direct` | `app/src/play` |
+
+Rules of Android that nobody can change:
+
+- An update needs the **same signing key** and a **higher build number**. The build number is the number of the GitHub run, so it grows by itself. Keep the keystore safe: without it no update is possible.
+- The debug app and the release app are two different apps. Give players the release app only.
+- The first version with this screen must be installed by hand once.
+- The update from Google Play works only when the game was installed from Google Play. To try it, use the internal testing track.
+- If Google makes its own signing key for the store, the app from the store and the APK cannot replace each other.
+- Google Play has its own rules for selling diamonds: apps from the store must use Google Play Billing. The top-up with a QR code is not allowed there.
+
+"Important" updates in Google Play (`inAppUpdatePriority` 4 or 5) cannot be put off, like "Everybody must update" on the admin page.
 
 Keep a private copy of `~/totoyo-keys`. Without the same key a released app can never be updated. The key and its password
 must never be in the repo. The release app is another app than the debug one: both can be installed, and each has its

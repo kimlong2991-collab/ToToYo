@@ -119,12 +119,23 @@ void Game::readGuard() {
 const MapPlan& Game::chosenMap() const {
     // In a match with others everybody plays where the match is.
     const std::string& id = net_.on() ? net_.map() : save_.map;
+    if (!net_.on() && id == kAnyMap) {
+        return content_.maps()[anyMap_ % content_.maps().size()];
+    }
     for (const MapPlan& map : content_.maps()) {
         if (map.id == id) {
             return map;
         }
     }
     return content_.maps().front();
+}
+
+// Another map every few minutes. All phones choose the same one, so that players still find each other.
+void Game::rollMap() {
+    const auto turn = std::chrono::duration_cast<std::chrono::minutes>(std::chrono::system_clock::now().time_since_epoch()).count() / 4;
+    uint32_t dice = static_cast<uint32_t>(turn) * 2654435761u;
+    dice ^= dice >> 15;
+    anyMap_ = dice % static_cast<uint32_t>(content_.maps().size());
 }
 
 void Game::showBackdrop() {
@@ -641,7 +652,8 @@ void Game::handleBack() {
             go(afterRank_);
         }
         typing_ = nullptr;
-        popup_ = popup_ == Popup::kSettings   ? settingsBack_
+        popup_ = popup_ == Popup::kAppUpdate && appMust() ? Popup::kQuit
+                 : popup_ == Popup::kSettings ? settingsBack_
                  : popup_ == Popup::kArmory   ? armoryBack_
                  : popup_ == Popup::kControls || popup_ == Popup::kSense ? Popup::kSettings
                                               : Popup::kNone;
@@ -699,6 +711,7 @@ void Game::step(float stepSeconds) {
     stepTalk(stepSeconds);
     handleBack();
     if (screen_ != Screen::kLoading || dataMissing_) {
+        stepAppUpdate(stepSeconds);
         stepDownload();
     }
     if (screen_ == Screen::kLoading) {

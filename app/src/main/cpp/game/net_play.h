@@ -49,7 +49,7 @@ struct NetEvent {
     // Same numbers as in server/src/room.rs.
     enum Kind : uint8_t {
         kShot = 1, kThrow = 2, kHit = 3, kDown = 4, kLoot = 5, kOpen = 6, kHeal = 7, kCar = 8, kDoor = 9, kReady = 10,
-        kDance = 11, kChat = 12,
+        kDance = 11, kChat = 12, kMark = 13,
         kHost = 17, kWin = 19, kBegin = 20
     };
     static constexpr int kByZone = 254;

@@ -15,7 +15,8 @@ import java.security.MessageDigest
  * closed. The new list is used only after every file was checked, so the game never sees half an update.
  *
  * Everything comes from the own game server: the list is [url]/content-1.txt, the files are in [url]/files. The
- * admin page decides what is in it.
+ * admin page decides what is in it. [spares] are other addresses of the same server, for the case that the first
+ * one does not answer.
  *
  * The app itself has only the program. The game cannot start without the files named in [needed], so a list
  * without them is not used.
@@ -27,6 +28,7 @@ class ContentDownloader(
     private val folder: File,
     private val url: String,
     private val needed: Set<String> = emptySet(),
+    private val spares: List<String> = emptyList(),
     private val onStatus: (state: Int, done: Long, total: Long, revision: Int) -> Unit,
 ) {
     private data class Item(val sum: String, val size: Long)
@@ -36,6 +38,10 @@ class ContentDownloader(
 
     private val installedFile = File(folder, "installed.txt")
     private val availableFile = File(folder, "available.txt")
+
+    /** The address that answered last. */
+    @Volatile
+    private var base = url
 
     @Volatile
     private var worker: Worker? = null
@@ -163,7 +169,9 @@ class ContentDownloader(
         /** Finds the newest list that is not installed yet: from the server, or the one from last time. */
         private fun look() {
             val installed = installed()
-            val best = fetchList("$url/content-1.txt")?.takeIf(::complete)
+            val best = (listOf(base, url) + spares).distinct().firstNotNullOfOrNull { address ->
+                fetchList("$address/content-1.txt")?.takeIf(::complete)?.also { base = address }
+            }
             if (best != null) availableFile.writeText(best.text)
             val newest = best ?: read(availableFile)?.takeIf(::complete)
             val old = installed?.takeIf(::complete)
@@ -230,6 +238,8 @@ class ContentDownloader(
                         if (before < item.size) fetch(item)
                     } catch (_: IOException) {
                         // A weak signal is normal on phones: try again as long as it moves on.
+                        val all = listOf(url) + spares
+                        if (part(item).length() == before) base = all[(all.indexOf(base) + 1) % all.size]
                     }
                     if (cancelled) return PAUSED
                     if (part(item).length() >= item.size) {
@@ -259,7 +269,7 @@ class ContentDownloader(
             val part = part(item)
             val have = part.length()
             val others = done() - have
-            val request = open("$url/files/${item.sum}.bin")
+            val request = open("$base/files/${item.sum}.bin")
             try {
                 if (have > 0) request.setRequestProperty("Range", "bytes=$have-")
                 if (cancelled) return

@@ -1,4 +1,5 @@
 //! Everything that the server knows: players, prices, events, orders. One lock guards it all; slow work happens outside.
+use crate::app::Apps;
 use crate::content::Content;
 use crate::crypt;
 use crate::json::J;
@@ -221,6 +222,7 @@ pub struct State {
     pub cfg: J,
     pub items: BTreeMap<String, Item>,
     pub content: Content,
+    pub apps: Apps,
     pub admins: HashMap<String, (String, i64)>, // sums of the login keys of the dashboard
     pub tries: HashMap<String, VecDeque<i64>>,
     pub graph: VecDeque<(i64, usize)>,
@@ -277,7 +279,7 @@ pub fn usual_cfg() -> J {
 }
 
 impl State {
-    pub fn open(mut db: Db, content: Content) -> State {
+    pub fn open(mut db: Db, content: Content, apps: Apps) -> State {
         let mut cfg = usual_cfg();
         if let Some(J::Obj(kept)) = db.get("cfg") {
             for (k, v) in kept {
@@ -304,6 +306,7 @@ impl State {
             seats: HashMap::new(),
             cfg,
             items: BTreeMap::new(),
+            apps,
             content,
             admins: HashMap::new(),
             tries: HashMap::new(),

@@ -52,6 +52,13 @@ set_tests_properties(first_start_test PROPERTIES
     ENVIRONMENT "EGL_PLATFORM=surfaceless;LIBGL_ALWAYS_SOFTWARE=1")
 endif()
 
+# Writes the 3D models for the admin page of the server, see scripts/pack_show.py.
+if(TOTOYO_HAS_CONTENT)
+add_executable(show_export show_export.cpp)
+target_link_libraries(show_export PRIVATE totoyo_game ${EGL_LIBRARY} ${CMAKE_DL_LIBS})
+target_compile_options(show_export PRIVATE -Wall -Wextra -Werror)
+endif()
+
 # The server must know the same things and prices as the app.
 add_executable(catalog_export catalog_export.cpp)
 target_link_libraries(catalog_export PRIVATE totoyo_game)

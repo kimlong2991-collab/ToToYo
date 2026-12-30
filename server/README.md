@@ -7,10 +7,10 @@ downloaded for the build. Needs a VPS with Debian 12+ or Ubuntu 22.04+, 1 GB of 
 
 1. `pkg install openssh`
 2. Put `ToToYo-server.zip` and `vps-totoyo.sh` into Downloads.
-3. `bash ~/storage/downloads/vps-totoyo.sh 1.2.3.4 play.example.com` (IP of the VPS, then your domain).
-   Without a domain leave it out: the free name `1-2-3-4.sslip.io` is used.
+3. The domain `totoyo.kz.ci` must have an A record that points to the VPS. It is the only address of the game.
+   `bash ~/storage/downloads/vps-totoyo.sh`, or with another domain `VPS=address-of-the-vps bash ~/storage/downloads/vps-totoyo.sh play.example.com`.
 4. Choose the admin name and password when it asks.
-5. `bash ~/storage/downloads/push-totoyo.sh server play.example.com` writes the address into the app and builds it.
+5. Only for another domain: `bash ~/storage/downloads/push-totoyo.sh server play.example.com` writes the address into the app and builds it.
 
 ## Install on the VPS itself
 
@@ -26,6 +26,21 @@ others. Otherwise Caddy is installed. Both get a free certificate.
                                                  # players: the last 14, content.tar: skins and maps)
     bash /opt/totoyo/install.sh remove           # removes the program, keeps the players
 
+## Game files on Cloudflare (free plan)
+
+Skins, maps, pictures and sounds can come from Cloudflare instead of the VPS. Accounts, the admin page, matches and voice stay on the VPS.
+No domain and no bank card is needed. The files are a Worker that has only files, with the address `totoyo-files.NAME.workers.dev`.
+
+    bash /opt/totoyo/install.sh cloudflare         # asks for a token (Cloudflare > My Profile > API Tokens > "Edit Cloudflare Workers")
+    bash /opt/totoyo/install.sh cloudflare-status
+    bash /opt/totoyo/install.sh cloudflare-off     # everything from the VPS again
+
+- After **Publish** new files are sent by themselves. Until they are checked there, phones get them from the VPS.
+- The phone asks the VPS for a file and is sent on to Cloudflare. If that does not work for it, it gets the file from the VPS. No new app is needed.
+- Files over 25 MB stay on the VPS, that is the limit of Cloudflare.
+- The token is only in `/opt/totoyo/cloudflare/token.json`. Only root can read it, the game server can not, and it is in no backup.
+- `python3 test/cloudflare_test.py` checks the program against a pretended Cloudflare.
+
 ## Admin page
 
 `https://YOUR-DOMAIN/admin`
@@ -33,6 +48,8 @@ others. Otherwise Caddy is installed. Both get a free certificate.
 | Page | What it does |
 | --- | --- |
 | Home | Players online, new accounts, matches, top-ups |
+| CPU, RAM, disk | What the VPS does: processor, memory, storage, bandwidth now, of each day and of the month, with lines of the last 24 hours |
+| Look in 3D | Clothes, skins, backpacks, blades and hair like in the game. Turn with one finger, larger with two. The same view is in the skin maker, in Skins & items, in the shop and at the zip upload |
 | Slides, Loading picture | Pictures of the lobby and of the start. Any photo works, the page cuts it to size |
 | Skin maker | A skin from a picture or from colors and a pattern, with matching clothes, backpack, blade and hair |
 | Upload a zip | Pictures, GLB models and skin code (TXT or JSON) in one zip. The page sorts them, checks them and shows what it found |
@@ -48,7 +65,21 @@ others. Otherwise Caddy is installed. Both get a free certificate.
 When something is changed but not on the phones yet, a red bar shows **Publish**. Prices, wheel, boxes, events and the texts of slides are on the phones at
 once; new pictures, skins and maps need **Publish**. Things that are off in the shop can still be a prize of the wheel or a box: that makes them special.
 
+The 3D view uses the real models and light programs of the app. After changes of models in the app, make them new: build `show_export` (in `app/src/main/cpp/tests`),
+run `show_export app/src/main/assets /tmp/show`, then `python3 scripts/pack_show.py /tmp/show server/web/show`. The folder is only in `ToToYo-server.zip`.
+
 Texts for the game may only have English letters: the font of the game has no Khmer yet.
+
+## New versions of the app
+
+**App update** on the admin page takes `ToToYo-release-apk.zip` from GitHub Actions, or the APK in it, up to 64 MB.
+Phones with an older build see the update screen. The files are in the folder `app` of the data.
+
+| Address | What |
+| --- | --- |
+| `/app/PACKAGE.txt` | Newest version of this app, for the phones |
+| `/app/SUM.apk` | The file |
+| `/app/ToToYo.apk` | Always the newest one, for new players |
 
 ## Matches
 

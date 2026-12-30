@@ -28,10 +28,17 @@ class OnlineSocket(
     private val plainPort: Int = 0,
 ) {
     @Volatile private var host: String? = null
+    private var hosts: List<String> = emptyList()
     @Volatile private var wanted = false
     @Volatile private var current: Line? = null
     private var keeper: Thread? = null
     private val lock = Object()
+
+    /** All names lead to the same server. The first one that answers is used. */
+    fun setHosts(names: List<String>) = synchronized(lock) {
+        hosts = names
+        setHost(names.firstOrNull())
+    }
 
     /** null: there is no server, the game is offline. */
     fun setHost(name: String?) = synchronized(lock) {
@@ -66,8 +73,9 @@ class OnlineSocket(
             } ?: continue
             onState(CONNECTING, 0)
             val before = System.nanoTime()
+            var answered = false
             try {
-                Line(name).use { it.run() }
+                Line(name).use { answered = true; it.run() }
             } catch (_: IOException) {
                 // No signal, a sleeping server, a wrong certificate: all are tried again.
             }
@@ -76,7 +84,10 @@ class OnlineSocket(
             // A connection that worked for a while may come back at once. Others wait longer each time.
             failed = if (System.nanoTime() - before > 30_000_000_000L) 0 else failed + 1
             val pause = minOf(15_000L, 700L shl minOf(failed, 5)) + RANDOM.nextInt(600)
-            synchronized(lock) { if (wanted && host == name) lock.wait(pause) }
+            synchronized(lock) {
+                if (wanted && host == name) lock.wait(pause)
+                if (!answered && host == name && name in hosts) host = hosts[(hosts.indexOf(name) + 1) % hosts.size]
+            }
         }
     }
 

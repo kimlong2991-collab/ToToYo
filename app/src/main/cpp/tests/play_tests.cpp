@@ -58,6 +58,14 @@ public:
     void pauseDownload() override { status.state = DownloadStatus::State::kPaused; }
     bool connectionCostsMoney() const override { return !wifi; }
     void lookForUpdate() override { ++looks; }
+    AppUpdate appUpdate() const override { return app; }
+    void lookForApp() override { ++appLooks; }
+    void startApp() override { app.state = AppUpdate::State::kRunning; }
+    void pauseApp() override { app.state = AppUpdate::State::kPaused; }
+    void installApp() override { app.state = allowed ? AppUpdate::State::kInstalling : AppUpdate::State::kAllow; }
+    AppUpdate app;
+    int appLooks = 0;
+    bool allowed = false;
     int fastestScreen() const override { return screenRate; }
     int64_t today() const override { return day; }
     uint32_t randomSeed() const override { return 12345; }
@@ -333,6 +341,114 @@ static void firstStart(const std::string& assets, const std::string& folder) {
     CHECK(again.screen() == Screen::kTitle);
 }
 
+// A new version of the app: offered, downloaded, paused for a match, installed, and one that is needed.
+static void appUpdate(const std::string& assets, const std::string& folder) {
+    using State = AppUpdate::State;
+    using Screen = Game::Screen;
+    using Popup = Game::Popup;
+    TestHost host(assets, folder);
+    host.status = {DownloadStatus::State::kIdle, 0, 0, 0};
+    host.app = {State::kAvailable, 0, 100000000, "0.99.0", false, false, "", {"Download new versions inside the game", "New update screen with light and sparks", "Fixes and more speed"}};
+    Game game(host);
+    CHECK(newContext() && game.createGpu());
+    Tester player(game, folder);
+    const float middle = player.middle();
+    for (float t = 0.0f; t < 40.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    player.wait(1.0f);
+    CHECK(game.screen() == Screen::kTitle && game.popup() == Popup::kAppUpdate);
+    player.picture("80-app-found");
+    // Later: not again by itself, but with the button.
+    const float buttons = 809.0f;
+    player.tap(middle - 206.0f, buttons);
+    player.wait(0.5f);
+    CHECK(game.popup() == Popup::kNone);
+    player.picture("81-app-title");
+    player.tap(2.0f * middle - 262.0f - 24.0f, 780.0f);
+    CHECK(game.popup() == Popup::kAppUpdate);
+    player.tap(middle + 246.0f, buttons);
+    CHECK(host.app.state == State::kRunning);
+    for (int i = 0; i < 90; ++i) {
+        host.app.done = std::min<int64_t>(host.app.total, host.app.done + 460000);
+        player.frame();
+    }
+    player.picture("82-app-running");
+    player.tap(middle + 246.0f, buttons);
+    CHECK(host.app.state == State::kPaused);
+    player.wait(0.4f);
+    player.picture("83-app-paused");
+    player.tap(middle + 246.0f, buttons);
+    CHECK(host.app.state == State::kRunning);
+    player.tap(middle - 206.0f, buttons);
+    CHECK(game.popup() == Popup::kNone && host.app.state == State::kRunning);
+    // A match has the connection for itself.
+    player.tap(middle, 690.0f);
+    player.wait(0.6f);
+    CHECK(game.screen() == Screen::kLobby);
+    player.tap(-220.0f, 775.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {
+        player.wait(0.1f);
+    }
+    CHECK(game.screen() == Screen::kMatch && host.app.state == State::kPaused);
+    player.wait(0.5f);
+    CHECK(game.popup() == Popup::kNone);
+    game.backPressed();
+    player.wait(0.2f);
+    player.tap(middle, 598.0f);
+    player.wait(1.0f);
+    CHECK(game.screen() == Screen::kLobby && host.app.state == State::kRunning && game.popup() == Popup::kNone);
+    host.app.done = host.app.total;
+    host.app.state = State::kChecking;
+    player.wait(0.3f);
+    host.app.state = State::kReady;
+    player.wait(0.35f);
+    CHECK(game.popup() == Popup::kAppUpdate);
+    player.picture("84-app-ready");
+    player.tap(middle + 246.0f, buttons);
+    CHECK(host.app.state == State::kAllow);
+    player.wait(0.2f);
+    player.picture("85-app-allow");
+    host.allowed = true;
+    player.tap(middle + 246.0f, buttons);
+    CHECK(host.app.state == State::kInstalling);
+    player.wait(0.2f);
+    player.picture("86-app-installing");
+    host.app.state = State::kFailed;
+    host.app.done = 38000000;
+    host.app.problem = "net";
+    player.wait(1.0f);
+    player.picture("87-app-failed");
+    player.tap(middle + 246.0f, buttons);
+    CHECK(host.app.state == State::kRunning);
+    // One that is needed cannot be closed, only the game can.
+    host.app.must = true;
+    player.wait(0.3f);
+    player.picture("88-app-needed");
+    player.tap(middle - 206.0f, buttons);
+    CHECK(game.popup() == Popup::kQuit);
+    player.tap(middle + 160.0f, 610.0f);
+    player.wait(0.3f);
+    CHECK(game.popup() == Popup::kAppUpdate && !host.hasQuit);
+    game.backPressed();
+    player.wait(0.1f);
+    CHECK(game.popup() == Popup::kQuit);
+    player.tap(middle + 160.0f, 610.0f);
+    player.wait(0.3f);
+    // From Google Play: no size at first, no pause.
+    host.app = {State::kRunning, 0, 0, "", false, true, "", {}};
+    player.wait(0.1f);
+    player.tap(middle, buttons);
+    CHECK(game.popup() == Popup::kNone);
+    player.tap(-(70.0f + 2.0f * 74.0f - 31.0f), 49.0f);
+    CHECK(game.popup() == Popup::kAppUpdate);
+    player.picture("89-app-play");
+    // Taken back on the server.
+    host.app = {};
+    player.wait(0.2f);
+    CHECK(game.popup() == Popup::kNone);
+}
+
 // The lucky wheel, the boxes and the slides that the admin made.
 template <typename Answer>
 static void playLuck(Game& game, TestHost& host, Tester& player, const Answer& answer) {
@@ -516,7 +632,7 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     host.sent.clear();
     player.tap(-220.0f, 775.0f);
     CHECK(host.hasSent("lighthouse"));
-    answer({R"({"t":"room","id":7,"seed":4242,"team":1,"map":"lighthouse","slot":3,"host":0,"level":1,"time":-20000,"begun":false,"again":false,"who":[{"s":0,"n":"Boran","l":"angkor","p":900,"id":11112222},{"s":3,"n":"dara7","l":"gold","p":0,"id":20024792}],"dead":[]})"});
+    answer({R"({"t":"room","id":7,"seed":4242,"team":4,"map":"lighthouse","slot":3,"host":0,"level":1,"time":-20000,"begun":false,"again":false,"who":[{"s":0,"n":"Boran","l":"angkor","p":900,"id":11112222},{"s":3,"n":"dara7","l":"gold","p":0,"id":20024792}],"dead":[]})"});
     for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.1f) {
         player.wait(0.1f);
     }
@@ -568,13 +684,25 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     player.picture("70-chat");
     host.sent.clear();
     player.tap(edge + key * 8.6f, 842.0f);
-    CHECK(game.popup() == Popup::kNone && std::find(host.sent.begin(), host.sent.end(), std::string("\x02\x0C\x01", 3) + "hi q") != host.sent.end());
+    CHECK(game.popup() == Popup::kNone && std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.size() == 7 && m.substr(0, 2) == "\x02\x0C" && m.substr(3) == "hi q"; }));
     CHECK(match.dancing() == 2);
     // Moving ends the dance, and the others hear of it.
     host.sent.clear();
     match.stopDance();
     player.wait(0.2f);
     CHECK(match.dancing() < 0 && std::find(host.sent.begin(), host.sent.end(), std::string("\x02\x0B\x03\x00", 4)) != host.sent.end());
+    // Targets on the map go to the team, and theirs come here.
+    if (match.phase() == Match::Phase::kWaiting) {
+        match.beginFlight();
+    }
+    host.sent.clear();
+    match.setTarget(64.0f, -32.0f);
+    player.wait(0.2f);
+    CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.size() == 10 && m.substr(0, 4) == std::string("\x02\x0D\x03\x01", 4) && m.substr(4, 2) == std::string("\x00\x08", 2); }));
+    host.answers.push_back(std::string("\x02\x0D\x02\x01\x00\x08\x00\x00\x00\x08", 10));
+    host.answers.push_back(std::string("\x02\x0D\x09\x01\x00\x08\x00\x00\x00\x08", 10));  // another team
+    player.wait(0.2f);
+    CHECK(std::count_if(match.marks().begin(), match.marks().end(), [](const Match::Mark& m) { return m.on; }) == (match.teamSize() > 1 ? 2 : 1));
     // The line breaks and comes back.
     host.net = NetStatus::State::kConnecting;
     player.wait(0.5f);
@@ -601,6 +729,11 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::strcmp(argv[3], "online") == 0) {
         playOnline(argv[1], pictures);
         return finishTests("play_tests online");
+    }
+
+    if (argc > 3 && std::strcmp(argv[3], "update") == 0) {
+        appUpdate(argv[1], pictures);
+        return finishTests("play_tests update");
     }
 
     if (argc > 3 && std::strcmp(argv[3], "first") == 0) {
@@ -679,9 +812,12 @@ int main(int argc, char** argv) {
     CHECK(game.screen() == Screen::kLobby);
     player.picture("04-lobby-updated");
     // The next island and back.
-    for (const char* next : {"forest", "small", "lighthouse", "forest", "small"}) {
+    for (const char* next : {"forest", "small", "random", "lighthouse", "forest", "small"}) {
         player.tap(-200.0f, 480.0f);
         CHECK(game.save().map == next);
+        if (std::string_view(next) == "random") {
+            player.picture("04-lobby-random");
+        }
     }
     // A match on the new island.
     player.tap(-220.0f, 775.0f);
@@ -697,6 +833,7 @@ int main(int argc, char** argv) {
     player.tap(middle, 598.0f);
     player.wait(0.6f);
     CHECK(game.screen() == Screen::kLobby);
+    player.tap(-200.0f, 480.0f);
     player.tap(-200.0f, 480.0f);
     CHECK(game.save().map == "lighthouse");
 
@@ -1209,6 +1346,24 @@ int main(int argc, char** argv) {
     CHECK(hero.travel() == Travel::kPlane);
     player.wait(8.0f);
     player.picture("12-plane");
+    // A random place on the map: the hero jumps and flies there by itself.
+    player.tap(188.0f, 138.0f);
+    CHECK(game.popup() == Popup::kMap);
+    player.tap(middle + 420.0f + 150.0f, 163.0f);
+    CHECK(game.match().target().on && game.match().fliesAlone());
+    player.picture("12-map");
+    player.tap(middle + 420.0f + 150.0f, 69.0f);
+    CHECK(game.popup() == Popup::kNone);
+    const Vec3 goal = game.match().target().place;
+    for (float t = 0.0f; t < 80.0f && hero.travel() != Travel::kGround && hero.travel() != Travel::kSwimming; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    CHECK(std::hypot(hero.position().x - goal.x, hero.position().z - goal.z) < 12.0f);
+    player.wait(0.3f);
+    CHECK(!game.match().target().on);  // reached
+    // And once more by hand.
+    game.match().player().board(Flight::across(0.2f, game.world().scale()));
+    player.wait(9.0f);
     player.tap(-444.0f, 392.0f);
     CHECK(hero.travel() == Travel::kFalling);
     player.wait(0.5f);
@@ -1262,8 +1417,15 @@ int main(int argc, char** argv) {
     // The big map, and pause with the way back to the lobby.
     player.tap(188.0f, 138.0f);
     CHECK(game.popup() == Popup::kMap);
+    player.tap(middle + 105.0f, 345.0f);
+    CHECK(game.popup() == Popup::kMap && game.match().target().on);
+    CHECK_NEAR(game.match().target().place.x, 95.0f * game.world().scale());
+    CHECK_NEAR(game.match().target().place.z, -95.0f * game.world().scale());
     player.picture("21-map");
-    player.tap(middle, 450.0f);
+    // The same place again takes it away. Beside the map closes it.
+    player.tap(middle + 105.0f, 345.0f);
+    CHECK(!game.match().target().on);
+    player.tap(middle - 480.0f, 700.0f);
     CHECK(game.popup() == Popup::kNone);
     game.paused();
     CHECK(game.popup() == Popup::kPause);

@@ -11,7 +11,7 @@ val releaseKeystore: String? = System.getenv("TOTOYO_KEYSTORE_FILE")?.takeIf { i
 // GitHub gives every run a higher number, so a newer build can always replace an older one.
 val buildNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
-val appVersion = "0.27.0"
+val appVersion = "0.30.1"
 
 android {
     namespace = "com.totoyo.game"
@@ -66,6 +66,19 @@ android {
         }
     }
 
+    // The same game for two ways to the phone. "direct" is an APK that gets new versions from the own game server,
+    // "play" is an AAB for Google Play that gets them from the store. The store forbids the first way.
+    flavorDimensions += "way"
+    productFlavors {
+        create("direct") {
+            dimension = "way"
+            isDefault = true
+        }
+        create("play") {
+            dimension = "way"
+        }
+    }
+
     externalNativeBuild {
         cmake {
             path = file("src/main/cpp/CMakeLists.txt")
@@ -93,4 +106,5 @@ dependencies {
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.core)
     implementation(libs.androidx.games.activity)
+    "playImplementation"(libs.play.app.update)
 }

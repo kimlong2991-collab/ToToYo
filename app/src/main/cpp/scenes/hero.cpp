@@ -534,23 +534,43 @@ void Hero::staffFire(SceneRenderer& renderer, const Mat4& staff, const HeroPose&
     const Vec3 end = staff.transformPoint({0.0f, 0.60f, 0.0f});
     const bool blow = pose.action == character::Action::kAttack;
     const float hit = blow ? std::clamp((pose.since - 0.08f) / 0.20f, 0.0f, 1.0f) : 0.0f;
-    const int count = (renderer.quality() == 0 ? 6 : 12) + (blow ? 14 : 0);
     const Vec3 way = normalize(staff.transformDirection({0.0f, 1.0f, 0.0f}));
+    const Vec3 pull = blow ? way * (0.9f * hit) : Vec3{0.0f, 0.20f, 0.0f};
+    // Real tongues of fire that lick up and tear off.
+    const int tongues = renderer.quality() == 0 ? 2 : 4;
+    for (int i = 0; i < tongues; ++i) {
+        const auto k = static_cast<float>(i);
+        const float life = t * 1.5f + k / static_cast<float>(tongues);
+        const float v = life - std::floor(life);
+        Cloud c;
+        c.at = end + Vec3{std::sin(k * 2.4f + t * 3.0f) * 0.020f, 0.02f + 0.13f * v, std::cos(k * 2.4f + t * 2.6f) * 0.020f} + pull * (0.5f * v);
+        c.size = 0.085f + 0.035f * v + 0.10f * hit;
+        c.heat = 1.0f - 0.60f * v;
+        c.cover = std::fmin(1.0f, v * 5.0f) * (1.0f - v) * 1.1f;
+        c.seed = k * 0.37f + std::floor(life) * 0.71f;
+        c.shade = 0.10f;
+        c.tail = pull * (0.6f + 0.6f * v);
+        c.flow = 1.6f;
+        renderer.cloud(c);
+    }
+    const int count = (renderer.quality() == 0 ? 4 : 9) + (blow ? 14 : 0);
     for (int i = 0; i < count; ++i) {
         const auto k = static_cast<float>(i);
-        const float life = t * (1.3f + 0.13f * static_cast<float>(i % 5)) + k * 0.377f;
+        const float life = t * (0.8f + 0.13f * static_cast<float>(i % 5)) + k * 0.377f;
         const float v = life - std::floor(life);
         const float a = k * 2.4f + std::floor(life) * 1.7f;
-        const float r = 0.045f * (1.0f - 0.6f * v);
+        Vec3 fly{std::sin(a + v * 3.0f) * 0.25f, 0.9f, std::cos(a + v * 2.0f) * 0.25f};
         Spark s;
-        s.at = end + Vec3{std::sin(a) * r, 0.02f + 0.24f * v, std::cos(a) * r};
-        if (i >= 12 && blow) {
-            s.at = end + way * (0.9f * hit * (0.3f + 0.7f * std::fabs(std::sin(k * 5.1f)))) + Vec3{std::sin(a), std::cos(a * 1.3f), std::cos(a)} * (0.16f * hit);
+        s.at = end + Vec3{std::sin(a) * 0.04f, 0.02f, std::cos(a) * 0.04f} + fly * (0.50f * v);
+        if (i >= 9 && blow) {
+            fly = way * 3.0f + Vec3{std::sin(a), std::cos(a * 1.3f), std::cos(a)} * 0.6f;
+            s.at = end + fly * (0.32f * hit * (0.3f + 0.7f * std::fabs(std::sin(k * 5.1f))));
         }
-        s.color = mix(Vec3{1.0f, 0.78f, 0.25f}, Vec3{1.0f, 0.20f, 0.04f}, v);
-        s.shape = static_cast<float>(Spark::Shape::kEmber);
-        s.size = 0.15f * (1.0f - 0.65f * v);
-        s.light = std::fmin(1.0f, v * 6.0f) * (1.0f - v) * 0.85f;
+        s.color = mix(Vec3{1.0f, 0.70f, 0.28f}, Vec3{1.0f, 0.18f, 0.03f}, v);
+        s.shape = static_cast<float>(i % 2 == 0 ? Spark::Shape::kStreak : Spark::Shape::kEmber);
+        s.size = 0.045f * (1.0f - 0.5f * v);
+        s.turn = renderer.turnOf(fly);
+        s.light = std::fmin(1.0f, v * 6.0f) * (1.0f - v) * (0.7f + 0.3f * std::sin(t * 23.0f + k * 5.0f));
         renderer.spark(s);
     }
 }
@@ -571,6 +591,28 @@ void Hero::magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pos
     const float amount = pose.magic * (renderer.quality() == 0 ? 0.5f : 1.0f);
     const int count = static_cast<int>(amount * static_cast<float>(16 + rank * 9));
     const bool soft = magic_ == Spark::Shape::kPetal || magic_ == Spark::Shape::kSnow;
+    // Energy like slow fire: a low mist around the feet, and tongues that climb up behind the body.
+    const int wisps = renderer.quality() == 0 ? 0 : 3 + rank;
+    for (int i = 0; i < wisps + (wisps > 0 ? 4 : 0); ++i) {
+        const bool mist = i >= wisps;
+        const float life = t * (mist ? 0.16f : 0.42f) + chance(i, 21.0f);
+        const float round = std::floor(life);
+        const float v = life - round;
+        const int seed = i * 23 + static_cast<int>(round) % 983;
+        const float a = mist ? chance(seed, 22.0f) * 6.2831853f + 0.8f * v : 3.14159f + (chance(seed, 22.0f) - 0.5f) * 3.4f;
+        const float r = mist ? 0.30f + 0.34f * v : 0.24f + 0.10f * chance(seed, 23.0f);
+        Cloud c;
+        c.at = place.transformPoint({std::sin(a) * r, mist ? 0.10f + 0.05f * v : 0.10f + 1.05f * v, std::cos(a) * r});
+        c.size = mist ? 0.24f + 0.16f * v : 0.13f + 0.05f * chance(seed, 24.0f);
+        c.heat = mist ? 0.34f : 0.50f;
+        c.cover = std::sin(v * 3.14159f) * std::fmin(1.0f, pose.magic) * (mist ? 0.30f : 0.42f);
+        c.seed = chance(seed, 25.0f) + v * 0.05f;
+        c.color = color;
+        c.energy = 1.0f;
+        c.tail = mist ? Vec3{} : Vec3{0.05f * std::sin(t * 1.7f + a), 0.42f, 0.05f * std::cos(t * 1.4f + a)};
+        c.flow = mist ? 0.15f : 0.9f;
+        renderer.cloud(c);
+    }
     for (int i = 0; i < count; ++i) {
         // Everything follows from the time, so nothing must be kept or updated.
         const float speed = 0.10f + 0.10f * chance(i, 1.0f);
@@ -578,16 +620,22 @@ void Hero::magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pos
         const float round = std::floor(life);
         const float v = life - round;
         const int seed = i * 31 + static_cast<int>(round) % 997;
-        const float a = chance(seed, 3.0f) * 6.2831853f + (soft ? 1.6f : 2.6f) * v * (i % 2 == 0 ? 1.0f : -0.6f);
-        const float r = 0.34f + 0.34f * chance(seed, 4.0f) + 0.10f * v;
+        // The warm air carries it in curls, not on a straight way.
+        const float curl = v * 9.0f + chance(seed, 8.0f) * 6.3f;
+        const float a = chance(seed, 3.0f) * 6.2831853f + (soft ? 1.6f : 2.6f) * v * (i % 2 == 0 ? 1.0f : -0.6f) + 0.22f * std::sin(curl);
+        const float r = 0.34f + 0.34f * chance(seed, 4.0f) + 0.10f * v + 0.05f * std::cos(curl * 1.3f);
         const float y = soft ? 1.95f - 1.9f * v : 0.05f + 1.9f * v;
         Spark s;
         s.at = place.transformPoint({std::sin(a) * r, y, std::cos(a) * r});
-        s.color = i % 5 == 0 ? mix(color, {1.0f, 1.0f, 1.0f}, 0.45f) : color;
-        s.shape = static_cast<float>(i % 6 == 5 ? Spark::Shape::kStar : magic_);
-        s.size = (magic_ == Spark::Shape::kEmber ? 0.030f : 0.062f) * (0.55f + 0.75f * chance(seed, 5.0f));
+        s.color = i % 5 == 0 ? mix(color, {1.0f, 1.0f, 1.0f}, 0.35f) : color;
+        const bool grain = i % 3 != 0 || magic_ == Spark::Shape::kStar;
+        s.shape = static_cast<float>(grain && !soft ? Spark::Shape::kEmber : magic_ == Spark::Shape::kStar ? Spark::Shape::kEmber : magic_);
+        const bool ember = s.shape == static_cast<float>(Spark::Shape::kEmber);
+        s.size = (ember ? 0.030f : 0.050f) * (0.45f + 0.85f * chance(seed, 5.0f));
         s.turn = chance(seed, 6.0f) * 6.3f + t * (chance(seed, 7.0f) - 0.5f) * 2.4f;
-        s.light = std::sin(v * 3.14159f) * std::fmin(1.0f, amount * 1.4f) * (0.65f + 0.35f * std::sin(t * 6.0f + static_cast<float>(i)));
+        // Embers glow up and fade as the air moves over them.
+        const float flicker = ember ? 0.55f + 0.45f * std::sin(t * (7.0f + 9.0f * chance(i, 9.0f)) + static_cast<float>(i) * 2.1f) : 0.9f;
+        s.light = std::sin(v * 3.14159f) * std::fmin(1.0f, amount * 1.4f) * flicker;
         renderer.spark(s);
     }
     if (weapon == nullptr) {
@@ -609,10 +657,9 @@ void Hero::magic(SceneRenderer& renderer, const Mat4& place, const HeroPose& pos
         Spark s;
         s.at = weapon->transformPoint(on + wild * (0.05f + 0.10f * v)) + Vec3{0.0f, 0.10f * v, 0.0f};
         s.color = light;
-        s.shape = static_cast<float>(i % 3 == 0 ? Spark::Shape::kStar : Spark::Shape::kEmber);
-        s.size = 0.020f + 0.040f * chance(seed, 17.0f);
-        s.turn = 0.4f;
-        s.light = std::sin(v * 3.14159f) * std::fmin(1.0f, amount + 0.3f);
+        s.shape = static_cast<float>(Spark::Shape::kEmber);
+        s.size = 0.016f + 0.030f * chance(seed, 17.0f);
+        s.light = std::sin(v * 3.14159f) * std::fmin(1.0f, amount + 0.3f) * (0.6f + 0.4f * std::sin(t * 19.0f + static_cast<float>(i) * 3.0f));
         renderer.spark(s);
     }
 }

@@ -27,6 +27,11 @@ public:
     void startDownload() override;
     void pauseDownload() override;
     void lookForUpdate() override;
+    AppUpdate appUpdate() const override;
+    void lookForApp() override;
+    void startApp() override;
+    void pauseApp() override;
+    void installApp() override;
     bool connectionCostsMoney() const override;
     int fastestScreen() const override;
     // Asks for a screen mode that fits this many pictures per second.

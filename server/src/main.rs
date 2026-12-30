@@ -3,14 +3,19 @@
 //!   totoyo-server run          TOTOYO_DATA=folder  TOTOYO_LISTEN=127.0.0.1:7788
 //!   totoyo-server admin NAME   makes an admin or a new password; reads the password from the input
 mod admin;
+mod app;
 mod content;
 mod crypt;
 mod json;
 mod play;
 mod rank;
 mod room;
+mod show {
+    include!(concat!(env!("OUT_DIR"), "/show.rs"));
+}
 mod state;
 mod store;
+mod watch;
 mod web;
 
 use json::J;
@@ -130,7 +135,23 @@ fn play_socket(shared: &Shared, mut request: Request) -> io::Result<()> {
 
 /// Skins and maps for the app. A download that stopped can go on.
 fn send_file(shared: &Shared, request: &mut Request, name: &str) -> io::Result<()> {
+    // Cloudflare is nearer and has more room. A phone that comes back for the same file could not get it there, and one
+    // that wants to go on in the middle of a file gets the rest from here.
+    if request.header("range").is_empty() {
+        let ip = request.ip.clone();
+        let mut s = locked(shared);
+        if let Some(there) = s.content.cloud_address(name) {
+            if s.may("file", &format!("{} {}", ip, name.get(..12).unwrap_or("")), 2, 600_000) {
+                drop(s);
+                return request.answer(302, "text/plain", &format!("Location: {}\r\nCache-Control: no-store\r\n", there), b"");
+            }
+        }
+    }
     let path = locked(shared).content.file(name);
+    send(request, path, "application/octet-stream", "Cache-Control: public, max-age=31536000, immutable\r\n")
+}
+
+fn send(request: &mut Request, path: Option<PathBuf>, kind: &str, more: &str) -> io::Result<()> {
     let mut file = match path.and_then(|p| std::fs::File::open(p).ok()) {
         Some(f) => f,
         None => return request.answer(404, "text/plain", "", b"Not found"),
@@ -143,7 +164,7 @@ fn send_file(shared: &Shared, request: &mut Request, name: &str) -> io::Result<(
     file.seek(SeekFrom::Start(from))?;
     let head = if from > 0 { format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\n", from, size - 1, size) } else { "HTTP/1.1 200 OK\r\n".into() };
     let out = request.reader.get_mut();
-    write!(out, "{}Content-Type: application/octet-stream\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\nCache-Control: public, max-age=31536000, immutable\r\nConnection: close\r\n\r\n", head, size - from)?;
+    write!(out, "{}Content-Type: {}\r\nContent-Length: {}\r\nAccept-Ranges: bytes\r\n{}Connection: close\r\n\r\n", head, kind, size - from, more)?;
     if request.method != "HEAD" {
         io::copy(&mut file.take(size - from), out)?;
     }
@@ -175,6 +196,18 @@ fn serve(shared: &Shared, stream: TcpStream) -> io::Result<()> {
     }
     if let Some(name) = path.strip_prefix("/content/files/") {
         return send_file(shared, &mut request, name);
+    }
+    if let Some(name) = path.strip_prefix("/app/") {
+        // New versions of the app. An address with the checksum in it never changes, the others do.
+        if let Some(package) = name.strip_suffix(".txt") {
+            let about = locked(shared).apps.about(package);
+            return match about {
+                Some(text) => request.answer(200, "text/plain; charset=utf-8", "Cache-Control: no-cache\r\n", text.as_bytes()),
+                None => request.answer(404, "text/plain", "", b"Nothing is here"),
+            };
+        }
+        let file = locked(shared).apps.file(name);
+        return send(&mut request, file, "application/vnd.android.package-archive", if name == "ToToYo.apk" { "Cache-Control: no-cache\r\nContent-Disposition: attachment; filename=\"ToToYo.apk\"\r\n" } else { "Cache-Control: public, max-age=31536000, immutable\r\n" });
     }
     request.answer(404, "text/plain", "", b"Not found")
 }
@@ -275,12 +308,13 @@ fn main() -> io::Result<()> {
     }
     let db = store::Db::open(&data.join("game.db"))?;
     let content = content::Content::open(&data)?;
+    let apps = app::Apps::open(&data)?;
     match content.take_shipped(&data) {
         Ok(Some(r)) => println!("Published update {} with the new files of this version", r),
         Ok(None) => {}
         Err(why) => eprintln!("The new files of this version could not be published: {}", why),
     }
-    let shared: Shared = Arc::new(Mutex::new(State::open(db, content)));
+    let shared: Shared = Arc::new(Mutex::new(State::open(db, content, apps)));
     {
         let s = locked(&shared);
         println!("{} players, {} things, update {}", s.users.len(), s.items.len(), s.content.revision());
@@ -295,6 +329,7 @@ fn main() -> io::Result<()> {
     println!("Listening on {}", listen);
     let ticking = shared.clone();
     thread::spawn(move || clock(ticking));
+    thread::spawn(move || watch::run(data));
     let playing = shared.clone();
     thread::spawn(move || matches(playing));
     for stream in listener.incoming() {

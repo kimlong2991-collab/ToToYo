@@ -131,6 +131,8 @@ public:
             sparks_.push_back(spark);
         }
     }
+    // The turn of a streak that flies this way, as it is seen on the screen.
+    float turnOf(Vec3 way) const { return std::atan2(dot(way, right_), dot(way, up_)); }
     // Fire and smoke, drawn before the sparks.
     void cloud(const Cloud& cloud) {
         if (!drawingShadows_ && !mirror_) {

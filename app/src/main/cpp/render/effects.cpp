@@ -42,53 +42,84 @@ void main() {
     float light;
     vec3 white = vec3(0.0);
     if (vForm.z < 0.5) {
-        // Ember: a hot middle in a wide glow.
-        light = glow * glow * 0.8;
-        white = vec3(pow(glow, 7.0));
+        // Ember: a small white hot grain, its light fades quickly around it.
+        light = pow(glow, 3.0) * 0.55 + pow(glow, 9.0) * 0.8;
+        white = vec3(pow(glow, 14.0));
     } else if (vForm.z < 1.5) {
-        // Snow crystal with six arms.
+        // Snow, a little out of focus and never quite round.
         float a = atan(p.y, p.x);
-        float k = mod(a + 0.5236, 1.0472) - 0.5236;
-        vec2 q = vec2(cos(k), abs(sin(k))) * r;
-        float arm = 1.0 - smoothstep(0.03, 0.09, q.y);
-        float twig = 1.0 - smoothstep(0.02, 0.07, abs(q.y - abs(q.x - 0.45) * 0.0 - (0.62 - q.x) * 0.55 * step(0.36, q.x)));
-        light = max(arm, twig * step(0.36, q.x) * step(q.x, 0.62)) * (1.0 - smoothstep(0.72, 0.92, r)) * 0.9 + glow * glow * 0.22;
+        float edge = 0.62 + 0.10 * sin(a * 3.0 + vForm.x * 9.0) + 0.06 * sin(a * 7.0 + vForm.y * 5.0);
+        light = (1.0 - smoothstep(edge * 0.35, edge, r)) * 0.62 + glow * glow * 0.10;
+        white = vec3(light * 0.25);
     } else if (vForm.z < 2.5) {
-        // Long crystal: bright edges, one face lighter than the other.
-        float body = abs(p.x) * 2.9 + abs(p.y) * 1.05;
-        float edge = smoothstep(0.62, 0.86, body) * (1.0 - smoothstep(0.88, 0.95, body));
-        light = (1.0 - smoothstep(0.86, 0.95, body)) * (p.x > 0.0 ? 0.50 : 0.28) + edge * 0.7 + glow * glow * 0.12;
+        // A splinter of ice: mostly clear, one face mirrors the light when it turns.
+        float body = abs(p.x) * (2.7 + p.y * 0.9) + abs(p.y + p.x * 0.35) * 1.05;
+        float inside = 1.0 - smoothstep(0.70, 0.92, body);
+        float glint = pow(abs(vForm.x), 14.0);
+        float face = smoothstep(-0.25, 0.25, p.x + p.y * 0.3);
+        light = inside * (0.10 + 0.22 * face + glint * face * 1.3) + smoothstep(0.45, 0.80, body) * inside * 0.35;
+        white = vec3(inside * glint * face * 0.7);
     } else if (vForm.z < 3.5) {
-        // Petal: round at one end, a small notch at the other.
-        vec2 q = vec2(p.x * 1.55, p.y);
-        float wide = 0.62 * sqrt(max(0.0, 1.0 - q.y * q.y)) * (0.75 + 0.35 * q.y);
-        float body = 1.0 - smoothstep(wide - 0.10, wide, abs(q.x));
+        // Petal: thin, bent, it turns over in the air.
+        float open = 0.30 + 0.70 * abs(vForm.x);
+        vec2 q = vec2(p.x * 1.45 / open, p.y);
+        float wide = 0.66 * sqrt(max(0.0, 1.0 - q.y * q.y)) * (0.75 + 0.35 * q.y);
+        float body = 1.0 - smoothstep(wide - 0.16, wide, abs(q.x));
         body *= 1.0 - (1.0 - smoothstep(0.0, 0.14, length(vec2(q.x * 1.3, q.y - 0.96))));
-        light = body * (0.55 + 0.35 * p.y) + (1.0 - smoothstep(0.0, 0.05, abs(q.x))) * body * 0.2;
+        float vein = 0.86 + 0.14 * sin(q.x * 26.0 / (1.2 + q.y));
+        light = body * vein * (0.34 + 0.24 * p.y + 0.22 * q.x);
+        white = vec3(body * 0.10 * open);
+    } else if (vForm.z < 4.5) {
+        // A bright grain. The eye sees short soft rays around it.
+        float rays = exp(-abs(p.x) * 26.0) * pow(max(0.0, 1.0 - abs(p.y)), 3.0) + exp(-abs(p.y) * 26.0) * pow(max(0.0, 1.0 - abs(p.x)), 3.0);
+        light = rays * 0.22 + pow(glow, 4.0) * 0.55;
+        white = vec3(pow(glow, 16.0) * 1.1);
     } else {
-        // Star with four thin rays.
-        float rays = max(0.0, 1.0 - abs(p.x) * 9.0 - abs(p.y) * 1.1) + max(0.0, 1.0 - abs(p.y) * 9.0 - abs(p.x) * 1.1);
-        light = rays * 0.9 + pow(glow, 3.0) * 0.6;
-        white = vec3(pow(glow, 9.0));
+        // A spark that is too fast for the eye: a thin line, hot in front, cooling down behind.
+        float along = clamp(p.y * 0.5 + 0.5, 0.0, 1.0);
+        float line = exp(-p.x * p.x * (260.0 - 120.0 * along)) * smoothstep(0.0, 0.85, along) * (1.0 - smoothstep(0.90, 1.0, along));
+        light = line * 1.15 + exp(-p.x * p.x * 26.0) * smoothstep(0.1, 0.9, along) * (1.0 - smoothstep(0.80, 1.0, along)) * 0.12;
+        white = vec3(line * smoothstep(0.45, 0.95, along) * 0.85);
     }
     fragColor = vec4((vColor.rgb * light + white * 0.8) * vColor.a, 1.0);
 }
 )";
 
-constexpr std::size_t kMostClouds = 160;
+constexpr std::size_t kMostClouds = 200;
 
 constexpr char kCloudVertex[] = R"(#version 300 es
 layout(location = 0) in vec4 aPlace;   // place, size
 layout(location = 1) in vec4 aForm;    // heat, cover, seed, shade
+layout(location = 2) in vec4 aColor;   // color, energy
+layout(location = 3) in vec4 aTail;    // way and length, flow
 uniform mat4 uViewProjection;
 uniform vec3 uRight;
 uniform vec3 uUp;
+uniform vec3 uEye;
 out vec2 vPlace;
 flat out vec4 vForm;
+flat out vec4 vColor;
+flat out vec2 vFlow;   // flow, how long it is for its width
 void main() {
     vPlace = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1)) * 2.0 - 1.0;
     vForm = aForm;
-    gl_Position = uViewProjection * vec4(aPlace.xyz + (uRight * vPlace.x + uUp * vPlace.y) * aPlace.w, 1.0);
+    vColor = aColor;
+    vec3 at = aPlace.xyz + (uRight * vPlace.x + uUp * vPlace.y) * aPlace.w;
+    float pull = length(aTail.xyz);
+    vFlow = vec2(aTail.w, 1.0);
+    if (pull > 0.001) {
+        // A flame lies along its tail and still looks at the camera. Seen from its end it is round again.
+        vec3 way = aTail.xyz / pull;
+        vec3 look = normalize(uEye - aPlace.xyz);
+        vec3 side = cross(way, look);
+        float flat1 = length(side);
+        side = flat1 > 0.05 ? side / flat1 : uRight;
+        vec3 along = mix(uUp, way, smoothstep(0.05, 0.25, flat1));
+        float half1 = aPlace.w + pull * 0.5 * flat1;
+        at = aPlace.xyz + way * (pull * 0.5) + side * (vPlace.x * aPlace.w) + along * (vPlace.y * half1);
+        vFlow.y = half1 / aPlace.w;
+    }
+    gl_Position = uViewProjection * vec4(at, 1.0);
 }
 )";
 
@@ -96,8 +127,11 @@ constexpr char kCloudFragment[] = R"(#version 300 es
 precision highp float;
 in vec2 vPlace;
 flat in vec4 vForm;
+flat in vec4 vColor;
+flat in vec2 vFlow;
 uniform vec2 uSun;     // where the sun is, seen from the camera
 uniform vec3 uLight;
+uniform float uTime;
 out vec4 fragColor;
 float hash(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
 float noise(vec2 p) {
@@ -107,9 +141,14 @@ float noise(vec2 p) {
     return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 void main() {
-    float r = length(vPlace);
+    // A flame is round in front and gets thin at its tail.
+    vec2 shape = vPlace;
+    float pulled = smoothstep(1.0, 1.6, vFlow.y);
+    shape.x /= 1.0 - 0.62 * pulled * smoothstep(-0.6, 1.0, vPlace.y);
+    float r = length(shape);
     if (r > 1.0) discard;
-    vec2 p = vPlace * 1.9 + vForm.z * 17.0;
+    vec2 p = vec2(vPlace.x, vPlace.y * mix(1.0, vFlow.y * 0.62, pulled)) * 1.9 + vForm.z * 17.0;
+    p.y -= uTime * vFlow.x;
     float a = noise(p) * 0.55 + noise(p * 2.3 + 7.1) * 0.30 + noise(p * 5.1 + 3.7) * 0.15;
     // Curls grow out of the middle; the edge is torn.
     float body = 1.0 - smoothstep(0.30, 1.0, r + (a - 0.5) * 1.05);
@@ -117,11 +156,19 @@ void main() {
     float cover = clamp(body * 1.5, 0.0, 1.0) * vForm.y;
     // The side to the sun is lighter, deep folds are darker.
     float bright = 0.52 + 0.42 * dot(vPlace, uSun) + (a - 0.5) * 0.9;
-    vec3 smoke = uLight * (0.10 + 0.80 * vForm.w) * clamp(bright, 0.12, 1.25);
+    vec3 smoke = uLight * vColor.rgb * (0.10 + 0.80 * vForm.w) * clamp(bright, 0.12, 1.25);
     // Fire: white in the middle, then yellow, orange and dark red where it cools down.
     float hot = clamp(vForm.x * 1.65 - (1.0 - body) * 0.75 + (a - 0.52) * 1.5, 0.0, 1.3);
     vec3 fire = vec3(smoothstep(0.02, 0.42, hot), smoothstep(0.22, 0.86, hot) * 0.80, smoothstep(0.66, 1.25, hot) * 0.75) * 1.25;
     float burns = smoothstep(0.05, 0.34, hot) * step(0.01, vForm.x);
+    if (vColor.a > 0.0) {
+        // Energy burns like fire, but in its own color. By day a flame also covers what is behind it, or it would only be white.
+        vec3 c = vColor.rgb;
+        vec3 deep = c * c * smoothstep(0.02, 0.40, hot) * 0.72 + c * smoothstep(0.36, 1.0, hot) * 0.34;
+        vec3 light = deep + (vec3(1.0) - deep) * smoothstep(0.80, 1.30, hot) * 0.85;
+        fragColor = vec4(light * cover, cover * burns * 0.80);
+        return;
+    }
     fragColor = vec4(mix(smoke, fire, burns) * cover, cover * (1.0 - 0.45 * burns));
 }
 )";
@@ -148,11 +195,22 @@ uniform float uTime;
 uniform float uLight;
 out vec4 fragColor;
 float hash(float p) { return fract(sin(p * 127.1) * 43758.5453); }
+float cell(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(cell(i), cell(i + vec2(1.0, 0.0)), f.x), mix(cell(i + vec2(0.0, 1.0)), cell(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
     float x = vPlace.x;
     float up = vPlace.y;
-    float body = exp(-x * x * 5.0) * (1.0 - x * x);
-    float core = exp(-x * x * 60.0);
+    // Dust in the light drifts up, so the light is never even.
+    vec2 q = vec2(x * 1.6, up * uSize.y * 0.30 - uTime * 0.55);
+    float dust = noise(q * 1.7 + 3.0) * 0.6 + noise(q * vec2(5.0, 3.1) - uTime * 0.2) * 0.4;
+    float bend = (dust - 0.5) * 0.35;
+    float body = exp(-(x + bend) * (x + bend) * 5.0) * (1.0 - x * x) * (0.45 + 1.1 * dust);
+    float core = exp(-(x + bend * 0.5) * (x + bend * 0.5) * 34.0) * (0.35 + 0.9 * dust);
     // Threads of light fly up, each with its own speed.
     float lane = floor((x + 1.0) * 9.0);
     float own = hash(lane);
@@ -160,7 +218,7 @@ void main() {
     float inLane = 1.0 - abs(fract((x + 1.0) * 9.0) * 2.0 - 1.0);
     float thread = smoothstep(0.55, 1.0, run) * (1.0 - smoothstep(0.97, 1.0, run)) * inLane * inLane;
     float fade = pow(1.0 - up, 1.6) * smoothstep(0.0, 0.25 / uSize.y, up);
-    vec3 light = uColor * (body * 0.55 + thread * body * 0.9) + vec3(1.0, 0.98, 0.92) * core * 0.55;
+    vec3 light = uColor * (body * 0.55 + thread * body * 0.9) + mix(uColor, vec3(1.0, 0.98, 0.92), 0.65) * core * 0.55;
     fragColor = vec4(light * fade * uLight, 1.0);
 }
 )";
@@ -183,7 +241,15 @@ uniform vec3 uColor;
 uniform float uTime;
 uniform float uLight;
 out vec4 fragColor;
-float line(float d, float w) { float a = fwidth(d); return 1.0 - smoothstep(w, w + a * 1.5, abs(d)); }
+// A line that glows: hot in the middle, its light spreads softly.
+float line(float d, float w) { float a = max(fwidth(d), 0.0005); float e = abs(d); return (1.0 - smoothstep(w * 0.4, w + a * 1.5, e)) * 0.75 + exp(-e / (w * 3.2 + a)) * 0.30; }
+float cell2(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(cell2(i), cell2(i + vec2(1.0, 0.0)), f.x), mix(cell2(i + vec2(0.0, 1.0)), cell2(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
     float r = length(vPlace);
     if (r > 1.0) discard;
@@ -204,15 +270,15 @@ void main() {
         vec2 s = vec2(vPlace.x * cos(t) - vPlace.y * sin(t), vPlace.x * sin(t) + vPlace.y * cos(t));
         light += line(max(abs(s.x), abs(s.y)) - 0.468, 0.0035) * 0.8;
     }
-    // Petals in the middle.
-    float petals = 0.20 + 0.12 * abs(cos(a * 4.0 - uTime * 0.5));
-    light += line(r - petals, 0.004) * 0.9;
-    // A wave runs outwards.
-    float wave = fract(uTime * 0.35);
-    light += (1.0 - smoothstep(0.0, 0.06, abs(r - wave))) * (1.0 - wave) * 0.30;
-    light += pow(max(0.0, 1.0 - abs(r - 0.80) * 6.0), 2.0) * 0.10 + (1.0 - r) * 0.10;
-    light *= 0.80 + 0.20 * sin(uTime * 2.1);
-    fragColor = vec4((uColor * light + vec3(max(light - 0.75, 0.0) * 0.35)) * uLight, 1.0);
+    // It burns unevenly: some places are white hot, others almost cold, and that wanders.
+    vec2 g = vPlace * 6.0;
+    float burn = noise(g + vec2(uTime * 0.35, -uTime * 0.22)) * 0.6 + noise(g * 2.7 - vec2(uTime * 0.6, uTime * 0.4)) * 0.4;
+    light *= smoothstep(0.18, 0.78, burn) * 1.5 + 0.12;
+    // Glowing mist lies low over it.
+    float mist = noise(vPlace * 3.1 + vec2(-uTime * 0.18, uTime * 0.13)) * noise(vPlace * 5.3 - uTime * 0.21);
+    light += mist * (1.0 - smoothstep(0.55, 1.0, r)) * 0.42;
+    vec3 c = mix(uColor * uColor, uColor, clamp(light, 0.0, 1.0));
+    fragColor = vec4((c * light + vec3(max(light - 0.70, 0.0) * 0.55)) * uLight * (1.0 - smoothstep(0.97, 1.0, r)), 1.0);
 }
 )";
 
@@ -229,7 +295,7 @@ void main() {
     float a = v * 8.0 - uTime * 2.4 + float(gl_InstanceID) * 3.14159265;
     float rise = fract(uTime * 0.16 + float(gl_InstanceID) * 0.5);
     float r = uRadius * (0.80 + 0.35 * sin(v * 3.14159265));
-    float wide = 0.055 * sin(v * 3.14159265);
+    float wide = 0.150 * sin(v * 3.14159265);
     vec3 world = uCenter + vec3(sin(a) * r, uHeight * (rise * 0.35 + v * 0.65) + side * wide, cos(a) * r);
     vPlace = vec2(side, v);
     gl_Position = uViewProjection * vec4(world, 1.0);
@@ -244,12 +310,27 @@ uniform vec3 uColor;
 uniform float uLight;
 uniform float uTime;
 out vec4 fragColor;
+float cell(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(cell(i), cell(i + vec2(1.0, 0.0)), f.x), mix(cell(i + vec2(0.0, 1.0)), cell(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
-    float body = pow(max(0.0, 1.0 - abs(vPlace.x)), 1.5);
     float ends = sin(clamp(vPlace.y, 0.0, 1.0) * 3.14159265);
-    float flow = 0.65 + 0.35 * sin(vPlace.y * 26.0 - uTime * 7.0);
-    float light = body * ends * flow;
-    fragColor = vec4((uColor * light + vec3(pow(light, 4.0) * 0.6)) * uLight, 1.0);
+    float edge = max(0.0, 1.0 - vPlace.x * vPlace.x);
+    // Thin threads that cross and part again, in a veil of light.
+    float threads = 0.0;
+    for (int i = 0; i < 3; ++i) {
+        float k = float(i);
+        float at = (noise(vec2(vPlace.y * (7.0 + 3.0 * k) - uTime * (1.6 + 0.5 * k), k * 9.7)) - 0.5) * 1.5;
+        float d = (vPlace.x - at) * (9.0 + 4.0 * k);
+        threads += exp(-d * d) * (0.4 + 0.9 * noise(vec2(vPlace.y * 14.0 - uTime * 3.4, k * 5.1 + 2.0)));
+    }
+    float veil = noise(vec2(vPlace.y * 9.0 - uTime * 1.8, vPlace.x * 1.6 + 4.0));
+    float light = (threads * 0.85 + veil * veil * 0.38) * edge * ends;
+    fragColor = vec4((uColor * light + vec3(max(light - 0.55, 0.0) * 0.7)) * uLight, 1.0);
 }
 )";
 
@@ -304,12 +385,20 @@ uniform float uLight;
 uniform float uTime;
 uniform float uGlow;
 out vec4 fragColor;
+float cell(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(cell(i), cell(i + vec2(1.0, 0.0)), f.x), mix(cell(i + vec2(0.0, 1.0)), cell(i + vec2(1.0, 1.0)), f.x), f.y);
+}
 void main() {
     float face = abs(dot(normalize(vNormal), normalize(vToEye)));
     float ends = smoothstep(0.0, 0.10, vPlace.z);
     if (uGlow > 0.5) {
         // A soft cloud of light around the body.
-        float soft = pow(face, 2.2) * 0.34 * ends * uLight;
+        float torn = noise(vec2(vPlace.z * 46.0 - uTime * 3.6, vPlace.x * 60.0 + vPlace.y * 40.0));
+        float soft = pow(face, 1.8) * (0.10 + 0.52 * torn * torn) * ends * uLight;
         fragColor = vec4(uColor * soft, soft * 0.15);
         return;
     }
@@ -322,7 +411,11 @@ void main() {
     float edge = pow(1.0 - face, 1.6);
     float light = 0.50 + 0.38 * scale * (1.0 - vHeat) + 0.75 * wave + 0.9 * edge;
     vec3 color = uColor * light + (vec3(1.0, 0.95, 0.82) - uColor * 0.4) * clamp(wave * 0.45 + edge * 0.35 + vHeat * 1.1, 0.0, 1.0);
-    float cover = clamp(0.72 + 0.28 * edge + vHeat, 0.0, 1.0) * ends * uLight;
+    // The body is fire that runs from the head to the tail: bright veins, dark gaps between them.
+    float burn = noise(vec2(vPlace.z * 58.0 + uTime * 4.2, around * 1.3)) * 0.62 + noise(vec2(vPlace.z * 130.0 + uTime * 7.0, around * 2.9)) * 0.38;
+    float vein = smoothstep(0.34, 0.80, burn);
+    color = mix(uColor * uColor * 0.42, color * 1.12, clamp(vein + vHeat * 1.2 + edge * 0.25, 0.0, 1.0)) + (vec3(1.0) - uColor * 0.5) * smoothstep(0.66, 0.92, burn) * 0.55;
+    float cover = clamp(0.38 + 0.55 * vein + 0.20 * edge + vHeat, 0.0, 1.0) * ends * uLight;
     fragColor = vec4(color * cover, cover);
 }
 )";
@@ -354,7 +447,9 @@ bool Effects::create() {
     glBindBuffer(GL_ARRAY_BUFFER, cloudBuffer_);
     glVertexAttribPointer(0, 4, GL_FLOAT, GL_FALSE, sizeof(Cloud), nullptr);
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(Cloud), reinterpret_cast<const void*>(offsetof(Cloud, heat)));
-    for (GLuint i = 0; i < 2; ++i) {
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(Cloud), reinterpret_cast<const void*>(offsetof(Cloud, color)));
+    glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Cloud), reinterpret_cast<const void*>(offsetof(Cloud, tail)));
+    for (GLuint i = 0; i < 4; ++i) {
         glEnableVertexAttribArray(i);
         glVertexAttribDivisor(i, 1);
     }
@@ -410,7 +505,7 @@ void Effects::sparks(const std::vector<Spark>& list) {
     add(false);
 }
 
-void Effects::clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Vec3 light) {
+void Effects::clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Vec3 light, float seconds) {
     if (list.empty()) {
         return;
     }
@@ -424,6 +519,8 @@ void Effects::clouds(std::vector<Cloud>& list, Vec3 right, Vec3 up, Vec3 sun, Ve
     cloudProgram_.set("uUp", up);
     cloudProgram_.set("uSun", dot(sun, right), dot(sun, up));
     cloudProgram_.set("uLight", light);
+    cloudProgram_.set("uEye", eye_);
+    cloudProgram_.set("uTime", std::fmod(seconds, 600.0f));
     glBindVertexArray(cloudArray_);
     glBindBuffer(GL_ARRAY_BUFFER, cloudBuffer_);
     glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(count * sizeof(Cloud)), list.data() + (list.size() - count), GL_STREAM_DRAW);

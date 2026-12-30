@@ -24,10 +24,10 @@ Vec3 towards(Vec3 from, Vec3 to, float most) {
 
 }  // namespace
 
-Flight Flight::across(float direction, float scale) {
+Flight Flight::across(float direction, float scale, float aside) {
     const float angle = direction * 2.0f * kPi;
     // A little beside the middle, so every flight sees other places.
-    const float beside = std::sin(direction * 40.0f) * 70.0f * scale;
+    const float beside = (std::sin(direction * 40.0f) * 30.0f + aside * 150.0f) * scale;
     const float kReach = 520.0f * scale;
     Flight flight;
     flight.direction = {std::sin(angle), 0.0f, -std::cos(angle)};

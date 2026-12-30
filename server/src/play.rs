@@ -174,6 +174,7 @@ pub fn cfg_message(s: &State) -> J {
         .with("shopOn", c.on("shop"))
         .with("pay", c.str("payText"))
         .with("revision", s.content.revision())
+        .with("app", s.apps.stamp())
         .with("season", J::obj().with("number", season.0).with("name", season.1).with("first", season.2).with("last", season.3))
         .with("lucky0", lucky("lucky0"))
         .with("lucky1", lucky("lucky1"))

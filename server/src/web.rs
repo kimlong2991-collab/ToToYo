@@ -83,6 +83,7 @@ impl Request {
         let text = match code {
             200 => "OK",
             206 => "Partial Content",
+            302 => "Found",
             400 => "Bad Request",
             401 => "Unauthorized",
             403 => "Forbidden",

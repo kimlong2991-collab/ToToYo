@@ -1,5 +1,88 @@
 # Changes
 
+## 0.30.1 (app and server)
+
+- The game has one address only: `totoyo.kz.ci`. The address made of the IP is gone from the app, the server and the scripts.
+- The installation checks the domain first. If it does not lead to the VPS, nothing is changed.
+- `bash vps-totoyo.sh` needs no IP any more.
+- Apps with 0.28 or older know only the address with the IP. They cannot connect after the update of the server and need the new APK. 0.29 and 0.30 go on working.
+
+**Changed files:** `MainActivity.kt`, `assets/server-spare.txt` (deleted), `scripts/check_apk.sh`, `server/install.sh`, `server/web/app.js`, `push-totoyo.sh`, `vps-totoyo.sh`.
+
+## 0.30.0 (app and server)
+
+**New versions of the app inside the game**
+
+- New update screen: a ring of light and a bar from 0 to 100 %, the size like "12.4 MB / 100 MB", the speed, the time that is left, the old and the new version, and what is new. Light runs through the bar, sparks fly into the ring, and rings of light spread when it is done.
+- It has a look for every step: found, downloading, paused, checking, ready, permission, installing, stopped.
+- The app from GitHub gets new versions from the own server. The download goes on after a pause, after the app was closed and after a lost connection. The size, the checksum, the name of the app and the signing key are checked before it is installed.
+- The app from Google Play gets new versions from the store, with the same screen.
+- During a match the download waits, so that the ping stays low. It goes on after the match.
+- "Everybody must update": the old version cannot play any more until it is updated.
+- The bars of the first download and of the game data have the new look too.
+
+**Admin page: App update**
+
+- Choose the zip from GitHub Actions or the APK. The page reads the version, shows the upload from 0 to 100 %, and sends the version to all phones.
+- It warns when the APK has another signing key or is older, because phones would refuse it.
+- One link for new players that always gives the newest version: `https://totoyo.kz.ci/app/ToToYo.apk`.
+
+**GitHub**
+
+- Two kinds of the app: `direct` (APK) and `play` (AAB for Google Play). With the signing key in the secrets each run also makes `ToToYo-play-aab`.
+- Players with 0.28, 0.29 and 0.30 can play together.
+
+**Changed files:** `game/update_screen.cpp` (new), `game/{game,host,shine}.h`, `game/{game,screens,lobby_screen,account}.cpp`, `platform/android_host.*`, `AppUpdater.kt` (new), `app/src/direct/` (new), `app/src/play/` (new), `MainActivity.kt`, `app/build.gradle.kts`, `gradle/libs.versions.toml`, `.github/workflows/android.yml`, `server/src/app.rs` (new), `server/src/{main,admin,play,state}.rs`, `server/web/{app.js,style.css}`, tests.
+
+## 0.29.0 (app and server)
+
+**Real effects of the heroes in place of drawn ones**
+
+- Fall from the ship: the air in front of the hero burns. Flames in the color of the drop style stream back, with thin smoke and glowing grains that are torn off. No more paper stars.
+- Flying sword: a jet of flame behind the handle, with fast sparks.
+- Landing: a wave of light and dust over the ground.
+- Knockout: the body burns up in flames of light, dust is pushed away, sparks fly up.
+- Healing: warm green light that rises, in place of plus signs.
+- Around the hero: low glowing mist at the feet, small tongues of energy behind the body, embers that flicker and move in curls.
+- Magic circle, ribbons, pillars of light and the dragon: they burn unevenly, with veins, threads and drifting dust, and do not look like plastic any more. The dragon dance has flames that blow off its body.
+- Fire staff: real tongues of fire. Airdrop: a meteor with fire and smoke, then red signal smoke in the wind.
+- Phones with low graphics draw fewer flames, and far heroes only a few.
+
+**Address totoyo.kz.ci**
+
+- The app uses `totoyo.kz.ci`. If it does not answer, the app takes the old address of the same server by itself (`assets/server-spare.txt`).
+- The server answers under both names, so older apps go on working. An update of the server keeps the domain.
+- `install.sh` says it when the domain does not point to the VPS yet, and goes on with the old address.
+- Players with 0.28 and 0.29 can play together.
+
+**Changed files:** `render/effects.*`, `render/scene_renderer.*`, `scenes/hero.cpp`, `scenes/magic.cpp`, `scenes/dances.cpp`, `game/match.*`, `MainActivity.kt`, `OnlineSocket.kt`, `ContentDownloader.kt`, `assets/server.txt`, `assets/server-spare.txt` (new), `server/install.sh`, `push-totoyo.sh`, `vps-totoyo.sh`.
+
+## 0.28.0 (app and server)
+
+**Game**
+
+- Target on the map: touch the large map to set it, touch it again to take it away. It is seen on the large map with a line to it, on the small map, on the compass, and in the world as a line of light with the distance. The own team sees it too, everybody in another color. It goes away when you are there.
+- Random place: on the ship or in the air, open the map and touch RANDOM PLACE. The hero jumps at the right moment and flies to a house by itself. FLY THERE does the same with a target that you chose. The stick takes over at any time.
+- Random map: after the last map, CHANGE MAP has "Random map". It is another one every 4 minutes, and the same for all players, so they still meet.
+- The zone is somewhere else in every match, also half over the sea, and the ship takes more different ways.
+- New colors of the zone: violet while it waits, orange while it closes, red at the end. The next safe zone is green. What is outside is colored on both maps. The wall is a curtain of light with bright lines.
+- Players with 0.27 and 0.28 do not meet in a match.
+
+**Admin page**
+
+- Look in 3D: all clothes, skins, backpacks, blades, hair and ornaments with the same models, pictures, light and effects as in the game. Turn them with a finger, make them larger with two. Also in the skin maker (on guns, man, woman, backpack, blade, turtle), in Skins & items while you change colors, under Shop prices, and for 3D models and pictures of a zip before you add them.
+- CPU, RAM, disk: live values of the VPS every 2 seconds, lines of the last 24 hours, bandwidth now, today, of the month and of each day, memory of the game server, size of its files.
+
+**New files:** `game/map_target.cpp`, `tests/show_export.cpp`, `scripts/pack_show.py`, `server/build.rs`, `server/src/watch.rs`, `server/web/show.js`, `server/web/show/` (only in ToToYo-server.zip). **Changed files:** `game/match.*`, `game/match_net.cpp`, `game/net_play.*`, `game/screens.cpp`, `game/game.*`, `game/lobby_screen.cpp`, `game/play_online.cpp`, `world/safe_zone.cpp`, `world/player.*`, `CMakeLists.txt`, `tests/*`, `server/src/admin.rs`, `server/src/main.rs`, `server/src/room.rs`, `server/web/app.js`, `server/web/style.css`, `server/web/index.html`.
+
+## Server 0.27.1
+
+- Skins, maps, pictures and sounds can come from Cloudflare (free plan, no domain, no bank card). Accounts and matches stay on the VPS. The app stays 0.27.0.
+- New files go there by themselves after Publish. If a phone can not get a file there, it gets it from the VPS.
+- The admin page shows under "Files & update" how many files are on Cloudflare.
+
+**New files:** `server/cloudflare.py`, `server/test/cloudflare_test.py`. **Changed files:** `server/install.sh`, `server/src/main.rs`, `server/src/content.rs`, `server/src/admin.rs`, `server/src/web.rs`, `server/web/app.js`, `server/README.md`.
+
 ## 0.27.0
 
 - Scopes are things to find now, from x1 to x8. Only scopes that you picked up can be used. Without one, aiming is over the shoulder.

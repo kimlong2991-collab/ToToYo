@@ -16,4 +16,5 @@ local.properties
 
 # The game data lives only on the game server, never on GitHub
 /content/
+/server/web/show/
 server/target/

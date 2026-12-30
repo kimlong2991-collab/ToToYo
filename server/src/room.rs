@@ -39,6 +39,7 @@ pub mod event {
     pub const READY: u8 = 10;
     pub const DANCE: u8 = 11;
     pub const CHAT: u8 = 12;
+    pub const MARK: u8 = 13;
     pub const HOST: u8 = 17;
     pub const WIN: u8 = 19;
     pub const BEGIN: u8 = 20;
@@ -410,6 +411,14 @@ impl Room {
                     if i != slot {
                         self.seats[i].send(Out::Data(frame.clone()), false);
                     }
+                }
+            }
+            // A target on the map, only for the own team.
+            MARK if data.len() == 8 && first == slot && data[1] <= 1 && self.begun => {
+                let frame = Arc::new(web::frame(2, &event(kind, data)));
+                let team = slot / self.team * self.team;
+                for i in (team..(team + self.team).min(SEATS)).filter(|i| *i != slot) {
+                    self.seats[i].send(Out::Data(frame.clone()), false);
                 }
             }
             CHAT if data.len() >= 2 && data.len() <= LONGEST_CHAT + 1 => self.chat(slot, data[0], &data[1..]),
@@ -855,6 +864,12 @@ mod tests {
         room.take(a, &[2, DANCE, a as u8, 3]);
         room.take(a, &[2, DANCE, c as u8, 3]);
         assert_eq!(events(&rc, DANCE), 1);
+        // A target on the map: only for the team, and only the own one.
+        heard(&rb);
+        heard(&rc);
+        room.take(a, &[2, MARK, a as u8, 1, 0, 1, 0, 0, 0, 2]);
+        room.take(a, &[2, MARK, b as u8, 1, 0, 1, 0, 0, 0, 2]);
+        assert_eq!((events(&rb, MARK), events(&rc, MARK)), (1, 0));
         // Who is out talks only with the team.
         room.take(a, &[2, DOWN, a as u8, NOBODY, 1, 0]);
         heard(&rb);

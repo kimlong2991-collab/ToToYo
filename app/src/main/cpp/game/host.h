@@ -17,6 +17,20 @@ struct DownloadStatus {
     int revision = 0;  // of the newest download that is known
 };
 
+// A new version of the app itself, from the own server or from Google Play.
+struct AppUpdate {
+    // Same numbers as in AppUpdater.kt. kAllow: the player must allow this app to install, in the phone settings.
+    enum class State { kNone = 0, kAvailable = 1, kRunning = 2, kPaused = 3, kChecking = 4, kReady = 5, kAllow = 6, kInstalling = 7, kFailed = 8 };
+    State state = State::kNone;
+    int64_t done = 0;
+    int64_t total = 0;    // 0: not known
+    std::string version;  // empty: not known
+    bool must = false;    // the old version may not play any more
+    bool store = false;   // Google Play does it
+    std::string problem;  // one word, see AppUpdater.kt
+    std::vector<std::string> news;
+};
+
 struct NetStatus {
     // Same numbers as in OnlineSocket.kt. kNone: this game has no server.
     enum class State { kNone = 0, kConnecting = 1, kOpen = 2 };
@@ -43,6 +57,11 @@ public:
     virtual void pauseDownload() = 0;
     // Asks if there is something new, without getting it.
     virtual void lookForUpdate() {}
+    virtual AppUpdate appUpdate() const { return {}; }
+    virtual void lookForApp() {}
+    virtual void startApp() {}
+    virtual void pauseApp() {}
+    virtual void installApp() {}
     // True on mobile data or another connection that may cost money.
     virtual bool connectionCostsMoney() const = 0;
 

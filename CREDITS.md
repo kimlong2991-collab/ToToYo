@@ -35,4 +35,5 @@ be listed here.
 | AndroidX AppCompat | 1.7.1 | Apache 2.0 |
 | AndroidX Core KTX | 1.16.0 | Apache 2.0 |
 | Kotlin standard library | 2.3.0 | Apache 2.0 |
+| Google Play In-App Update (only in the version for Google Play) | 2.1.0 | Free, not open source: Play Core Software Development Kit Terms of Service |
 | LLVM libc++ (from Android NDK) | r28c | Apache 2.0 with LLVM exception |

@@ -106,12 +106,12 @@ jobs:
       - name: Build debug APK
         run: |
           chmod +x gradlew
-          bash scripts/build_apk.sh assembleDebug
+          bash scripts/build_apk.sh assembleDirectDebug
 
       - name: Check debug APK
         run: |
           mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/ToToYo-debug.apk
+          cp app/build/outputs/apk/direct/debug/app-direct-debug.apk dist/ToToYo-debug.apk
           bash scripts/check_apk.sh dist/ToToYo-debug.apk "$ANDROID_HOME/ndk/$NDK_VERSION"
 
       - name: Upload debug APK
@@ -137,7 +137,7 @@ jobs:
             echo "::warning title=No release APK::Run scripts/make_keystore.sh once to make a signing key. Only the debug APK was built."
           fi
 
-      - name: Build signed release APK
+      - name: Build signed release APK, and AAB for Google Play
         if: steps.signing.outputs.ready == 'true'
         env:
           KEYSTORE_BASE64: ${{ secrets.TOTOYO_KEYSTORE_BASE64 }}
@@ -148,10 +148,19 @@ jobs:
         run: |
           trap 'rm -f "$TOTOYO_KEYSTORE_FILE"' EXIT
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$TOTOYO_KEYSTORE_FILE"
-          bash scripts/build_apk.sh assembleRelease
-          cp app/build/outputs/apk/release/app-release.apk dist/ToToYo-release.apk
+          bash scripts/build_apk.sh assembleDirectRelease
+          cp app/build/outputs/apk/direct/release/app-direct-release.apk dist/ToToYo-release.apk
           bash scripts/check_apk.sh dist/ToToYo-release.apk "$ANDROID_HOME/ndk/$NDK_VERSION"
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify dist/ToToYo-release.apk
+          bash scripts/build_apk.sh bundlePlayRelease
+          cp app/build/outputs/bundle/playRelease/app-play-release.aab dist/ToToYo-play.aab
+          jarsigner -verify dist/ToToYo-play.aab
+          # Google Play refuses an app that installs packages by itself.
+          unzip -p dist/ToToYo-play.aab base/manifest/AndroidManifest.xml > /tmp/play-manifest
+          if grep -qa REQUEST_INSTALL_PACKAGES /tmp/play-manifest; then
+            echo "::error::The Play version must not have REQUEST_INSTALL_PACKAGES"
+            exit 1
+          fi
 
       - name: Upload release APK
         if: steps.signing.outputs.ready == 'true'
@@ -159,4 +168,12 @@ jobs:
         with:
           name: ToToYo-release-apk
           path: dist/ToToYo-release.apk
+          if-no-files-found: error
+
+      - name: Upload AAB for Google Play
+        if: steps.signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: ToToYo-play-aab
+          path: dist/ToToYo-play.aab
           if-no-files-found: error
