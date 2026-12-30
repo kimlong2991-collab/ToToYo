@@ -24,7 +24,7 @@ void Online::saveToken(const std::string& token) {
 }
 
 Online::Person Online::person(const Json& j) {
-    return {j["id"].number(), j["name"].text(), j["on"].number(), j["points"].number(), j["seen"].large(), j["common"].number(), j["kills"].number(), j["mate"].yes()};
+    return {j["id"].number(), j["name"].text(), j["on"].number(), j["points"].number(), j["seen"].large(), j["common"].number(), j["kills"].number(), j["mate"].yes(), j["look"].text().substr(0, 4000)};
 }
 
 std::vector<Online::Person> Online::persons(const Json& j) {
@@ -77,8 +77,17 @@ bool Online::take(Json* message) {
     return true;
 }
 
+// Everything that belongs to one connection begins again.
+void Online::newLine() {
+    in_ = waiting_ = resumed_ = false;
+    party_.clear();
+    nonce_.clear();
+    openTime_ = clockTime_ = 0.0f;
+}
+
 void Online::resume() {
     resumed_ = true;
+    sinceResume_ = 0.0f;
     if (!token_.empty()) {
         waiting_ = send(Json::object().set("t", "resume").set("token", token_));
     }
@@ -99,12 +108,11 @@ void Online::step(float seconds) {
     const bool open = host_.netStatus().state == NetStatus::State::kOpen;
     if (open != open_) {
         open_ = open;
-        in_ = waiting_ = false;
-        party_.clear();
-        resumed_ = !open;
-        nonce_.clear();
-        openTime_ = clockTime_ = 0.0f;
+        if (!open) {
+            newLine();
+        }
     }
+    sinceResume_ += seconds;
     if (open) {
         // The server asks first who speaks ("hi"), then comes "cfg". An older server says nothing, or only "cfg".
         openTime_ += seconds;
@@ -122,7 +130,16 @@ void Online::step(float seconds) {
             }
         }
     }
-    for (std::string& text : host_.netTake()) {
+    std::vector<std::string> texts = host_.netTake();
+    // While the app is away, lines can close and open again without anybody looking. Each one begins with "hi", and only
+    // the last one still lives.
+    constexpr std::string_view kHi = R"({"t":"hi")";
+    std::size_t last = 0;
+    for (std::size_t i = 0; i < texts.size(); ++i) {
+        last = texts[i].compare(0, kHi.size(), kHi) == 0 ? i : last;
+    }
+    for (std::size_t i = 0; i < texts.size(); ++i) {
+        std::string& text = texts[i];
         if (!text.empty() && static_cast<unsigned char>(text[0]) < 32) {
             if (frames_.size() < 600) {
                 frames_.push_back(std::move(text));
@@ -131,7 +148,12 @@ void Online::step(float seconds) {
         }
         Json m = Json::parse(text);
         const std::string& kind = m["t"].text();
+        if (i < last && (kind == "hi" || kind == "cfg")) {
+            continue;  // of a line that is gone
+        }
         if (kind == "hi") {
+            // Nobody is logged in on a new line, also when the game did not see the old one end.
+            newLine();
             nonce_ = m["nonce"].text();
             sayWhoWeAre();
             continue;
@@ -194,6 +216,13 @@ void Online::step(float seconds) {
             continue;
         } else if (kind == "no" && m["for"].text() == "login") {
             waiting_ = false;
+        } else if (kind == "no" && !token_.empty() && (m["for"].text() == "session" || m["why"].text() == "Please log in first.")) {
+            // The server forgot this phone, but the phone still has its key: logs in again by itself.
+            in_ = false;
+            if (sinceResume_ > 3.0f) {
+                resume();
+            }
+            continue;
         }
         if (messages_.size() < 200) {
             messages_.push_back(std::move(m));

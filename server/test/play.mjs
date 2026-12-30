@@ -64,6 +64,7 @@ const [ida, idb] = [a.last.me.id, b.last.me.id];
 check('numbers', ida >= 1e7 && ida !== idb);
 
 // Friends and party.
+{ const lost = await phone(); await sleep(50); const n = await lost.ask('friends', {}, 'no'); check('a phone that is not logged in is told so', n.for === 'session' && n.why === 'Please log in first.'); lost.ws.close(); }
 check('nobody', (await a.ask('add', { who: 'nobody_here' }, 'no')).why.includes('no such'));
 check('myself', (await a.ask('add', { who: A }, 'no')).why.includes('you'));
 await a.ask('add', { who: String(idb) }, 'say'); await settle(50);
@@ -78,6 +79,8 @@ await Promise.all([b.next('invited'), a.ask('invite', { id: idb }, 'say')]);
 await b.ask('join', { id: ida }, 'party');
 await settle(50);
 check('party', a.last.party.list.length === 2 && a.last.party.leader === ida);
+b.send('look', { look: 'body=1\nwarrior=1\nwear=outfit/angkor\nwear=ride/turtle\ncharm=none\n' }); await settle(120);
+check('friends see the clothes', a.last.party.list.find(p => p.id === idb).look === 'body=1\nwarrior=1\nwear=outfit/angkor\n' && !JSON.stringify(a.last.friends).includes('wear='));
 check('no second use of an invitation', (await b.ask('join', { id: ida }, 'no')).t === 'no');
 await a.ask('leave', {}, 'party'); await settle(60);
 check('party ends', b.last.party.list.length === 0);
@@ -304,7 +307,11 @@ check('effect in use stays', (await admin('effect_delete', { id: 'fx' + tag })).
 await admin('wheel_save', { ...wheelOld, style: {} }); check('effect is gone', (await admin('effect_delete', { id: 'fx' + tag })).code === 200);
 // Anti-cheat: skins that are not owned, a changed app, a clock that runs too fast.
 const points = async id => (await admin('guard')).list.find(p => p.id === id);
-a.send('look', { look: 'body=0\nwear=outfit/gold\nwear=outfit/snow\nskin=rifle:galaxy\nskin=pistol:jungle\ncharm=moon\ncharm=star\n' }); a.send('wears', { wears: 'gold' }); await settle(150);
+// The draws above give random things, so take some that this player did not win.
+const have = new Set(a.last.me.owned), missing = (shelf, names) => names.find(n => !have.has(`${shelf}/${n}`));
+const [cloth, paint, charm] = [missing('outfit', ['gold', 'sunking', 'voidmage']), missing('finish', ['galaxy', 'lava', 'dragon']), missing('charm', ['moon', 'lotus'])];
+if (process.env.SHOW) console.log('owned:', [...have].join(' '));
+a.send('look', { look: `body=0\nwear=outfit/${cloth}\nwear=outfit/snow\nskin=rifle:${paint}\nskin=pistol:jungle\ncharm=${charm}\ncharm=star\n` }); a.send('wears', { wears: cloth }); await settle(150);
 const suspect = await points(ida); check('skin that is not owned', suspect?.list.some(x => x.kind === 'skin'));
 const question = a.got.find(m => m.t === 'hi').nonce, sha = t => createHash('sha256').update(t).digest('hex'), proof = (key, bits) => sha(`${question}|${key}|${bits}|ToToYo guard 1`);
 a.send('app', { key: 'ab', bits: 0, proof: 'nonsense' }); await settle(100); check('app with a wrong answer', (await points(ida)).list.some(x => x.kind === 'app'));
@@ -333,7 +340,7 @@ await admin('user_ban', { id: ida, on: false });
 check('wrong password', (await d.ask('login', { name: A, pass: 'nope nope' }, 'in', 'no')).t === 'no');
 const again = await d.ask('login', { name: String(ida), pass: 'my-long-pass' }, 'in', 'out', 'no');
 check('login by number', again.t === 'in');
-check('free again, without stolen skins', again.t === 'in' && !/galaxy|outfit\/gold|charm=moon/.test(again.look) && /outfit\/snow/.test(again.look) && /jungle/.test(again.look));
+check('free again, without stolen skins', again.t === 'in' && ![`:${paint}`, `outfit/${cloth}`, `charm=${charm}`].some(x => again.look.includes(x)) && /outfit\/snow/.test(again.look) && /jungle/.test(again.look));
 check('change password', (await d.ask('password', { pass: 'my-long-pass', next: 'new-long-pass' }, 'token', 'no')).t === 'token');
 const e = await phone();
 check('old key is dead', (await e.ask('resume', { token: hello.token }, 'in', 'out')).t === 'out');

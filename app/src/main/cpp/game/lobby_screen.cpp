@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <sstream>
 
 #include "core/number_text.h"
 #include "game/game.h"
@@ -246,6 +247,58 @@ void Game::drawModeCard(Ui& ui) {
     }
 }
 
+std::vector<const Online::Person*> Game::partyFriends() const {
+    std::vector<const Online::Person*> all;
+    for (const Online::Person& p : online_.party()) {
+        if (p.id != online_.id() && all.size() < 3) {
+            all.push_back(&p);
+        }
+    }
+    return all;
+}
+
+// Builds the heroes of the friends, one in a picture. Without them their memory is free again.
+void Game::dressFriends(bool here) {
+    const auto party = here ? partyFriends() : std::vector<const Online::Person*>{};
+    bool gone = false;
+    bool built = false;
+    for (std::size_t i = 0; i < gpu_->friends.size(); ++i) {
+        Gpu::Friend& place = gpu_->friends[i];
+        std::string key;
+        if (i < party.size()) {
+            // An update can bring clothes that this phone did not know before.
+            key = std::to_string(party[i]->id) + " " + std::to_string(content_.revision()) + "\n" + party[i]->look;
+        }
+        if (key == place.key || (built && !key.empty())) {
+            continue;
+        }
+        gone = gone || !place.key.empty();
+        place.key = key;
+        if (key.empty()) {
+            place.hero.destroy();
+            continue;
+        }
+        // The server has looked already whether all this is really owned.
+        std::string text = "warrior=1\nbody=0\n" + party[i]->look;
+        std::istringstream lines(party[i]->look);
+        for (std::string line; std::getline(lines, line);) {
+            if (line.rfind("wear=", 0) == 0) {
+                text += "\nown=" + line.substr(5);
+            } else if (line.rfind("skin=", 0) == 0 && line.find(':') != std::string::npos) {
+                text += "\nown=finish/" + line.substr(line.find(':') + 1);
+            }
+        }
+        place.look = SaveData::fromText(text + "\n");
+        const Item& clothes = kOutfits[place.look.wornOn(Shelf::kOutfit)];
+        place.hero.build(clothes, kBlades[place.look.wornOn(Shelf::kBlade)], 1, &kHairs[place.look.wornOn(Shelf::kHair)]);
+        place.hero.useModel(modelOf(clothes));
+        built = true;
+    }
+    if (gone) {
+        forgetModels();
+    }
+}
+
 // The own name over the head of the hero, friends of the team beside him, and one button in front of him.
 void Game::drawParty(Ui& ui) {
     const auto& party = online_.party();
@@ -264,23 +317,23 @@ void Game::drawParty(Ui& ui) {
         const std::string name = account() ? online_.name() : "Guest " + std::to_string(save_.playerNumber);
         const float size = 30.0f * std::min(1.0f, 250.0f / std::max(1.0f, font_.measure(Face::kTitle, 30.0f, name)));
         const float wide = font_.measure(Face::kTitle, size, name) + 86.0f;
-        const Rect tag{middle - wide * 0.5f, 118.0f, wide, 48.0f};
+        // The camera goes back when friends are there.
+        const float top = std::max(118.0f, LobbyScene::onScreen(view_, {0.0f, 1.93f, 0.0f}).y * ui.height() - 48.0f);
+        const Rect tag{middle - wide * 0.5f, top, wide, 48.0f};
         draw.panel(tag, {Color{6, 12, 40, 165}, Color{6, 12, 40, 120}, colors::kGold.withAlpha(0.65f), 2.0f, 24.0f, 0.0f});
         draw.polygon({{middle - 9.0f, tag.bottom()}, {middle + 9.0f, tag.bottom()}, {middle, tag.bottom() + 10.0f}}, colors::kGold.withAlpha(0.65f));
         drawBadgePicture(ui, rankOf(levelFor(save_.points)), tag.x + 34.0f, tag.centerY(), 46.0f, 46.0f, 1.0f);
         ui.title(name, tag.x + 62.0f, tag.centerY(), size, colors::kWhite, Align::kLeft);
     }
-    int other = 0;
-    for (int i = 0; together && i < here; ++i) {
-        const Online::Person& p = party[static_cast<std::size_t>(i)];
-        if (p.id == online_.id()) {
-            continue;
-        }
-        // Right, left, right below.
-        constexpr float kSide[] = {1.0f, -1.0f, 1.0f};
-        const float w = 208.0f;
-        const Rect r{middle + kSide[other % 3] * 262.0f - w * 0.5f, other < 2 ? 640.0f : 712.0f, w, 58.0f};
-        ++other;
+    const auto friends = partyFriends();
+    for (std::size_t i = 0; together && i < friends.size(); ++i) {
+        const Online::Person& p = *friends[i];
+        // Over the head, but never under the panels at the sides.
+        const Point2 head = LobbyScene::onScreen(view_, LobbyScene::friendPlace(i) + Vec3{0.0f, 1.93f, 0.0f});
+        const float w = 196.0f;
+        const float x = std::clamp(middle + head.x * ui.height(), ui.left() + 336.0f + w * 0.5f, ui.right() - 408.0f - w * 0.5f);
+        // The third one stands behind the first one, so his name is higher.
+        const Rect r{x - w * 0.5f, head.y * ui.height() - (i == 2 ? 126.0f : 58.0f), w, 58.0f};
         const Color color = p.on == 2 ? colors::kGoldLight : colors::kGreen;
         glass(draw, r, color, 29.0f);
         drawBadgePicture(ui, rankOf(levelFor(p.points)), r.x + 32.0f, r.centerY(), 48.0f, 48.0f, 1.0f);

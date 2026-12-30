@@ -289,6 +289,7 @@ uniform float uRadius;
 uniform float uHeight;
 uniform float uTime;
 out vec2 vPlace;
+out float vSeen;
 void main() {
     float v = float(gl_VertexID >> 1) / 48.0;
     float side = float(gl_VertexID & 1) * 2.0 - 1.0;
@@ -299,13 +300,16 @@ void main() {
     vec3 world = uCenter + vec3(sin(a) * r, uHeight * (rise * 0.35 + v * 0.65) + side * wide, cos(a) * r);
     vPlace = vec2(side, v);
     gl_Position = uViewProjection * vec4(world, 1.0);
-    vPlace.x *= sin(rise * 3.14159265);
+    // Comes and goes softly, and also where it turns away around the hero: no hard edge there.
+    vec2 ahead = normalize(vec2(uViewProjection[0][3], uViewProjection[2][3]) + vec2(0.0, 1e-5));
+    vSeen = sin(rise * 3.14159265) * smoothstep(0.05, 0.60, abs(dot(vec2(sin(a), cos(a)), ahead)));
 }
 )";
 
 constexpr char kSwirlFragment[] = R"(#version 300 es
 precision highp float;
 in vec2 vPlace;
+in float vSeen;
 uniform vec3 uColor;
 uniform float uLight;
 uniform float uTime;
@@ -329,7 +333,7 @@ void main() {
         threads += exp(-d * d) * (0.4 + 0.9 * noise(vec2(vPlace.y * 14.0 - uTime * 3.4, k * 5.1 + 2.0)));
     }
     float veil = noise(vec2(vPlace.y * 9.0 - uTime * 1.8, vPlace.x * 1.6 + 4.0));
-    float light = (threads * 0.85 + veil * veil * 0.38) * edge * ends;
+    float light = (threads * 0.85 + veil * veil * 0.38) * edge * ends * vSeen;
     fragColor = vec4((uColor * light + vec3(max(light - 0.55, 0.0) * 0.7)) * uLight, 1.0);
 }
 )";

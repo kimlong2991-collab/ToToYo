@@ -322,7 +322,21 @@ pub fn new_season(s: &mut State) {
 
 pub fn party_message(s: &State, party: u32) -> J {
     let p = &s.parties[&party];
-    message("party").with("leader", p.leader).with("list", people(s, p.members.iter().copied()))
+    let list = p.members.iter().filter_map(|id| Some(friend(s, *id)?.with("look", worn(&s.users[id].look)))).collect::<Vec<_>>();
+    message("party").with("leader", p.leader).with("list", list)
+}
+/// The part of a look that friends see in the lobby: body, clothes, hair and blade.
+fn worn(look: &str) -> String {
+    const SEEN: [&str; 7] = ["body=", "warrior=", "wear=outfit/", "wear=hair/", "wear=blade/", "skin=outfit/", "skin=blade/"];
+    let mut out = String::new();
+    for l in look.lines().filter(|l| l.len() < 80 && SEEN.iter().any(|w| l.starts_with(w))) {
+        if out.len() + l.len() > 3000 {
+            break;
+        }
+        out.push_str(l);
+        out.push('\n');
+    }
+    out
 }
 fn tell_party(s: &State, party: u32) {
     if let Some(p) = s.parties.get(&party) {
@@ -1012,7 +1026,7 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
     }
     let me = match s.links.get(&link).and_then(|l| l.user) {
         Some(id) if s.users.contains_key(&id) => id,
-        _ => return s.send_link(link, &no("Please log in first.")),
+        _ => return s.send_link(link, &no("Please log in first.").with("for", "session")),
     };
     let id = m.int("id") as u32;
     let mut money = false;
@@ -1038,10 +1052,16 @@ pub fn handle(shared: &Shared, link: u64, ip: &str, text: &str) {
             let look = m.str("look");
             if look.len() <= 16_000 {
                 let look = own_look(s, me, look);
+                let mut other = false;
                 if let Some(u) = s.users.get_mut(&me) {
+                    other = worn(&u.look) != worn(&look);
                     u.look = look;
                 }
                 s.save(me);
+                // Friends in the lobby see the new clothes at once.
+                if let Some(p) = s.party_of.get(&me).filter(|_| other) {
+                    tell_party(s, *p);
+                }
             }
             Ok(None)
         }

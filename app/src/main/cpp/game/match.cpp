@@ -165,6 +165,7 @@ Bots::Scene Match::scene() {
     scene.zone = waiting ? nullptr : &zone_;
     scene.hero = &player_;
     scene.heroAlive = stands(0);
+    scene.leader = follow_;
     scene.watchedFrom = seen().position();
     return scene;
 }
@@ -184,6 +185,8 @@ void Match::begin(uint32_t seed, NetPlay* net) {
     netCars_.clear();
     marks_ = {};
     autoFly_ = false;
+    follow_ = -1;
+    followed_ = {-1, -1, -1, -1};
     phase_ = Phase::kWaiting;
     seed_ = seed;
     state_ = seed * 747796405u | 1u;
@@ -262,6 +265,8 @@ void Match::beginFlight() {
     zone_.start(island_, seed_);
     marks_ = {};
     autoFly_ = false;
+    follow_ = -1;
+    followed_ = {-1, -1, -1, -1};
     inZone_ = true;
     outside_ = 0.0f;
     player_.board(flight);
@@ -1107,6 +1112,13 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
             buttons.push_back({i == 0 ? MatchButton::kRifle : MatchButton::kRifle2, box.centerX(), box.centerY(), box.h * 0.5f, box.w * 0.5f});
         }
     }
+    if (mayFollow()) {
+        const std::vector<int> friends = followable();
+        for (std::size_t i = 0; i < friends.size(); ++i) {
+            const Rect row = followRow(ui, i);
+            buttons.insert(buttons.begin(), {static_cast<MatchButton>(static_cast<int>(MatchButton::kFollow0) + static_cast<int>(i)), row.centerX(), row.centerY(), row.h * 0.5f, row.w * 0.5f});
+        }
+    }
     if (helpTarget_ >= 0 && !knock_.on) {
         // First in the list: nothing else gets this touch.
         buttons.insert(buttons.begin(), {MatchButton::kHelp, ui.width() * 0.5f, 700.0f, 44.0f, 170.0f});
@@ -1317,6 +1329,16 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     }
     const bool wasOnGround = player_.travel() == Travel::kGround;
     const bool slid = player_.sliding() > 0.0f;
+    if (mayFollow()) {
+        const std::vector<int> friends = followable();
+        for (std::size_t i = 0; i < friends.size(); ++i) {
+            if (controls_.pressed(static_cast<MatchButton>(static_cast<int>(MatchButton::kFollow0) + static_cast<int>(i)))) {
+                follow(friends[i] == follow_ ? -1 : friends[i]);
+                cues_.push_back({Sound::kConfirm, 0.7f, false, {}});
+            }
+        }
+    }
+    flyWithFriend(&input);
     flyToTarget(&input);
     if (driving_ < 0) {
         player_.update(here(), input, stepSeconds);
@@ -3660,6 +3682,9 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
             case MatchButton::kWatchBack:
             case MatchButton::kWatchNext:
             case MatchButton::kWatchEnd:
+            case MatchButton::kFollow0:        // drawn with the name of the friend
+            case MatchButton::kFollow1:
+            case MatchButton::kFollow2:
             case MatchButton::kHelp:           // drawn with the time that it takes
             case MatchButton::kMap: continue;  // the small map is its own button
             case MatchButton::kPause: icon = Icon::kPause; break;
@@ -3818,6 +3843,7 @@ void Match::drawControls(Ui& ui, const SceneRenderer& renderer, const MatchModel
 
     drawRunLock(ui);
     drawBombPower(ui);
+    drawFollow(ui);
     const float middle = ui.width() * 0.5f;
     if (player_.travel() == Travel::kPlane) {
         ui.title(canJumpOut() ? "Tap the star to jump from the ship" : "The ship sails to the island...", middle,

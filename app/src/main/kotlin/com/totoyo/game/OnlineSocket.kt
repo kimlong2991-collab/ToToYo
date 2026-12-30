@@ -51,7 +51,7 @@ class OnlineSocket(
 
     fun start() = synchronized(lock) {
         wanted = true
-        if (keeper?.isAlive != true) keeper = Thread(::keep, "Online").also { it.start() }
+        if (keeper == null) keeper = Thread(::keep, "Online").also { it.start() }
         lock.notifyAll()
     }
 
@@ -68,7 +68,10 @@ class OnlineSocket(
         var failed = 0
         while (true) {
             val name = synchronized(lock) {
-                if (!wanted) return
+                if (!wanted) {
+                    keeper = null // a start at this very moment begins a new one
+                    return
+                }
                 host ?: run { lock.wait(); null }
             } ?: continue
             onState(CONNECTING, 0)

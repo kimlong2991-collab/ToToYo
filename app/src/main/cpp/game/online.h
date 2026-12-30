@@ -23,6 +23,7 @@ public:
         int common = 0;  // friends that both have
         int kills = 0;      // in the last match
         bool mate = false;  // was in the same team there
+        std::string look;   // of somebody in the party: lines of a save, see SaveData
     };
 
     explicit Online(Host& host);
@@ -97,12 +98,14 @@ private:
     bool open_ = false;
     bool in_ = false;
     bool waiting_ = false;
+    void newLine();
     void resume();
     void sayWhoWeAre();
     std::string nonce_;
     int sentBits_ = 0;
     bool resumed_ = false;
     float openTime_ = 0.0f;
+    float sinceResume_ = 99.0f;
     float clockTime_ = 0.0f;
     int people_ = 0;
     Json cfg_;

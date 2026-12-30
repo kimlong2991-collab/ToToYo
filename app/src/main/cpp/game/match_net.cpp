@@ -163,6 +163,7 @@ void Match::happened(const NetEvent& e) {
             }
             break;
         case NetEvent::kMark: takeTarget(e); break;
+        case NetEvent::kFollow: takeFollow(e); break;
         case NetEvent::kChat:
             if (talk_ != nullptr) {
                 talk_->hear(e.a, e.flags != 0, e.text);

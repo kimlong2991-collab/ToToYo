@@ -74,6 +74,13 @@ private:
         SceneTarget lens;    // the picture in a scope
         SceneTarget around;  // the blurred world around it, small and so very cheap
         Hero hero;
+        // Friends of the party in the lobby.
+        struct Friend {
+            std::string key;  // who it is and what is worn. Empty: nobody
+            Hero hero;
+            SaveData look;
+        };
+        std::array<Friend, 3> friends;
         LobbyScene lobby;
         MatchModels match;
         GLuint sky = 0;
@@ -172,6 +179,9 @@ private:
     float arrival(int order) const;
     void drawNetLine(Ui& ui);
     void drawParty(Ui& ui);
+    void dressFriends(bool here);
+    // The others of the party, in the order in which they stand in the lobby.
+    std::vector<const Online::Person*> partyFriends() const;
     bool homeTile(Ui& ui, std::string_view text, Art art, Rect rect, Color light, bool dot, int order);
     void drawModeCard(Ui& ui);
     void drawMapPicture(Ui& ui, const MapPlan& map, Rect rect);

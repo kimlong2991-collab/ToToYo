@@ -49,6 +49,7 @@ pub mod event {
     pub const HELP: u8 = 15; // who lies there, who helps, 1 begins, 0 ends
     pub const UP: u8 = 16; // who stands again, thanks to whom
     pub const HOST: u8 = 17;
+    pub const FOLLOW: u8 = 18; // who drops together with whom. The same twice: with nobody
     pub const WIN: u8 = 19;
     pub const BEGIN: u8 = 20;
 }
@@ -615,6 +616,13 @@ impl Room {
             }
             // A target on the map, only for the own team.
             MARK if data.len() == 8 && first == slot && data[1] <= 1 && self.begun => {
+                let frame = Arc::new(web::frame(2, &event(kind, data)));
+                let team = slot / self.team * self.team;
+                for i in (team..(team + self.team).min(SEATS)).filter(|i| *i != slot) {
+                    self.seats[i].send(Out::Data(frame.clone()), false);
+                }
+            }
+            FOLLOW if data.len() == 2 && first == slot && (data[1] as usize) < SEATS && data[1] as usize / self.team == slot / self.team && self.begun => {
                 let frame = Arc::new(web::frame(2, &event(kind, data)));
                 let team = slot / self.team * self.team;
                 for i in (team..(team + self.team).min(SEATS)).filter(|i| *i != slot) {
@@ -1230,6 +1238,11 @@ mod tests {
         room.take(a, &[2, MARK, a as u8, 1, 0, 1, 0, 0, 0, 2]);
         room.take(a, &[2, MARK, b as u8, 1, 0, 1, 0, 0, 0, 2]);
         assert_eq!((events(&rb, MARK), events(&rc, MARK)), (1, 0));
+        // Dropping together: only the own wish, and only with somebody of the team.
+        room.take(a, &[2, FOLLOW, a as u8, b as u8]);
+        room.take(a, &[2, FOLLOW, b as u8, a as u8]);
+        room.take(a, &[2, FOLLOW, a as u8, c as u8]);
+        assert_eq!((events(&rb, FOLLOW), events(&rc, FOLLOW)), (1, 0));
         // Who is out talks only with the team.
         room.take(a, &[2, DOWN, a as u8, NOBODY, 1, 0]);
         heard(&rb);

@@ -187,7 +187,7 @@ void Match::randomTarget() {
     }
     setTarget(best.x, best.z);
     if (mayFly()) {
-        autoFly_ = true;
+        flyAlone(true);
     }
 }
 
@@ -199,7 +199,6 @@ void Match::flyToTarget(PlayerInput* input) {
         return;
     }
     const Vec3 to = target().place;
-    const Vec3 at = player_.position();
     if (!mayFly() || !target().on || (player_.travel() != Travel::kPlane && std::hypot(input->moveX, input->moveY) > 0.25f)) {
         autoFly_ = false;  // landed, or the player steers again
         return;
@@ -211,6 +210,12 @@ void Match::flyToTarget(PlayerInput* input) {
         input->jump = input->jump || (canJumpOut() && flight.done > along - 12.0f);
         return;
     }
+    steerTo(to, input);
+}
+
+// In the air: over land to this place and down there.
+void Match::steerTo(Vec3 to, PlayerInput* input) {
+    const Vec3 at = player_.position();
     const float left = flat(at, to);
     const float want = std::atan2(to.x - at.x, -(to.z - at.z));
     const float turn = std::remainder(want - yaw_, 2.0f * kPi);
@@ -277,7 +282,7 @@ void Match::drawTargetSigns(Ui& ui, const SceneRenderer& renderer) const {
         pin(ui.draw(), px, py, 30.0f, color);
         ui.title(std::to_string(static_cast<int>(far)) + " m", px, py + 18.0f, 21.0f, color);
     }
-    if (mayFly() && player_.travel() != Travel::kGliding) {
+    if (mayFly() && player_.travel() != Travel::kGliding && follow_ < 0) {
         // Below the lines that tell how to steer.
         const char* text = autoFly_ ? "Flying to your target by itself" : target().on ? "Open the map to fly there by itself" : "Open the map to choose where to land";
         const float y = player_.travel() == Travel::kPlane ? 188.0f : 236.0f;
@@ -319,7 +324,7 @@ bool Match::useMap(Ui& ui, Rect rect) {
             }
             y += 88.0f;
             if (target().on && ui.button("map fly", autoFly_ ? "FLY BY MYSELF" : "FLY THERE", {x, y, w, 66.0f}, autoFly_ ? rgb(0x7CFFB2) : colors::kGold, 25.0f)) {
-                autoFly_ = !autoFly_;
+                flyAlone(!autoFly_);
             }
             y += target().on ? 80.0f : 0.0f;
         }

@@ -1,5 +1,32 @@
 # Changes
 
+## 0.35.1 (app and server)
+
+- Fixed: "Please log in first" although you are logged in, after leaving the game and opening it again. While the app was away the connection closed and opened again without the game seeing it. Now every new connection logs in again by itself, also in the middle of a match.
+- If the server still does not know the phone, the app logs in again without asking the player.
+- Fixed: very rarely the game stayed without a connection after a quick leave and return.
+- The server test on GitHub no longer fails by bad luck: it used skins that the test player sometimes really won in the lucky draw.
+
+**Changed files:** `game/online.{h,cpp}`, `OnlineSocket.kt`, `tests/play_tests.cpp`, `app/build.gradle.kts`, `server/src/play.rs`, `server/test/play.mjs`.
+
+## 0.35.0 (app and server)
+
+**Friends in the lobby**
+
+- Fixed: a friend who joined was only a name. Now the hero stands beside you, with the clothes, hair, blade and skins of the friend. Up to 3 friends. New clothes are seen at once.
+- The name is over the head. The camera goes back a little so that all have room.
+- It also works for friends who still have an older app.
+- Fixed: a hard edge in the ribbon of light around the hero.
+
+**Drop together**
+
+- On the ship and in the air, Duo and Squad have a list **DROP TOGETHER**. FOLLOW: you jump when your friend jumps, fly beside him and land beside him.
+- Move the stick, or touch STOP, to fly by yourself. If a friend follows you, the list says so. Bots of your team can lead too.
+
+**Changed files, app:** `game/match_follow.cpp` (new), `game/{lobby_screen,game,online,match,match_net,map_target,net_play,bots}.*`, `scenes/lobby_scene.*`, `ui/match_controls.h`, `render/effects.cpp`, `CMakeLists.txt`, `tests/play_tests.cpp`, `app/build.gradle.kts`.
+
+**Changed files, server:** `src/{play,room}.rs`, `test/play.mjs`, `Cargo.toml`.
+
 ## 0.34.0 (app)
 
 - The iPhone app is built only on codemagic.io. GitHub builds only the Android app, the workflow `ios.yml` is gone.

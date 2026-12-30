@@ -610,6 +610,48 @@ static void playTeam(const std::string& assets, const std::string& folder) {
         }
         player.wait(0.3f);
     };
+    // Dropping together with a friend: jumps when he does and lands beside him.
+    begin(4);
+    match.start(77u, 4, match.level_);
+    game.popup_ = Popup::kNone;
+    match.beginFlight();
+    player.wait(0.2f);
+    const Bot& guide = match.bots().list()[1];
+    CHECK(guide.team == 0 && match.follows() < 0);
+    player.picture("78-follow-choice");
+    player.tap(game.ui_->left() + 160.0f, 412.0f);
+    CHECK(match.follows() == 2);
+    player.wait(0.2f);
+    player.picture("78-follow-on-ship");
+    bool pictured = false;
+    float apart = 0.0f;
+    float jumped = -1.0f;
+    float guideJumped = -1.0f;
+    for (float t = 0.0f; t < 150.0f && match.player().travel() != Travel::kGround && match.player().travel() != Travel::kSwimming; t += 0.1f) {
+        player.wait(0.1f);
+        const bool air = match.player().travel() == Travel::kFalling || match.player().travel() == Travel::kGliding;
+        guideJumped = guideJumped < 0.0f && guide.body.travel() != Travel::kPlane ? t : guideJumped;
+        jumped = jumped < 0.0f && air ? t : jumped;
+        apart = air && t > jumped + 2.0f ? std::max(apart, length(match.player().position() - guide.body.position())) : apart;
+        if (air && !pictured && t > jumped + 2.5f) {
+            pictured = true;
+            player.picture("78-follow-in-air");
+        }
+    }
+    std::printf("follow: he jumped at %.1f, the player at %.1f, at most %.1f m apart, %.1f m after the landing\n", static_cast<double>(guideJumped), static_cast<double>(jumped), static_cast<double>(apart), static_cast<double>(length(match.player().position() - guide.body.position())));
+    CHECK(jumped > 0.0f && jumped - guideJumped >= 0.0f && jumped - guideJumped < 0.6f && apart < 45.0f && pictured);
+    CHECK(length(match.player().position() - guide.body.position()) < 25.0f);
+    player.wait(0.2f);
+    CHECK(match.follows() < 0);
+    // The stick ends it at once.
+    match.start(78u, 4, match.level_);
+    match.beginFlight();
+    player.wait(0.2f);
+    match.follow(1);
+    CHECK(match.follows() == 1);
+    match.flyAlone(true);
+    CHECK(match.follows() < 0);
+    match.flyAlone(false);
     begin(2);
     Bot& mate = match.bots().list()[0];
     CHECK(mate.team == 0 && match.teamSize() == 2);
@@ -904,8 +946,18 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     player.picture("64-invited");
     player.tap(middle + 114.0f, 176.0f);
     CHECK(host.hasSent("join"));
-    answer({R"({"t":"party","leader":11112222,"list":[{"id":11112222,"name":"Boran","on":1,"points":900},{"id":20024792,"name":"dara7","on":1,"points":0}]})"});
+    answer({R"({"t":"party","leader":11112222,"list":[{"id":11112222,"name":"Boran","on":1,"points":900,"look":"body=1\nwarrior=1\nwear=outfit/firemage\n"},{"id":20024792,"name":"dara7","on":1,"points":0}]})"});
+    player.wait(1.6f);
+    // Friends are seen, not only their names.
+    CHECK(!game.gpu_->friends[0].key.empty() && game.gpu_->friends[0].look.woman && std::string(kOutfits[game.gpu_->friends[0].look.wornOn(Shelf::kOutfit)].id) == "firemage" && game.gpu_->friends[1].key.empty());
     player.picture("65-party");
+    answer({R"({"t":"party","leader":11112222,"list":[{"id":11112222,"name":"Boran","on":1,"points":900,"look":"body=1\nwear=outfit/firemage\n"},{"id":20024792,"name":"dara7","on":1,"points":0},{"id":3,"name":"SreyNeang","on":1,"points":2900,"look":"body=0\nwarrior=1\nwear=outfit/angkor\n"},{"id":4,"name":"Old_App_Friend","on":2,"points":40}]})"});
+    player.wait(1.6f);
+    CHECK(!game.gpu_->friends[2].key.empty());
+    player.picture("65-party-of-4");
+    answer({R"({"t":"party","leader":11112222,"list":[{"id":11112222,"name":"Boran","on":1,"points":900,"look":"body=1\nwear=outfit/firemage\n"},{"id":20024792,"name":"dara7","on":1,"points":0}]})"});
+    player.wait(0.3f);
+    CHECK(game.gpu_->friends[1].key.empty() && game.gpu_->friends[2].key.empty());
 
     // The gift of the server, not the one of the app.
     player.tap(left + 205.0f, 352.0f);
@@ -1011,6 +1063,21 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     host.answers.push_back(std::string("\x02\x0D\x09\x01\x00\x08\x00\x00\x00\x08", 10));  // another team
     player.wait(0.2f);
     CHECK(std::count_if(match.marks().begin(), match.marks().end(), [](const Match::Mark& m) { return m.on; }) == (match.teamSize() > 1 ? 2 : 1));
+    // Friends say whom they follow on the way down. In a circle the one with the lowest seat leads.
+    host.sent.clear();
+    match.bots().list()[0].there = true;
+    match.follow(1);
+    CHECK(match.follows() == 1);
+    player.frame();
+    player.frame();
+    CHECK(std::find(host.sent.begin(), host.sent.end(), std::string("\x02\x12\x03\x00", 4)) != host.sent.end());
+    answer({std::string("\x02\x12\x00\x03", 4)});
+    CHECK(match.follows() == 1 && match.followsMe(1));  // seat 0 is lower and gives up on his phone
+    answer({std::string("\x02\x12\x00\x00", 4), std::string("\x02\x12\x01\x03", 4)});
+    CHECK(!match.followsMe(1) && match.followsMe(2));
+    match.follow(2);
+    CHECK(match.follows() == 1);  // he follows the player already
+    match.follow(-1);
     // Knocked down among real players: the server says who helps, and when somebody stands again.
     const auto told = [&](const std::string& start) { return std::any_of(host.sent.begin(), host.sent.end(), [&](const std::string& m) { return m.compare(0, start.size(), start) == 0; }); };
     match.player().placeOnGround(game.world(), 20.0f, 40.0f);
@@ -1047,6 +1114,25 @@ static void playOnline(const std::string& assets, const std::string& folder) {
     player.wait(1.6f);
     CHECK(std::any_of(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.find(R"("t":"app")") != std::string::npos; }));
     CHECK(host.hasSent("resume"));
+    // The app was away: the line closed and opened again, and the game never saw it. It has to log in on the new line.
+    answer({R"({"t":"in"})"});
+    CHECK(game.online().loggedIn());
+    host.sent.clear();
+    answer({R"({"t":"hi","nonce":"old"})", R"({"t":"cfg"})", R"({"t":"in"})", R"({"t":"hi","nonce":"new"})", R"({"t":"cfg"})"});
+    CHECK(!game.online().loggedIn());
+    CHECK(std::count_if(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.find(R"("t":"app")") != std::string::npos; }) == 1);
+    CHECK(std::count_if(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.find("resume") != std::string::npos; }) == 1);
+    answer({R"({"t":"in"})"});
+    CHECK(game.online().loggedIn());
+    // The server forgot the phone: it logs in again by itself, without a word to the player.
+    player.wait(3.2f);
+    host.sent.clear();
+    game.toastLeft_ = 0.0f;
+    answer({R"({"t":"no","why":"Please log in first."})", R"({"t":"no","why":"Please log in first.","for":"session"})"});
+    CHECK(!game.online().loggedIn() && game.toastLeft_ <= 0.0f);
+    CHECK(std::count_if(host.sent.begin(), host.sent.end(), [](const std::string& m) { return m.find("resume") != std::string::npos; }) == 1);
+    answer({R"({"t":"in"})"});
+    CHECK(game.online().loggedIn());
     // Out, while friends still fight. They win, and everybody sees the points of all.
     answer({std::string("\x02\x04\x03\x09\x05\x00", 6)});
     CHECK(match.eliminated() && match.teamFights() && !match.settled() && match.kills() == 0);

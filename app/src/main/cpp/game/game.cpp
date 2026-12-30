@@ -827,6 +827,9 @@ void Game::drawWorld(float aspect) {
         const Skins skins = look.skinsNow();
         // Every page has its own place for the camera.
         LobbyScene::View goal;
+        const bool friends = wardrobe_ == Wardrobe::kClosed && !partyFriends().empty();
+        dressFriends(friends);
+        goal.far = friends ? partyFriends().size() > 1 ? 5.3f : 5.0f : goal.far;
         goal.shift = wardrobe_ == Wardrobe::kClosed ? 0.0f : -0.36f;
         switch (wardrobe_) {
             case Wardrobe::kClosed:
@@ -867,8 +870,16 @@ void Game::drawWorld(float aspect) {
         view_.pack = look.wornOn(Shelf::kPack);
         view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : 0;
         view_.ride = rides ? static_cast<int>(item_) : 0;
+        std::array<Skins, 3> theirs;
+        for (std::size_t i = 0; i < theirs.size(); ++i) {
+            const Gpu::Friend& f = gpu_->friends[i];
+            theirs[i] = friends && !f.key.empty() ? f.look.skinsNow() : Skins{};
+            view_.friends[i] = {friends && !f.key.empty() ? &f.hero : nullptr, &theirs[i]};
+        }
         gpu_->lobby.draw(gpu_->scene, gpu_->hero, aspect, seconds_, view_);
+        view_.friends = {};
     } else if (screen_ == Screen::kMatch) {
+        dressFriends(false);
         match_.draw(gpu_->scene, gpu_->match, gpu_->hero, aspect, seconds_, sky, gpu_->sky);
     }
 }

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <array>
+
 #include "render/mesh.h"
 #include "render/scene_renderer.h"
 #include "scenes/hero.h"
@@ -36,7 +38,17 @@ public:
         float danced = 0.0f;
         bool showPack = false;
         bool showRide = true;
+        // Friends of the party stand beside the hero.
+        struct Friend {
+            const Hero* hero = nullptr;  // nobody
+            const Skins* skins = nullptr;
+        };
+        std::array<Friend, 3> friends{};
     };
+    // Where a friend stands, and where a point of the scene is on the screen: x from the middle and y from the top,
+    // both in screen heights.
+    static Vec3 friendPlace(std::size_t i);
+    static Point2 onScreen(const View& view, Vec3 at);
     void draw(SceneRenderer& renderer, const Hero& hero, float aspect, float seconds, const View& view) const;
     SkyShip& ship() { return ship_; }
 

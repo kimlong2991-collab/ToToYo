@@ -107,6 +107,10 @@ std::string NetEvent::write() const {
             put8(&to, b);
             put8(&to, flags);
             break;
+        case kFollow:
+            put8(&to, a);
+            put8(&to, b);
+            break;
         case kKnock:
         case kDown:
             put8(&to, a);
@@ -199,6 +203,7 @@ bool NetEvent::read(const uint8_t* data, std::size_t size, NetEvent* to) {
             e.place = readPlace(b + 6);
             break;
         case kHelp:
+        case kFollow:
         case kUp:
             if (!has(e.kind == kHelp ? 3 : 2) || b[0] >= kSlots || b[1] >= kSlots) {
                 return false;

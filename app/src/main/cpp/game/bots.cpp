@@ -802,7 +802,8 @@ bool Bots::follow(const Scene& scene, Bot& bot, float step, Vec3* direction) {
 void Bots::steerDrop(const Scene& scene, Bot& bot, PlayerInput* input) {
     // Team mates of the player jump right after the player and stay close.
     Vec3 spot = bot.dropSpot;
-    if (bot.team == 0 && scene.heroAlive) {
+    const bool leads = scene.leader > 0 && scene.leader - 1 == static_cast<int>(&bot - bots_.data());
+    if (bot.team == 0 && scene.heroAlive && !leads) {
         if (bot.body.travel() == Travel::kPlane) {
             input->jump = scene.hero->travel() != Travel::kPlane && random() < 0.12f;
             return;

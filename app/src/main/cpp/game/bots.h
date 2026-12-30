@@ -146,6 +146,7 @@ public:
         const Player* hero = nullptr;
         Vec3 watchedFrom;  // where the camera follows somebody. Bots around it move finely.
         bool heroAlive = true;
+        int leader = -1;  // the bot that the player follows on the way down
     };
 
     // Chooses names, looks, teams and skills.

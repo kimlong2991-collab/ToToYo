@@ -12,7 +12,56 @@ namespace {
 
 constexpr float kLake = -1.1f;
 
+Camera cameraOf(const LobbyScene::View& view) {
+    Camera camera;
+    camera.eye = {0.0f, view.high + 0.08f, view.far};
+    camera.target = {0.0f, view.high, 0.0f};
+    camera.verticalDegrees = 32.0f;
+    camera.shiftX = view.shift;
+    return camera;
+}
+
+// Stands and breathes. Everybody at an own time.
+HeroPose standing(float seconds, int seed) {
+    HeroPose pose;
+    pose.breath = std::sin(seconds * 1.7f);
+    pose.seconds = seconds;
+    pose.face = character::livingFace(seconds, seed);
+    pose.hips.y = 0.925f + pose.breath * 0.003f;
+    pose.spineTurn = 0.05f;
+    pose.headTurn = std::sin(seconds * 0.5f) * 0.14f;
+    pose.headNod = 0.03f;
+    pose.legOut[0] = 0.15f;
+    pose.legOut[1] = 0.17f;
+    pose.legSwing[0] = 0.10f;
+    pose.knee[0] = 0.10f;
+    pose.legSwing[1] = -0.05f;
+    pose.knee[1] = 0.05f;
+    pose.armOut[0] = 0.24f + pose.breath * 0.01f;
+    pose.armSwing[0] = -0.05f;
+    pose.elbow[0] = 0.38f;
+    pose.armOut[1] = 0.40f + pose.breath * 0.01f;
+    pose.armSwing[1] = 0.12f;
+    pose.elbow[1] = 0.42f;
+    return pose;
+}
+
 }  // namespace
+
+// Right, left, and behind on the right. A step back, so that the own hero stays in front.
+Vec3 LobbyScene::friendPlace(std::size_t i) {
+    constexpr Vec3 kPlaces[] = {{1.06f, 0.0f, -0.70f}, {-1.10f, 0.0f, -0.70f}, {1.86f, 0.0f, -1.45f}};
+    return kPlaces[std::min<std::size_t>(i, 2)];
+}
+
+Point2 LobbyScene::onScreen(const View& view, Vec3 at) {
+    const Camera camera = cameraOf(view);
+    const Vec3 forward = normalize(camera.target - camera.eye);
+    const Vec3 up{0.0f, -forward.z, forward.y};
+    const Vec3 to = at - camera.eye;
+    const float size = 0.5f / (std::max(0.1f, dot(to, forward)) * std::tan(camera.verticalDegrees * 0.5f * 0.017453293f));
+    return {to.x * size, 0.5f - dot(to, up) * size};
+}
 
 void LobbyScene::build() {
     const auto make = [](Mesh& mesh, const auto& build) {
@@ -154,12 +203,6 @@ void LobbyScene::destroy() {
 }
 
 void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, float seconds, const View& view) const {
-    Camera camera;
-    camera.eye = {0.0f, view.high + 0.08f, view.far};
-    camera.target = {0.0f, view.high, 0.0f};
-    camera.verticalDegrees = 32.0f;
-    camera.shiftX = view.shift;
-
     Environment environment = props::environmentFor(view.sky);
     environment.fogStart = 70.0f;
     environment.fogEnd = 520.0f;
@@ -194,30 +237,11 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         environment.fogStart += (4.0f - environment.fogStart) * view.stage;
         environment.fogEnd += (34.0f - environment.fogEnd) * view.stage;
     }
-    renderer.begin(camera, environment, aspect, seconds);
+    renderer.begin(cameraOf(view), environment, aspect, seconds);
 
-    HeroPose pose;
-    pose.breath = std::sin(seconds * 1.7f);
-    pose.seconds = seconds;
+    HeroPose pose = standing(seconds, 3);
     pose.magic = 0.55f + 0.45f * view.stage;
     pose.pace = 0.25f * view.flash;
-    pose.face = character::livingFace(seconds, 3);
-    pose.hips.y = 0.925f + pose.breath * 0.003f;
-    pose.spineTurn = 0.05f;
-    pose.headTurn = std::sin(seconds * 0.5f) * 0.14f;
-    pose.headNod = 0.03f;
-    pose.legOut[0] = 0.15f;
-    pose.legOut[1] = 0.17f;
-    pose.legSwing[0] = 0.10f;
-    pose.knee[0] = 0.10f;
-    pose.legSwing[1] = -0.05f;
-    pose.knee[1] = 0.05f;
-    pose.armOut[0] = 0.24f + pose.breath * 0.01f;
-    pose.armSwing[0] = -0.05f;
-    pose.elbow[0] = 0.38f;
-    pose.armOut[1] = 0.40f + pose.breath * 0.01f;
-    pose.armSwing[1] = 0.12f;
-    pose.elbow[1] = 0.42f;
     pose.pack = view.gear != nullptr && view.showPack ? 3 : 0;
     pose.packDesign = view.pack;
     if (view.slash > 0.0f) {
@@ -277,8 +301,19 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     }
     // The vehicle stands behind.
     const Mat4 ridePlace = Mat4::translation({-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
+    std::array<HeroPose, 3> others;
+    for (std::size_t i = 0; i < others.size(); ++i) {
+        others[i] = standing(seconds + 4.7f * static_cast<float>(i + 1), 11 + static_cast<int>(i) * 5);
+        others[i].magic = 0.35f;
+    }
     const auto drawNear = [&] {
         hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
+        for (std::size_t i = 0; i < others.size(); ++i) {
+            if (view.friends[i].hero != nullptr) {
+                const Vec3 at = friendPlace(i);
+                view.friends[i].hero->draw(renderer, Mat4::translation(at) * Mat4::rotationY(-0.16f * at.x), others[i], view.gear, view.friends[i].skins, true);
+            }
+        }
         if (view.vehicles != nullptr && view.showRide) {
             const Vehicle vehicle(Vehicle::Kind::kTurtle, 0, {}, 0.0f);
             view.vehicles->drawAt(renderer, vehicle, ridePlace, view.skins != nullptr ? view.skins->rides[static_cast<std::size_t>(view.ride)] : nullptr);
@@ -295,6 +330,14 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         renderer.mesh(farShore_, Mat4::identity());
         ship_.draw(renderer, shipPlace, seconds, 1);
     };
+    const auto drawFeet = [&] {
+        renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
+        for (std::size_t i = 0; i < others.size(); ++i) {
+            if (view.friends[i].hero != nullptr) {
+                renderer.groundShadow(friendPlace(i) + Vec3{0.0f, 0.012f, 0.05f}, 0.50f);
+            }
+        }
+    };
     const auto drawModels = [&] {
         renderer.shadows({0.0f, 0.5f, -1.5f}, 8.5f, drawNear);
         renderer.startPicture();
@@ -308,7 +351,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         } else {
             renderer.mesh(plaza_, Mat4::identity());
         }
-        renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
+        drawFeet();
         drawNear();
         drawFar();
         renderer.water(kLake);
@@ -331,7 +374,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
             renderer.mirror(false);
         }
         renderer.plate(view.plate, SceneRenderer::Plate::kFloor, view.stage);
-        renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
+        drawFeet();
         drawNear();
     } else {
         drawModels();
@@ -342,6 +385,12 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         drawDanceLight(renderer, static_cast<std::size_t>(view.dance), view.danced, {}, 0.0f, dancing, 4.0f);
     }
     renderer.magicCircle({0.0f, 0.022f, 0.0f}, 1.62f, light, 0.55f + 0.35f * view.stage + 0.6f * view.flash);
+    for (std::size_t i = 0; i < others.size(); ++i) {
+        if (const LobbyScene::View::Friend& other = view.friends[i]; other.hero != nullptr) {
+            const bool dress = other.skins != nullptr && other.skins->outfit != nullptr && other.skins->outfit->pattern != Pattern::kNone;
+            renderer.magicCircle(friendPlace(i) + Vec3{0.0f, 0.020f, 0.0f}, 0.78f, dress ? other.skins->outfit->light.toVec3() : other.hero->energy(), 0.45f);
+        }
+    }
     // Up to the chest: the face stays clear.
     renderer.swirl({0.0f, 0.05f, 0.0f}, 1.32f, 0.62f, light, 0.22f + 0.33f * view.stage + 1.2f * view.flash);
     renderer.drawSparks();

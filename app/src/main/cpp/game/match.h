@@ -156,7 +156,15 @@ public:
     // A house that can be reached. In the air the hero flies there by itself.
     void randomTarget();
     bool fliesAlone() const { return autoFly_; }
-    void flyAlone(bool on) { autoFly_ = on; }
+    void flyAlone(bool on) {
+        autoFly_ = on;
+        if (on) {
+            follow(-1);
+        }
+    }
+    // Drops together with this friend: jumps, flies and lands where he does. The stick or a second touch ends it.
+    void follow(int fighter);
+    int follows() const { return follow_; }  // a fighter, or -1
 
     bool wantsPause() const { return controls_.pressed(MatchButton::kPause); }
     bool wantsMap() const { return controls_.pressed(MatchButton::kMap); }
@@ -427,6 +435,17 @@ private:
     void tellTarget();
     void takeTarget(const NetEvent& e);
     void flyToTarget(PlayerInput* input);
+    void steerTo(Vec3 to, PlayerInput* input);
+    // The way down with a friend, see match_follow.cpp.
+    bool mayFollow() const;
+    std::vector<int> followable() const;
+    bool followsMe(int fighter) const;
+    void breakCircle();
+    void tellFollow();
+    void takeFollow(const NetEvent& e);
+    void flyWithFriend(PlayerInput* input);
+    static Rect followRow(Ui& ui, std::size_t i);
+    void drawFollow(Ui& ui) const;
     void updateTargets();
     void drawTargets(SceneRenderer& renderer) const;
     void drawTargetSigns(Ui& ui, const SceneRenderer& renderer) const;
@@ -496,6 +515,8 @@ private:
     SafeZone zone_;
     std::array<Mark, kMarks> marks_{};
     bool autoFly_ = false;  // on the way to the target without the player
+    int follow_ = -1;       // the friend who shows the way down
+    std::array<int, 4> followed_{-1, -1, -1, -1};  // whom the others of the team follow: by the place in the team, a slot or -1
     uint32_t luck_ = 1;
     ControlLayout layout_;
     std::vector<Mote> motes_;

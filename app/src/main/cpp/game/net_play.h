@@ -50,7 +50,7 @@ struct NetEvent {
     enum Kind : uint8_t {
         kShot = 1, kThrow = 2, kHit = 3, kDown = 4, kLoot = 5, kOpen = 6, kHeal = 7, kCar = 8, kDoor = 9, kReady = 10,
         kDance = 11, kChat = 12, kMark = 13, kKnock = 14, kHelp = 15, kUp = 16,
-        kHost = 17, kWin = 19, kBegin = 20
+        kHost = 17, kFollow = 18, kWin = 19, kBegin = 20
     };
     static constexpr int kByZone = 254;
     static constexpr int kByLeft = 253;
@@ -64,7 +64,7 @@ struct NetEvent {
     int b = 0;      // kHit: who was hit. kDown: by whom. kCar: who drives
     int gun = 0;
     // kKnock is like kDown, but friends can still help. kHelp: a lies there, b helps, flags 1 begins and 0 ends.
-    // kUp: a stands again, thanks to b.
+    // kUp: a stands again, thanks to b. kFollow: a drops together with b, or with nobody if both are the same.
     int flags = 0;  // kDoor: a DoorState
     int id = 0;     // of loot or a door
     int amount = 0;
