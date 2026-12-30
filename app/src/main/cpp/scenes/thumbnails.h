@@ -80,7 +80,7 @@ private:
         std::size_t item;
         std::size_t finish;
     };
-    static constexpr Show kShows[] = {{SkinKind::kGun, 1, 20}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 19}, {SkinKind::kGun, 1, 16}, {SkinKind::kRide, 0, 12}};
+    static constexpr Show kShows[] = {{SkinKind::kGun, 1, 25}, {SkinKind::kGun, 3, 15}, {SkinKind::kGun, 1, 20}, {SkinKind::kGun, 1, 16}, {SkinKind::kRide, 0, 12}};
     using Model = std::function<void(const Mat4& place)>;
 
     static Look lookOfGun(int id);

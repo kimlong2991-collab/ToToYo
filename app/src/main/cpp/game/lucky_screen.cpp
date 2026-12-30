@@ -5,6 +5,7 @@
 
 #include "core/number_text.h"
 #include "game/game.h"
+#include "game/lucky_boxes.h"
 #include "game/shine.h"
 #include "game/spin_style.h"
 #include "scenes/props.h"
@@ -177,7 +178,7 @@ void Game::drawLucky(Ui& ui) {
     const int which = static_cast<int>(seconds_ / kEach) % 5;
     const float t = std::fmod(seconds_, kEach) / kEach;
     const float in = smooth(t * 6.0f) * smooth((1.0f - t) * 6.0f);
-    constexpr std::size_t kFinishShown[] = {20, 15, 19, 16, 12};
+    constexpr std::size_t kFinishShown[] = {25, 15, 20, 16, 12};
     const Finish& shown = kFinishes[kFinishShown[which]];
     const Color glow = shown.onlyDrawn() ? shown.light : colorOf(shown.quality);
     rays(draw, x, y, 60.0f, 420.0f, 18, seconds_ * 0.10f, glow.withAlpha(0.34f));
@@ -278,11 +279,32 @@ void Game::drawWins(Ui& ui) {
     const float before = luckyTime_;
     luckyTime_ += stepSeconds_;
     const auto count = static_cast<int>(wins_.size());
-    const float start = kFallSeconds + kFlashSeconds;
+    // A lucky box has its own show. Everything else begins with a falling star.
+    const Json& cfg = online_.cfg();
+    const auto& boxes = cfg["boxes"].list();
+    const bool boxed = luckyPage_ == LuckyPage::kBoxes && !boxes.empty();
+    const Json& box = boxed ? boxes[static_cast<std::size_t>(std::clamp(box_, 0, static_cast<int>(boxes.size()) - 1))] : cfg["wheel"];
+    const Color own = boxed ? colorText(box["color"].text(), rgb(0xA24AE0)) : light;
+    const float fallSeconds = boxed ? kBoxShowSeconds : kFallSeconds;
+    const float start = fallSeconds + kFlashSeconds;
     const float end = start + kBetweenCards * static_cast<float>(count - 1) + kFlipSeconds;
     const bool done = luckyTime_ >= end;
 
-    if (luckyTime_ < kFallSeconds) {
+    if (boxed && luckyTime_ < fallSeconds) {
+        const SpinStyle style = SpinStyle::of(box["style"]);
+        const float power = std::clamp(luckyTime_ / kBoxOpensAt, 0.0f, 1.0f);
+        paintEffect(ui, style.back, &box_, {-4.0f, -4.0f, width + 8.0f, high + 8.0f}, own, mix(own, colors::kWhite, 0.5f), power, 1.0f, false);
+        paintEffect(ui, style.face, &luckyTime_, {x - 330.0f, high * 0.5f - 330.0f, 660.0f, 660.0f}, own, mix(own, colors::kWhite, 0.5f), power, 1.0f, true);
+        boxShow(draw, style, own, light, static_cast<int>(top), luckyTime_, width, high);
+        for (std::size_t i = 0; i < std::size(kBoxBeats); ++i) {
+            if (before < kBoxBeats[i] && luckyTime_ >= kBoxBeats[i]) {
+                mixer_.play(style.open == SpinStyle::Open::kUnlock ? Sound::kLock : Sound::kBoxLand, 0.9f, 0.0f, 0.9f + 0.14f * static_cast<float>(i));
+            }
+        }
+        if (before < kBoxOpensAt && luckyTime_ >= kBoxOpensAt) {
+            mixer_.play(Sound::kTeleport, 1.0f, 0.0f, 1.1f);
+        }
+    } else if (luckyTime_ < fallSeconds) {
         // The star comes down in a storm of light. Its color tells what is inside.
         const float t = luckyTime_ / kFallSeconds;
         for (int i = 0; i < 46; ++i) {
@@ -306,16 +328,17 @@ void Game::drawWins(Ui& ui) {
         rays(draw, px, py, size * 0.3f, size * 2.6f, 10, luckyTime_ * 5.0f, light.withAlpha(0.70f));
         draw.icon(Icon::kStar, px, py, size * (1.25f + 0.1f * std::sin(luckyTime_ * 30.0f)), colors::kWhite);
     } else {
-        const float since = luckyTime_ - kFallSeconds;
+        const float since = luckyTime_ - fallSeconds;
         const float open = smooth(since * 1.6f);
-        const Json& cfg = online_.cfg();
-        const auto& boxes = cfg["boxes"].list();
         const std::string effect = luckyPage_ == LuckyPage::kWheel  ? cfg["wheel"]["style"]["win"].text()
-                                   : luckyPage_ == LuckyPage::kBoxes && !boxes.empty() ? boxes[static_cast<std::size_t>(std::clamp(box_, 0, static_cast<int>(boxes.size()) - 1))]["style"]["win"].text()
-                                                                                        : std::string();
+                                   : boxed                          ? box["style"]["win"].text()
+                                                                    : std::string();
         // The power runs from 0 to 1 while the prize comes out.
         const float side = std::max(width, high) * 1.05f;
         paintEffect(ui, effect, &wins_, {x - side * 0.5f, y - side * 0.5f, side, side}, mix(light, rgb(0x120A34), 0.2f), mix(light, colors::kWhite, 0.4f), std::min(1.0f, since * 0.5f), open, false);
+        if (boxed) {
+            boxAfter(draw, own, light, static_cast<int>(top), since, width, high);
+        }
         seal(draw, x, y, 180.0f + 200.0f * open, seconds_ * 0.3f, mix(light, colors::kWhite, 0.3f).withAlpha(0.45f));
         rays(draw, x, y, 30.0f, 980.0f * open, 24, seconds_ * 0.08f, light.withAlpha(0.36f));
         for (int i = 0; i < 60; ++i) {
@@ -383,15 +406,15 @@ void Game::drawWins(Ui& ui) {
             }
         }
     }
-    if (luckyTime_ >= kFallSeconds && luckyTime_ < start + 0.3f) {
-        const float t = (luckyTime_ - kFallSeconds) / (kFlashSeconds + 0.3f);
+    if (luckyTime_ >= fallSeconds && luckyTime_ < start + 0.3f) {
+        const float t = (luckyTime_ - fallSeconds) / (kFlashSeconds + 0.3f);
         const Color white = colors::kWhite.withAlpha(std::pow(1.0f - std::min(1.0f, t), 1.6f));
         draw.panel({-10.0f, -10.0f, width + 20.0f, high + 20.0f}, {white, white});
     }
     if (!done) {
         ui.label("Tap to skip", x, high - 40.0f, 24.0f, colors::kSoft, Align::kCenter);
         if (ui.touch("lucky skip", {0.0f, 0.0f, width, high}).clicked) {
-            luckyTime_ = luckyTime_ < kFallSeconds ? kFallSeconds : end;
+            luckyTime_ = luckyTime_ < fallSeconds ? fallSeconds : end;
         }
         return;
     }

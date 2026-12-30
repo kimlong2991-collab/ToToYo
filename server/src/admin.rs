@@ -217,7 +217,7 @@ fn read_chest(s: &State, m: &J) -> Result<J, String> {
     // How it looks and moves. The words are those of game/spin_style.h.
     let style = m.get("style");
     let mut look = J::obj();
-    for (k, words) in [("shape", &["pie", "petals", "star", "round"][..]), ("motion", &["smooth", "long", "bounce", "steps", "back", "turbo"][..]), ("box", &["chest", "lantern", "lotus", "egg", "crystal"][..]), ("open", &["shake", "spin", "float", "burst"][..])] {
+    for (k, words) in [("shape", &["pie", "petals", "star", "round"][..]), ("motion", &["smooth", "long", "bounce", "steps", "back", "turbo"][..]), ("box", &["chest", "lantern", "lotus", "egg", "crystal", "temple", "naga"][..]), ("open", &["shake", "spin", "float", "burst", "unlock", "dragon"][..])] {
         if let Some(w) = words.iter().find(|w| **w == style.str(k)) {
             look.set(k, *w);
         }
@@ -526,7 +526,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
                 let b = read_chest(s, m)?.with("name", &name[..]).with("color", color(m.str("color")));
                 match place {
                     Some(i) => list[i] = b.with("id", key),
-                    None if list.len() >= 5 => return Err("At most 5 boxes. Turn one off or change it.".into()),
+                    None if list.len() >= MOST_BOXES => return Err(format!("At most {} boxes. Turn one off or change it.", MOST_BOXES)),
                     None => list.push(b.with("id", format!("b{}", at))),
                 }
             }

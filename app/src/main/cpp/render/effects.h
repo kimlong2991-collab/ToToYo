@@ -47,6 +47,21 @@ struct DragonLight {
     float light = 1.0f;    // 0 invisible, 1 full
 };
 
+// Flames painted around something flat, like a gun: the alpha of a picture says where they are.
+struct FlameLight {
+    Mat4 place;            // of the gun. Its picture lies in the plane x = 0, u goes to -z and v goes down
+    GLuint picture = 0;
+    float wide = 1.0f;     // of the whole picture in meters
+    float high = 1.0f;
+    Vec3 middle;           // of the picture
+    float apart = 0.012f;  // how far the flames are from the plane, on both sides
+    Vec3 color{0.05f, 0.35f, 1.0f};
+    float light = 1.0f;
+    float power = 0.0f;    // 1 right after a shot: they burn higher
+    // Nothing burns in this part of the picture: u and v of the upper left, u and v of the lower right.
+    float bare[4] = {2.0f, 2.0f, 2.0f, 2.0f};
+};
+
 // Light of magic and energy. Everything is added over the picture without any mesh.
 class Effects {
 public:
@@ -76,6 +91,7 @@ public:
 
     // alpha: also covers the alpha of the picture, for pictures with a clear ground.
     void dragon(const DragonLight& dragon, float seconds, bool alpha);
+    void flames(const FlameLight& flames, float seconds, bool alpha);
 
 private:
     void buildDragon();
@@ -91,6 +107,7 @@ private:
     GLuint cloudBuffer_ = 0;
     ShaderProgram swirlProgram_;
     ShaderProgram beamProgram_;
+    ShaderProgram flameProgram_;
     GLuint array_ = 0;
     GLuint buffer_ = 0;
     GLuint empty_ = 0;

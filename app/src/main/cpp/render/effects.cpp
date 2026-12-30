@@ -173,6 +173,62 @@ void main() {
 }
 )";
 
+// The painted flames run back along the gun and rise. Every point looks where its fire came from.
+constexpr char kFlameVertex[] = R"(#version 300 es
+precision highp float;
+uniform mat4 uViewProjection;
+uniform mat4 uModel;
+uniform vec4 uForm;    // wide, high, apart
+uniform vec3 uMiddle;
+out vec2 vUv;
+void main() {
+    vec2 p = vec2(float(gl_VertexID & 1), float(gl_VertexID >> 1));
+    vUv = mix(vec2(-0.05, -0.30), vec2(1.12, 1.10), p);
+    float side = float(gl_InstanceID) * 2.0 - 1.0;
+    gl_Position = uViewProjection * uModel * vec4(uMiddle + vec3(side * uForm.z, (0.5 - vUv.y) * uForm.y, (0.5 - vUv.x) * uForm.x), 1.0);
+}
+)";
+constexpr char kFlameFragment[] = R"(#version 300 es
+precision highp float;
+in vec2 vUv;
+uniform sampler2D uPicture;
+uniform vec3 uColor;
+uniform vec4 uBurn;  // time, light, power, 1 if the ground of the picture is clear
+uniform vec4 uBare;
+out vec4 fragColor;
+float cell(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+float noise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(cell(i), cell(i + vec2(1.0, 0.0)), f.x), mix(cell(i + vec2(0.0, 1.0)), cell(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float fire(vec2 uv) {
+    vec2 in01 = step(vec2(0.0), uv) * step(uv, vec2(1.0));
+    vec2 bare = step(uBare.xy, uv) * step(uv, uBare.zw);
+    return texture(uPicture, clamp(uv, vec2(0.0), vec2(1.0))).a * in01.x * in01.y * (1.0 - bare.x * bare.y);
+}
+void main() {
+    float t = uBurn.x;
+    vec2 p = vec2(vUv.x * 3.0, vUv.y);
+    float a = noise(p * vec2(9.0, 11.0) + vec2(-t * 3.4, t * 2.6));
+    float b = noise(p * vec2(21.0, 25.0) + vec2(-t * 5.2, t * 4.4));
+    vec2 wave = (vec2(a, b) - 0.5) * vec2(0.012, 0.030);
+    float reach = 1.0 + 1.6 * uBurn.z;
+    float heat = 0.0;
+    for (int i = 0; i < 5; ++i) {
+        // The further from its root, the thinner and the more torn.
+        float k = float(i) / 4.0;
+        float f = fire(vUv + wave * (0.4 + 1.6 * k) + vec2(-0.034, 0.085) * k * reach);
+        heat = max(heat, f * (1.0 - 0.80 * k) * smoothstep(0.62 * k - 0.10, 0.62 * k + 0.35, 0.55 * a + 0.45 * b + 0.12));
+    }
+    // Thin bright threads inside, deep blue outside. Two sheets of it lie over each other.
+    float thread = 1.0 - abs(2.0 * noise(p * vec2(13.0, 17.0) + vec2(-t * 4.0, t * 3.0) + a * 2.0) - 1.0);
+    heat *= uBurn.y * (0.45 + 0.55 * b + 0.8 * uBurn.z);
+    vec3 color = uColor * heat * 0.62 + vec3(0.04, 0.32, 0.60) * heat * heat * (0.25 + 0.75 * thread) + vec3(0.35, 0.50, 0.45) * pow(thread, 6.0) * heat * heat;
+    fragColor = vec4(color, clamp(heat * 1.15, 0.0, 1.0) * uBurn.w);
+}
+)";
 constexpr char kBeamVertex[] = R"(#version 300 es
 uniform mat4 uViewProjection;
 uniform vec3 uFoot;
@@ -441,7 +497,7 @@ const char* Effects::sparkFragment() { return kSparkFragment; }
 
 bool Effects::create() {
     if (!sparkProgram_.create(kSparkVertex, kSparkFragment) || !circleProgram_.create(kCircleVertex, kCircleFragment) ||
-        !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !beamProgram_.create(kBeamVertex, kBeamFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {
+        !swirlProgram_.create(kSwirlVertex, kSwirlFragment) || !beamProgram_.create(kBeamVertex, kBeamFragment) || !flameProgram_.create(kFlameVertex, kFlameFragment) || !dragonProgram_.create(kDragonVertex, kDragonFragment)) {
         return false;
     }
     if (!cloudProgram_.create(kCloudVertex, kCloudFragment)) {
@@ -478,7 +534,7 @@ bool Effects::create() {
 }
 
 void Effects::destroy() {
-    for (ShaderProgram* program : {&sparkProgram_, &cloudProgram_, &circleProgram_, &swirlProgram_, &beamProgram_, &dragonProgram_}) {
+    for (ShaderProgram* program : {&sparkProgram_, &cloudProgram_, &circleProgram_, &swirlProgram_, &beamProgram_, &flameProgram_, &dragonProgram_}) {
         program->destroy();
     }
     glDeleteVertexArrays(1, &array_);
@@ -685,6 +741,30 @@ void Effects::dragon(const DragonLight& d, float seconds, bool alpha) {
     glDepthMask(GL_TRUE);
     glDisable(GL_BLEND);
     glBindVertexArray(0);
+}
+
+void Effects::flames(const FlameLight& f, float seconds, bool alpha) {
+    if (f.light <= 0.01f || f.picture == 0) {
+        return;
+    }
+    flameProgram_.use();
+    flameProgram_.set("uViewProjection", viewProjection_);
+    flameProgram_.set("uModel", f.place);
+    flameProgram_.set("uForm", f.wide, f.high, f.apart, 0.0f);
+    flameProgram_.set("uMiddle", f.middle);
+    flameProgram_.set("uColor", f.color);
+    flameProgram_.set("uBurn", std::fmod(seconds, 600.0f), f.light, f.power, alpha ? 1.0f : 0.0f);
+    flameProgram_.set("uBare", f.bare[0], f.bare[1], f.bare[2], f.bare[3]);
+    flameProgram_.set("uPicture", 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, f.picture);
+    glBindVertexArray(empty_);
+    add(true);
+    if (alpha) {
+        glBlendFuncSeparate(GL_ONE, GL_ONE, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+    }
+    glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 2);
+    add(false);
 }
 
 void Effects::circle(Vec3 center, float radius, Vec3 color, float seconds, float light) {

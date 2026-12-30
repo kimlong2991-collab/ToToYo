@@ -306,6 +306,13 @@ std::shared_ptr<const character::GltfCharacter> Game::loadModel(const char* name
     return model;
 }
 
+// The painted rifle came later than the others, so an older download may not have it.
+void Game::loadRoyalGun() {
+    if (gpu_ && !asset("models/khmerdragon.glb").empty()) {
+        gpu_->match.battle.gear.useRoyal(loadModel("models/khmerdragon.glb", 0.25f));
+    }
+}
+
 void Game::forgetModels() {
     // Only the ones that somebody wears stay in memory.
     for (auto it = gpu_->models.begin(); it != gpu_->models.end();) {
@@ -391,7 +398,10 @@ bool Game::loadStep(int step) {
             Hero::useHead(gpu_->head);
             gpu_->turtle = loadModel("models/turtle.glb", 0.25f);
             return true;
-        case 2: gpu_->shipModel = loadModel("models/ship.glb", 0.5f); return true;
+        case 2:
+            gpu_->shipModel = loadModel("models/ship.glb", 0.5f);
+            loadRoyalGun();
+            return true;
         case 3: applyLook(); return true;
         case 4:
             gpu_->lobby.build();

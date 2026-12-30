@@ -111,7 +111,7 @@ bool addFinish(const Entry& e, const std::function<bool(const std::string&)>& ha
         return false;
     }
     f.dragon = e.number("dragon", 0, 0, 1) == 1;
-    f.body = e.number("body", 0, 0, kGunBodies);
+    f.body = e.number("body", 0, 0, kRoyalBody);
     f.drawOnly = e.number("draw_only", 0, 0, 1) == 1;
     // Something that costs nothing can always be owned.
     f.diamonds = e.number("diamonds", 0, 0, 99999);

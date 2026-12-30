@@ -611,7 +611,7 @@ void Game::drawSlides(Ui& ui) {
         Color light;
         Prize prize{};
     };
-    static const Slide kOwn[] = {{"LUCKY DRAW", "AK-47 and QBZ", "DRAW FREE", "lucky", "", 0, rgb(0xFF5A28)},
+    static const Slide kOwn[] = {{"NEW LUCKY BOX", "Khmer Dragon", "OPEN", "box", "", 0, rgb(0x2E7BFF)},
                                  {"MYTHIC FINISH", "Angkor Glory", "LOOK", "finish/angkor", "", 1, rgb(0xE8A030)},
                                  {"NEW CHARACTER", "", "CHOOSE", "", "", 2, rgb(0xE86AC0)},
                                  {"NEW HAIR", "Colors of the sky", "TRY IT", "hair/star", "", 3, rgb(0x4AC0F0)},
@@ -724,7 +724,7 @@ void Game::drawSlides(Ui& ui) {
         }
         const float wide = font_.measure(Face::kTitle, 36.0f, title);
         ui.title(title, x + 20.0f, box.bottom() - 48.0f, 36.0f * std::min(1.0f, 350.0f / std::max(1.0f, wide)), colors::kWhite, Align::kLeft);
-        const std::string button = s.own == 0 && today() <= save_.lastFreeDraw ? "DRAW" : s.button;
+        const std::string button = s.button;
         if (!button.empty()) {
             const Rect sign{x + box.w - 128.0f, box.bottom() - 108.0f, 112.0f, 34.0f};
             draw.panel(sign, {colors::kGoldLight, rgb(0xFFAE00), {}, 0.0f, 6.0f, 6.0f});

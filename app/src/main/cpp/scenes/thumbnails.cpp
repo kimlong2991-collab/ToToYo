@@ -186,7 +186,9 @@ void Thumbnails::model(SceneRenderer& renderer, const GearModels& gear, const Ve
         return;
     }
     renderer.finish(kind == SkinKind::kGun ? GearModels::paintOf(static_cast<int>(item), finish) : finish);
-    if (kind == SkinKind::kGun) {
+    if (kind == SkinKind::kGun && GearModels::royal(static_cast<int>(item), finish)) {
+        gear.drawRoyal(renderer, place, &place, nullptr, true, 0, 1.0f, 0.0f);
+    } else if (kind == SkinKind::kGun) {
         renderer.mesh(gear.gun(static_cast<int>(item), finish), place);
         if (static_cast<int>(item) == kDragonId) {
             renderer.finish(nullptr);

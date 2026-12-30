@@ -3,7 +3,7 @@
 A 3D game for Android, and for iPhone and iPad. The game is C++17 with OpenGL ES 3.0. On Android it is built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity. On iPhones a thin Objective-C++ host runs the same code.
 
-**Version 0.35.1.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.36.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -257,6 +257,7 @@ A model without clips can use every movement of the game, if its joints have the
 `totoyo.hips`, `totoyo.chest`, `totoyo.head` and so on, as listed in `character/gltf_character.cpp`.
 Snow Angel was made this way from a dense figure without bones: `tools/simplify.cpp` makes it lighter and
 `tools/rig_angel.py` adds bones, three forms, longer clothes and the painted face.
+`tools/build_dragon_gun.py` builds the Khmer Dragon rifle (`models/khmerdragon.glb`) from its picture.
 `tools/rig_warrior.py` does the same for clothes with an own body (`characters/angkor.glb`): it also takes the sword out of
 the hand (joint `totoyo.sword`, mesh name with `Weapon`) and turns gold into metal.
 

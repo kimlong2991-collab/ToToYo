@@ -27,7 +27,7 @@ struct Finish {
     float size;      // how often the pattern repeats in a meter
     float metal;     // 0 matte paint, 1 polished metal
     bool dragon = false;  // a dragon of light flies around the gun
-    // Rifles of the section AR get another body: 1 QBZ, 2 AK-47. 0 keeps their own.
+    // Rifles of the section AR get another body: 1 QBZ, 2 AK-47, 3 Khmer Dragon. 0 keeps their own.
     int body = 0;
     // These cannot be bought. They are only in the Lucky Draw.
     bool drawOnly = false;
@@ -41,7 +41,7 @@ struct Finish {
     constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 
-constexpr std::array<Finish, 25> kFirstFinishes{{
+constexpr std::array<Finish, 26> kFirstFinishes{{
     {"plain", "Factory", Quality::kRare, 0, Pattern::kNone, {}, {}, {}, 1.0f, 0.0f},
     {"jungle", "Jungle Camo", Quality::kRare, 0, Pattern::kCamo, rgb(0x20281A), rgb(0x4C5A32), rgb(0x8A8458), 5.0f, 0.10f},
     {"desert", "Desert Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C4A34), rgb(0x9C8462), rgb(0xC9B48C), 5.0f, 0.10f},
@@ -67,10 +67,12 @@ constexpr std::array<Finish, 25> kFirstFinishes{{
     {"moonsilk", "Moon Lotus Silk", Quality::kLegendary, 1500, Pattern::kPetals, rgb(0x101E4A), rgb(0xBFD0F4), rgb(0x7A8CFF), 12.0f, 0.55f, false, 0, false, 200},
     {"sunroyal", "Royal Sun", Quality::kMythic, 3000, Pattern::kScales, rgb(0x6A2C04), rgb(0xE8A41C), rgb(0xFFF2A8), 18.0f, 0.90f, false, 0, false, 320},
     {"voidnaga", "Void Naga", Quality::kMythic, 3000, Pattern::kGalaxy, rgb(0x0C0420), rgb(0x5A1CB4), rgb(0xE08CFF), 7.0f, 0.65f, false, 0, false, 320},
+    {"khmerdragon", "Khmer Dragon Royal Angkor", Quality::kMythic, 6000, Pattern::kScales, rgb(0x0A1238), rgb(0xE0A030), rgb(0x2E9BFF), 24.0f, 0.90f, false, 3},
 }};
 // Downloads can add more, see game/content.h.
 inline Shelfful<Finish> kFinishes{kFirstFinishes};
-constexpr int kGunBodies = 2;
+constexpr int kGunBodies = 2;  // built by scenes/guns.cpp
+constexpr int kRoyalBody = 3;  // the painted one, models/khmerdragon.glb
 
 struct QualityLook {
     const char* name;

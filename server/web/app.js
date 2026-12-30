@@ -366,7 +366,7 @@ function stage(entries, more = {}) {
     let spec;
     if (kind === 'finish') {
       const f = Show.finishFrom(fields); if (fields.pattern === 'picture' && more.image && more.image()) f.picture = more.image();
-      const own = f.body === 1 ? { 'gun-qbz': 'QBZ' } : f.body === 2 ? { 'gun-ak': 'AK-47' } : {}, list = { ...own, ...PLACES3D }, extra = more.set ? more.set() : {};
+      const own = f.body === 1 ? { 'gun-qbz': 'QBZ' } : f.body === 2 ? { 'gun-ak': 'AK-47' } : f.body === 3 ? { 'gun-khmer': 'Khmer Dragon' } : {}, list = { ...own, ...PLACES3D }, extra = more.set ? more.set() : {};
       if (extra.hair) list.hair = 'Hair'; if (extra.drop) list.drop = 'Drop';
       if (!list[on]) on = Object.keys(list)[0];
       tabs.replaceChildren(...Object.entries(list).map(([k, t]) => h('button.small' + (k === on ? '.main' : ''), { onclick: () => { on = k; show(); } }, t)));
@@ -431,7 +431,7 @@ pages.skins = async () => {
       if (k === 'effect') return select(v[k] || '', [['', 'none'], ...fx.list.map(e => [e.id, nameOf(e)])]);
       if (k === 'like') return select(v[k], SHAPES[e.kind]);
       if (k === 'dress') return select(v[k] || '', [['', 'nothing'], ...shop.list.filter(i => i.key.startsWith('finish/')).map(i => [i.key.slice(7), i.name])]);
-      if (k === 'body') return e.kind === 'clothes' ? select(v[k] || '', [['', 'as the shape'], 'man', 'woman']) : select(v[k] || '', [['', 'normal'], ['1', 'QBZ Moon Lotus'], ['2', 'AK-47 Golden Naga']]);
+      if (k === 'body') return e.kind === 'clothes' ? select(v[k] || '', [['', 'as the shape'], 'man', 'woman']) : select(v[k] || '', [['', 'normal'], ['1', 'QBZ Moon Lotus'], ['2', 'AK-47 Golden Naga'], ['3', 'Khmer Dragon']]);
       if (['dragon', 'draw_only'].includes(k)) return select(v[k] || '', [['', 'no'], ['1', 'yes']]);
       if (['price', 'diamonds', 'size', 'metal'].includes(k)) return num(v[k] ?? { price: 500, size: 12, metal: 0.5 }[k] ?? 0, { step: k === 'metal' ? '0.05' : '1' });
       return text(v[k], { maxlength: k === 'name' ? 24 : 32 });
@@ -653,7 +653,7 @@ pages.boxes = async () => {
     const d = box(b.id ? b.name : 'New box', [h('div.grid', {}, field('Name', name), field('Color', color), field('Price', one), field('Paid with', money), field('From (empty: now)', from), field('Until (empty: no end)', until), on), h('br'), h('h2', {}, 'Look and movement'), look.form, h('br'), h('h2', {}, 'What is inside'), h('p.soft', {}, chanceNote), prizeRows(prizes, shop)],
       [b.id && h('button.red', { onclick: run(async () => { if (!confirm('Delete this box?')) return; await api('box_delete', { id: b.id }); d.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { await api('box_save', { id: b.id || '', name: name.value, color: color.value, one: +one.value, money: money.value, on: on.input.checked, from: dateOf(from), until: dateOf(until), prizes, style: look.value() }); d.close(); go(); }, 'Saved. Phones show it at once.') }, 'Save')]);
   };
-  return [head('Lucky boxes', h('button.main', { onclick: () => edit({}) }, 'New box')), h('p.soft', {}, 'Up to 5 boxes. Each has its own color, price and prizes.'), h('div.cards', {}, r.boxes.map(b => h('button.card.tile2.pick', { onclick: () => edit(b) }, chest(b.color), h('b', {}, b.name), h('div.line', {}, h('span.gold', {}, `${number(b.one)} ${b.money}`), state(b, r.now)), h('small.soft', {}, b.prizes.length + ' prizes'))))];
+  return [head('Lucky boxes', h('button.main', { onclick: () => edit({}) }, 'New box')), h('p.soft', {}, 'Up to 10 boxes. Each has its own color, look, opening, price and prizes.'), h('div.cards', {}, r.boxes.map(b => h('button.card.tile2.pick', { onclick: () => edit(b) }, chest(b.color), h('b', {}, b.name), h('div.line', {}, h('span.gold', {}, `${number(b.one)} ${b.money}`), state(b, r.now)), h('small.soft', {}, b.prizes.length + ' prizes'))))];
 };
 
 // ------------------------------------------------------------------ skin maker

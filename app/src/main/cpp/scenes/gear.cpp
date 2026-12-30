@@ -1,5 +1,10 @@
 #include "scenes/gear.h"
 
+#include <algorithm>
+#include <iterator>
+
+#include "character/gltf_character.h"
+
 #include "scenes/guns.h"
 
 #include <algorithm>
@@ -531,6 +536,44 @@ void GearModels::dragon(SceneRenderer& renderer, int id, const Finish* finish, c
         leap.turns = 1.3f;
         leap.light = 0.9f * shot;
         renderer.dragon(leap);
+    }
+}
+
+void GearModels::useRoyal(std::shared_ptr<const character::GltfCharacter> model) {
+    // Another file could have other joints.
+    const bool good = model != nullptr && model->jointOf("gun.body") == 0 && model->jointOf("gun.magazine") == 1 && model->jointOf("gun.sight") == 2 && model->joints() == 3;
+    royal_ = good ? std::move(model) : nullptr;
+    royalThere_ = royal_ != nullptr;
+}
+
+void GearModels::drawRoyal(SceneRenderer& renderer, const Mat4& place, const Mat4* magazine, const Mat4* spare, bool sight, int lod, float burn, float shot) const {
+    if (royal_ == nullptr) {
+        return;
+    }
+    // A part at a place without any size is not seen.
+    const Mat4 nowhere = Mat4::scaling({0.0f, 0.0f, 0.0f});
+    static thread_local std::vector<Mat4> joints;
+    joints = {place, magazine != nullptr ? *magazine : nowhere, sight ? place : nowhere};
+    royal_->drawPosed(renderer, joints, nullptr, lod, false);
+    if (spare != nullptr) {
+        joints = {nowhere, *spare, nowhere};
+        royal_->drawPosed(renderer, joints, nullptr, lod, false);
+    }
+    if (burn > 0.0f) {
+        FlameLight f;
+        f.place = place;
+        f.picture = royal_->colors();
+        // The size and the middle of the painting, as in tools/build_dragon_gun.py.
+        f.wide = 1.024f;
+        f.high = 1.024f * 683.0f / 2048.0f;
+        f.middle = {0.0f, -0.010f, 0.147f};
+        f.light = burn;
+        f.power = shot;
+        if (magazine == nullptr) {
+            const float below[4] = {0.40f, 0.575f, 0.585f, 1.0f};
+            std::copy(std::begin(below), std::end(below), std::begin(f.bare));
+        }
+        renderer.flames(f);
     }
 }
 

@@ -705,9 +705,11 @@ void specialGunsFit() {
         CHECK(std::fabs(front - gunOf(kDragonId).muzzle) < 0.02f && back < -0.30f && back > -0.42f && side < 0.05f);
     }
     for (const Finish& finish : kFinishes) {
-        CHECK(GearModels::bodyOf(kDragonId, &finish) == finish.body);
+        // The painted one needs its file, which is not here.
+        const int body = finish.body == kRoyalBody ? 0 : finish.body;
+        CHECK(GearModels::bodyOf(kDragonId, &finish) == body);
         CHECK(GearModels::bodyOf(kViperId, &finish) == 0);
-        CHECK((GearModels::paintOf(kDragonId, &finish) == nullptr) == (finish.body > 0));
+        CHECK((GearModels::paintOf(kDragonId, &finish) == nullptr) == (body > 0));
     }
 }
 

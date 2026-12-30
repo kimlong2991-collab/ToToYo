@@ -1,5 +1,26 @@
 # Changes
 
+## 0.36.0 (app, server and game data)
+
+**New gun: Khmer Dragon, Royal Angkor**
+
+- Gold Khmer dragons, the temple of Angkor, blue scales, red and blue royal stones, and blue flames that move. The flames burn higher with every shot.
+- Made from the picture and the 3D file of the project owner. The file had one flat, heavy form, so the gun was built again: a rounded body with real relief, a magazine that comes out for the reload, and a sight that goes away when a scope is on the gun.
+- Three forms for near, middle and far (7,400, 2,320 and 720 triangles). Weak phones use smaller pictures.
+- It is a skin for the Dragon AR. Other weapons get dragon scales in the same colors.
+- It is seen in the hands, on the back, in the wardrobe, in the lucky boxes and in 3D on the admin page.
+
+**Lucky boxes**
+
+- Four new boxes: Khmer Dragon Box, Angkor Treasure, Moon Lantern and Star Crystal. Your server adds them once by itself. Boxes that you made or changed keep their price and prizes. Up to 10 boxes now.
+- Two new kinds: **Angkor temple** and **Naga chest**.
+- A new show for every box, about 3 seconds: energy flies in, the box beats three times, its light takes the color of the prize, then it bursts open with a pillar of light. Lightning and golden leaves for legendary and mythic prizes. Tap to skip.
+- Two new ways to open: **Three rings with locks** and **Two dragons**. The admin page shows the same.
+
+**Changed files, app:** `game/lucky_boxes.{h,cpp}` (new), `game/{lucky_screen,wheel_screen,skins_screen,game,match,content}.*`, `game/{spin_style,finishes}.h`, `scenes/{gear,hero,thumbnails}.*`, `character/gltf_character.*`, `render/{effects,scene_renderer}.*`, `CMakeLists.txt`, `tests/{play_tests,battle_tests,show_export}.cpp`, `app/build.gradle.kts`, `tools/build_dragon_gun.py` (new), `scripts/pack_show.py`.
+
+**Changed files, server:** `src/{state,admin}.rs`, `src/catalog.json`, `web/{studio,show,app}.js`, `web/show`, `Cargo.toml`. **Game data:** `models/khmerdragon.glb` (new), `update.txt`.
+
 ## 0.35.1 (app and server)
 
 - Fixed: "Please log in first" although you are logged in, after leaving the game and opening it again. While the app was away the connection closed and opened again without the game seeing it. Now every new connection logs in again by itself, also in the middle of a match.

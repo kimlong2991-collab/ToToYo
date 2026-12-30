@@ -38,8 +38,9 @@ public:
     // bones: all bones of the game in the world. staff: where the own weapon is, or nullptr.
     // lod 0 is the finest form.
     void drawRigged(SceneRenderer& renderer, const std::array<Mat4, kBoneCount>& bones, const Mat4* staff, const CharacterLook& look, int lod = 0) const;
+    // crisp: makes fine lines of the picture sharper and higher. Not for pictures that are full of them.
     // For things with own joints, for example a turtle: joints has the place in the world for each of them.
-    void drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& joints, const Finish* finish, int lod) const;
+    void drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& joints, const Finish* finish, int lod, bool crisp = true) const;
     // The number of a joint in that list, or -1.
     int jointOf(std::string_view name) const;
     // Where a joint is while nothing moves, seen from the model.
@@ -52,6 +53,8 @@ public:
     // From the middle of the chest to the arm.
     float shoulder() const { return shoulder_; }
     const GltfModel& model() const { return model_; }
+    // The first picture of the file: the colors.
+    GLuint colors() const { return pictures_.empty() ? 0 : pictures_[0]; }
 
     // The clip of before melts into the one of now. since is the time since the change.
     void draw(SceneRenderer& renderer, const Mat4& place, Action before, Action now, float since, float seconds, int lod) const;
@@ -67,7 +70,7 @@ private:
         int lod = 0;
         bool staff = false;
     };
-    void drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look) const;
+    void drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look, bool crisp = true) const;
 
     GltfModel model_;
     std::vector<Part> parts_;

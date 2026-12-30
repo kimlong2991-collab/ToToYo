@@ -55,7 +55,8 @@ def picture(name, use):
     # Only photos lose a little. In the others every channel is a number of its own.
     photo = use in ("uColorPicture", "uGlowPicture", "uMetalPicture", "uNormalPicture")
     if photo and w > 1024:
-        image = image.resize((1024, 1024 * h // w), Image.LANCZOS)
+        # Every channel alone: a picture may keep its colors where its alpha is 0.
+        image = Image.merge("RGBA", [c.resize((1024, 1024 * h // w), Image.LANCZOS) for c in image.split()])
     out = io.BytesIO()
     if photo and w > 4:
         image.save(out, "WEBP", quality=90 if use == "uNormalPicture" else 84, method=6, exact=True)

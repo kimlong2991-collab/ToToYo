@@ -37,6 +37,7 @@ add_library(totoyo_game STATIC
     game/lobby_screen.cpp
     game/lucky.cpp
     game/lucky_screen.cpp
+    game/lucky_boxes.cpp
     game/wheel_screen.cpp
     game/match.cpp
     game/match_net.cpp

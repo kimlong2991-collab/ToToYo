@@ -470,6 +470,17 @@ int main(int argc, char** argv) {
         const float end = gunOf(gun).muzzle;
         save(name, one, one, {}, {}, (end - 0.30f) * 0.5f, (end + 0.42f) * 0.5f);
     }
+    {
+        // The rifle that is painted all over. No other skin goes on it.
+        gear.useRoyal(game.loadModel("models/khmerdragon.glb", 0.25f));
+        const Finish& own = kFinishes[kFinishes.find("khmerdragon")];
+        if (!GearModels::royal(kDragonId, &own)) {
+            return 1;
+        }
+        const Take one = shoot([&] { gear.drawRoyal(renderer, here, &here, nullptr, true, 0, 0.0f, 0.0f); });
+        const float end = gunOf(kDragonId).muzzle;
+        save("gun-khmer", one, one, {}, {}, (end - 0.30f) * 0.5f, (end + 0.42f) * 0.5f);
+    }
     for (std::size_t i = 1; i < kCharms.size(); ++i) {
         const Take one = shoot([&] { renderer.mesh(gear.charm(i), here); });
         save(std::string("charm-") + kCharms[i].id, one, one, {}, {}, -0.05f, 0.06f);

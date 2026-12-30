@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <memory>
 
 #include "game/catalog.h"
 #include "game/finishes.h"
@@ -10,6 +11,10 @@
 #include "render/scene_renderer.h"
 
 namespace totoyo {
+
+namespace character {
+class GltfCharacter;
+}
 
 // Things that can be held, worn or found, except guns. Sights sit on a rifle that is held at the origin.
 enum class Gear { kGrenade, kMedkit, kRifleAmmo, kPistolAmmo, kDrink,
@@ -28,7 +33,16 @@ public:
     const Mesh& gunBody(int id) const { return bodies_[static_cast<std::size_t>(id)]; }
     const Mesh& gunMagazine(int id) const { return magazines_[static_cast<std::size_t>(id)]; }
     // The same with a finish on it, which may bring another body.
-    static int bodyOf(int id, const Finish* finish) { return finish != nullptr && gunOf(id).section == Section::kAR ? finish->body : 0; }
+    static int bodyOf(int id, const Finish* finish) {
+        const int body = finish != nullptr && gunOf(id).section == Section::kAR ? finish->body : 0;
+        return body == kRoyalBody && !royalThere_ ? 0 : body;
+    }
+    // The painted rifle comes from a file. Without it the finish is only paint.
+    void useRoyal(std::shared_ptr<const character::GltfCharacter> model);
+    static bool royal(int id, const Finish* finish) { return bodyOf(id, finish) == kRoyalBody; }
+    // Its parts, each at an own place. nullptr: not drawn. spare: a second magazine that falls.
+    // lod 0 is the finest. burn: how strong the blue flames are, shot goes from 1 to 0 after a shot.
+    void drawRoyal(SceneRenderer& renderer, const Mat4& place, const Mat4* magazine, const Mat4* spare, bool sight, int lod, float burn, float shot) const;
     const Mesh& gun(int id, const Finish* finish) const { return special(whole_, specials_[0], id, finish); }
     const Mesh& gunBody(int id, const Finish* finish) const { return special(bodies_, specials_[1], id, finish); }
     const Mesh& gunMagazine(int id, const Finish* finish) const { return special(magazines_, specials_[2], id, finish); }
@@ -53,9 +67,11 @@ private:
     using Specials = std::array<Mesh, kGunBodies>;
     static const Mesh& special(const std::array<Mesh, kGunCount>& own, const Specials& others, int id, const Finish* finish) {
         const int body = bodyOf(id, finish);
-        return body > 0 ? others[static_cast<std::size_t>(body - 1)] : own[static_cast<std::size_t>(id)];
+        return body > 0 && body <= kGunBodies ? others[static_cast<std::size_t>(body - 1)] : own[static_cast<std::size_t>(id)];
     }
 
+    static inline bool royalThere_ = false;
+    std::shared_ptr<const character::GltfCharacter> royal_;
     std::array<Specials, 3> specials_;  // whole, without magazine, only the magazine
     std::array<Mesh, kFirstCharms.size()> charms_;
     std::array<Mesh, kGunCount> whole_;

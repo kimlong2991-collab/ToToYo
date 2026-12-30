@@ -733,7 +733,7 @@ void dragonLightsAreOnlyInTheDraw() {
         save.winFinish(i);
         CHECK(save.ownsFinish(i) && save.buyFinish(i) && save.coins == 100000);
     }
-    CHECK(dragons == 5);
+    CHECK(dragons == 6);
     // The woman wears no finish on clothes that she does not have.
     save.wear(Shelf::kOutfit, 0);
     save.setFinish(SkinKind::kOutfit, 0, 2);

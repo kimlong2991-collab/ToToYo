@@ -223,7 +223,7 @@ struct GpuVertex {
 };
 
 GLuint upload(GltfPicture picture, bool small) {
-    while (small && picture.width > 1024 && picture.height > 1024) {
+    while (small && picture.width * picture.height > 1024 * 1024 && picture.width > 1024) {
         const int w = picture.width / 2;
         const int h = picture.height / 2;
         std::vector<uint8_t> half(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
@@ -469,7 +469,7 @@ int GltfCharacter::jointOf(std::string_view name) const {
     return -1;
 }
 
-void GltfCharacter::drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& joints, const Finish* finish, int lod) const {
+void GltfCharacter::drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& joints, const Finish* finish, int lod, bool crisp) const {
     if (parts_.empty() || joints.size() != model_.inverse.size()) {
         return;
     }
@@ -485,14 +485,14 @@ void GltfCharacter::drawPosed(SceneRenderer& renderer, const std::vector<Mat4>& 
     }
     CharacterLook look;
     look.finish = finish;
-    drawParts(renderer, rows, lod, true, &look);
+    drawParts(renderer, rows, lod, true, &look, crisp);
 }
 
 bool GltfCharacter::hasStaff() const {
     return !sword_ && std::any_of(parts_.begin(), parts_.end(), [](const Part& part) { return part.staff; });
 }
 
-void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look) const {
+void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>& rows, int lod, bool withStaff, const CharacterLook* look, bool crisp) const {
     if (!plain_) {
         glActiveTexture(GL_TEXTURE0 + kBoneUnit);
         glBindTexture(GL_TEXTURE_2D, bones_);
@@ -516,7 +516,7 @@ void GltfCharacter::drawParts(SceneRenderer& renderer, const std::vector<float>&
         program_.set("uNoise", SceneRenderer::kNoisePlace);
         program_.set("uTime", renderer.seconds());
         program_.set("uLift", lift_);
-        program_.set("uDetail", look != nullptr && renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
+        program_.set("uDetail", crisp && look != nullptr && renderer.quality() > 0 && lod == 0 ? 1.0f : 0.0f);
         program_.set("uTall", 1.72f);
         program_.set("uLong", 0.62f);
         program_.set("uHair", look != nullptr ? look->hair.x : 0.0f, look != nullptr ? look->hair.y : 0.0f, look != nullptr ? look->hair.z : 0.0f, look != nullptr ? look->dyed : 0.0f);

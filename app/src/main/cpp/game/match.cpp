@@ -1856,7 +1856,10 @@ void Match::drawOwnGun(SceneRenderer& renderer, const MatchModels& models) const
     // Always in front of the world, also close to a wall.
     glDepthRangef(0.0f, 0.05f);
     renderer.finish(GearModels::paintOf(id, finish));
-    if (const Gun& gun = gunOf(id); gun.magazine > 0 && gun.ammo != Ammo::kNone) {
+    if (GearModels::royal(id, finish)) {
+        // Its own sight would stand in the way of the eye.
+        gear.drawRoyal(renderer, place, battle_.bag().reloading() ? nullptr : &place, nullptr, false, 0, 0.6f, pose_.kick);
+    } else if (const Gun& gun = gunOf(id); gun.magazine > 0 && gun.ammo != Ammo::kNone) {
         renderer.mesh(gear.gunBody(id, finish), place);
         if (!battle_.bag().reloading()) {
             renderer.mesh(gear.gunMagazine(id, finish), place);

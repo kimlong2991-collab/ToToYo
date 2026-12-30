@@ -154,6 +154,11 @@ public:
             dragons_.push_back(dragon);
         }
     }
+    void flames(const FlameLight& flames) {
+        if (!mirror_ && !drawingShadows_ && flames_.size() < 4) {
+            flames_.push_back(flames);
+        }
+    }
     // alpha: for pictures with a clear ground.
     void drawSparks(bool alpha = false);
     void magicCircle(Vec3 center, float radius, Vec3 color, float light) { effects_.circle(center, radius, color, seconds_, light); }
@@ -231,6 +236,7 @@ private:
     float finishPower_ = 0.0f;
     const Finish* boundFinish_ = nullptr;  // whose picture is at its place now
     std::vector<DragonLight> dragons_;
+    std::vector<FlameLight> flames_;
     std::vector<Cloud> clouds_;
     std::vector<Spark> sparks_;  // keeps its memory from picture to picture
     std::array<Sent, 4> sent_;

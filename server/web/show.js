@@ -227,6 +227,7 @@ const Show = (() => {
   const START = { gun: [1.3, .1], clothes: [.34, .03], hair: [.45, .02], pack: [-.42, .16], blade: [.5, 0], turtle: [.85, .2], charm: [.4, .1] };
   const startOf = name => { const [yaw, nod] = START[name.split('-')[0]] || START.clothes; return { yaw, nod, zoom: 1 }; };
   const finishOf = (id, more) => { const e = (more || []).find(x => x.kind === 'finish' && x.fields.id === id); if (e) return finishFrom(e.fields); const f = index.looks['finish/' + id]; return f && { ...f, pattern: PATTERN[f.pattern] }; };
+  const BODY = { 1: 'gun-qbz', 2: 'gun-ak', 3: 'gun-khmer' };
   const GRADE = { rare: 0, epic: 1, legendary: 2, mythic: 3 };
   const finishFrom = f => ({ pattern: PATTERN.includes(f.pattern) ? f.pattern : 'paint', dark: hue(f.dark, '#101010'), main: hue(f.main, '#808080'), light: hue(f.light, '#ffffff'), size: +(f.size || 6), metal: +(f.metal || .3), quality: GRADE[f.quality] ?? 0, dragon: +f.dragon === 1 ? 1 : 0, body: +(f.body || 0), picture: f.pattern === 'picture' ? f.picture : undefined, effect: f.effect || undefined, code: f.code });
   const hue = (c, other) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : other;
@@ -240,7 +241,7 @@ const Show = (() => {
       return { model: model2, finish: dress ? finishOf(dress, entries) : undefined, tint: first && first.main === tint.main && first.accent === tint.accent ? undefined : tint };
     }
     if (kind === 'finish') {
-      const f = finishFrom(fields), model2 = on || (f.body === 1 ? 'gun-qbz' : f.body === 2 ? 'gun-ak' : 'gun-rifle');
+      const f = finishFrom(fields), model2 = on || (BODY[f.body] || 'gun-rifle');
       return { model: model2, finish: f };
     }
     if (kind === 'pack') { const l = looks['pack/' + fields.like] || looks['pack/dragon'], first = looks['pack/' + l.like], tint = two(l, fields.main, fields.accent); return { model: 'pack-' + l.like, tint: first.main === tint.main && first.accent === tint.accent ? undefined : tint }; }
@@ -254,7 +255,7 @@ const Show = (() => {
     await getIndex();
     const [kind, id] = key.split('/'), e = (entries || []).find(x => (x.kind === 'clothes' ? 'outfit' : x.kind) === kind && x.fields.id === id); if (e) return specOf(e.kind, e.fields, entries);
     const l = index.looks[key];
-    if (kind === 'finish') { const f = finishOf(id); return f && { model: f.body === 1 ? 'gun-qbz' : f.body === 2 ? 'gun-ak' : 'gun-rifle', finish: f }; }
+    if (kind === 'finish') { const f = finishOf(id); return f && { model: BODY[f.body] || 'gun-rifle', finish: f }; }
     if (kind === 'charm') return specOf('charm', { id });
     return l ? specOf(kind, kind === 'outfit' ? { like: id } : { like: l.like, main: l.main, accent: l.accent }, entries) : null;
   }

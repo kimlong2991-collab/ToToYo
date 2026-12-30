@@ -1175,6 +1175,7 @@ void SceneRenderer::startPicture() {
     bind(kShadowUnit, shadowMap_.depth);
     sparks_.clear();
     dragons_.clear();
+    flames_.clear();
     GLint port[4];
     glGetIntegerv(GL_VIEWPORT, port);
     effects_.camera(viewProjection_, camera_.eye, static_cast<float>(port[3]) * 0.5f / tanY_);
@@ -1197,6 +1198,10 @@ void SceneRenderer::drawSparks(bool alpha) {
         effects_.dragon(dragon, seconds_, alpha);
     }
     dragons_.clear();
+    for (const FlameLight& flames : flames_) {
+        effects_.flames(flames, seconds_, alpha);
+    }
+    flames_.clear();
     effects_.clouds(clouds_, right_, up_, environment_.sunDirection, environment_.light, seconds_);
     clouds_.clear();
     effects_.sparks(sparks_);

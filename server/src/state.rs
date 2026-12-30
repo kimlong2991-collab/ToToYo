@@ -254,6 +254,59 @@ fn chest(id: &str, name: &str, color: &str, one: i64, money: &str, prizes: Vec<J
     J::obj().with("id", id).with("name", name).with("color", color).with("one", one).with("money", money).with("prizes", prizes).with("on", true).with("from", 0).with("until", 0)
 }
 
+/// More do not fit on the screen of the game.
+pub const MOST_BOXES: usize = 10;
+
+/// Effects of the game data, see content/effects. A phone without one shows the box without it.
+fn styled(b: J, kind: &str, open: &str, back: &str, win: &str) -> J {
+    let mut style = J::obj().with("box", kind).with("open", open);
+    for (k, v) in [("back", back), ("win", win)] {
+        if !v.is_empty() {
+            style.set(k, v);
+        }
+    }
+    b.with("style", style)
+}
+
+fn usual_boxes() -> Vec<J> {
+    let khmer = prizes(&[("diamonds", 25, 42), ("finish/bluelight", 0, 16), ("finish/goldlight", 0, 14), ("finish/gold", 0, 12), ("pack/royal", 0, 10), ("finish/khmerdragon", 0, 6)]);
+    let angkor = prizes(&[("coins", 200, 40), ("finish/jade", 0, 20), ("finish/gold", 0, 16), ("finish/angkor", 0, 14), ("diamonds", 15, 6), ("outfit/sunking", 0, 4)]);
+    let sakura = prizes(&[("coins", 150, 40), ("hair/rose", 0, 16), ("drop/sakura", 0, 16), ("finish/sakura", 0, 12), ("outfit/sakura", 0, 10), ("charm/lotus", 0, 6)]);
+    let dragon = prizes(&[("diamonds", 20, 40), ("finish/dragon", 0, 24), ("finish/lava", 0, 16), ("pack/royal", 0, 10), ("finish/redlight", 0, 6), ("finish/nagaak", 0, 4)]);
+    let moon = prizes(&[("coins", 150, 38), ("charm/lantern", 0, 18), ("finish/ocean", 0, 16), ("charm/moon", 0, 12), ("hair/silver", 0, 10), ("finish/lotusqbz", 0, 6)]);
+    let star = prizes(&[("diamonds", 15, 40), ("finish/circuit", 0, 18), ("finish/ice", 0, 16), ("finish/galaxy", 0, 12), ("hair/star", 0, 8), ("finish/bluelight", 0, 6)]);
+    vec![
+        styled(chest("khmerdragon", "Khmer Dragon Box", "#1e50e0", 90, "diamonds", khmer), "naga", "dragon", "thunder", "firework"),
+        styled(chest("angkor", "Angkor Treasure", "#d08a2c", 600, "coins", angkor), "temple", "unlock", "", "mandala"),
+        styled(chest("sakura", "Sakura Box", "#ff7ab8", 400, "coins", sakura), "lotus", "float", "sakurawind", ""),
+        styled(chest("dragon", "Dragon Box", "#ff5a28", 60, "diamonds", dragon), "egg", "burst", "", "firework"),
+        styled(chest("moon", "Moon Lantern", "#8a5aff", 500, "coins", moon), "lantern", "spin", "", ""),
+        styled(chest("star", "Star Crystal", "#3ac0ff", 45, "diamonds", star), "crystal", "unlock", "starriver", ""),
+    ]
+}
+
+/// Boxes that came with a new version. An older server gets each of them once: one that the admin changed or deleted
+/// later stays as it is. A box without its own look gets the new one.
+fn add_new_boxes(cfg: &mut J) {
+    let mut list = cfg.list("boxes").to_vec();
+    let mut first = 0;
+    for new in usual_boxes() {
+        match list.iter().position(|b| b.str("id") == new.str("id")) {
+            Some(i) => {
+                if !list[i].has("style") {
+                    list[i].set("style", new.get("style").clone());
+                }
+            }
+            None if ["sakura", "dragon"].contains(&new.str("id")) || list.len() >= MOST_BOXES => {}
+            None => {
+                list.insert(first, new);
+                first += 1;
+            }
+        }
+    }
+    cfg.set("boxes", list);
+}
+
 pub fn usual_cfg() -> J {
     let lucky = |one: i64, ten: i64, sure: i64, c: [i64; 4]| {
         J::obj().with("on", true).with("one", one).with("ten", ten).with("sure", sure).with("chances", c.iter().map(|n| J::from(*n)).collect::<Vec<_>>()).with("from", 0).with("until", 0)
@@ -283,13 +336,8 @@ pub fn usual_cfg() -> J {
                 prizes(&[("coins", 50, 30), ("diamonds", 2, 16), ("coins", 150, 22), ("finish/sakura", 0, 6), ("coins", 100, 12), ("diamonds", 20, 3), ("hair/flame", 0, 8), ("finish/galaxy", 0, 3)]),
             ),
         )
-        .with(
-            "boxes",
-            vec![
-                chest("sakura", "Sakura Box", "#ff7ab8", 400, "coins", prizes(&[("coins", 150, 40), ("hair/rose", 0, 16), ("drop/sakura", 0, 16), ("finish/sakura", 0, 12), ("outfit/sakura", 0, 10), ("charm/lotus", 0, 6)])),
-                chest("dragon", "Dragon Box", "#ff5a28", 60, "diamonds", prizes(&[("diamonds", 20, 40), ("finish/dragon", 0, 24), ("finish/lava", 0, 16), ("pack/royal", 0, 10), ("finish/redlight", 0, 6), ("finish/nagaak", 0, 4)])),
-            ],
-        )
+        .with("boxes", usual_boxes())
+        .with("newBoxes", 1)
         .with("slides", Vec::new())
         .with("appSlides", true)
 }
@@ -298,8 +346,14 @@ impl State {
     pub fn open(mut db: Db, content: Content, apps: Apps) -> State {
         let mut cfg = usual_cfg();
         if let Some(J::Obj(kept)) = db.get("cfg") {
+            let old = !kept.iter().any(|(k, _)| k == "newBoxes");
             for (k, v) in kept {
                 cfg.set(&k, v);
+            }
+            if old {
+                add_new_boxes(&mut cfg);
+                cfg.set("newBoxes", 1);
+                db.put("cfg", &cfg);
             }
         } else {
             // The first start: some packs to begin with. The admin changes them.
@@ -478,6 +532,35 @@ impl State {
             let id = 10_000_000 + crypt::random_below(89_999_999);
             if !self.users.contains_key(&id) {
                 return id;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn old_servers_get_new_boxes_once() {
+        // A server from before: its admin has changed one box and made one.
+        let mut cfg = J::obj().with("boxes", vec![chest("sakura", "My Sakura", "#112233", 77, "coins", vec![]), chest("b1", "Mine", "#112233", 5, "coins", vec![]).with("style", J::obj().with("box", "egg"))]);
+        add_new_boxes(&mut cfg);
+        let ids: Vec<&str> = cfg.list("boxes").iter().map(|b| b.str("id")).collect();
+        assert_eq!(ids, ["khmerdragon", "angkor", "moon", "star", "sakura", "b1"]);
+        let sakura = &cfg.list("boxes")[4];
+        assert_eq!((sakura.str("name"), sakura.int("one"), sakura.get("style").str("box")), ("My Sakura", 77, "lotus"));
+        assert_eq!(cfg.list("boxes")[5].get("style").str("box"), "egg");
+        // Never more than fit.
+        let mut full = J::obj().with("boxes", (0..MOST_BOXES - 1).map(|i| chest(&format!("b{}", i), "x", "#112233", 5, "coins", vec![])).collect::<Vec<_>>());
+        add_new_boxes(&mut full);
+        assert_eq!(full.list("boxes").len(), MOST_BOXES);
+        // Every prize is a real thing, and the chances are easy to read: they are parts of 100.
+        for b in usual_boxes() {
+            assert_eq!(b.list("prizes").iter().map(|p| p.int("w")).sum::<i64>(), 100, "{}", b.str("id"));
+            for p in b.list("prizes") {
+                let k = p.str("k");
+                assert!(["coins", "diamonds"].contains(&k) || include_str!("catalog.json").contains(&format!("\"k\":\"{}\"", k)), "{}", k);
             }
         }
     }

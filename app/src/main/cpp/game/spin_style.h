@@ -11,12 +11,12 @@
 
 namespace totoyo {
 
-// How the lucky wheel and the lucky boxes look and move. The admin page chooses it (server/web/style.js draws the same).
+// How the lucky wheel and the lucky boxes look and move. The admin page chooses it (server/web/studio.js draws the same).
 struct SpinStyle {
     enum class Shape { kPie, kPetals, kStar, kRound };
     enum class Motion { kSmooth, kLong, kBounce, kSteps, kBack, kTurbo };
-    enum class Box { kChest, kLantern, kLotus, kEgg, kCrystal };
-    enum class Open { kShake, kSpin, kFloat, kBurst };
+    enum class Box { kChest, kLantern, kLotus, kEgg, kCrystal, kTemple, kNaga };
+    enum class Open { kShake, kSpin, kFloat, kBurst, kUnlock, kDragon };
 
     Shape shape = Shape::kPie;
     Motion motion = Motion::kSmooth;
@@ -45,8 +45,8 @@ struct SpinStyle {
         SpinStyle s;
         s.shape = static_cast<Shape>(placeOf<4>({"pie", "petals", "star", "round"}, j["shape"].text()));
         s.motion = static_cast<Motion>(placeOf<6>({"smooth", "long", "bounce", "steps", "back", "turbo"}, j["motion"].text()));
-        s.box = static_cast<Box>(placeOf<5>({"chest", "lantern", "lotus", "egg", "crystal"}, j["box"].text()));
-        s.open = static_cast<Open>(placeOf<4>({"shake", "spin", "float", "burst"}, j["open"].text()));
+        s.box = static_cast<Box>(placeOf<7>({"chest", "lantern", "lotus", "egg", "crystal", "temple", "naga"}, j["box"].text()));
+        s.open = static_cast<Open>(placeOf<6>({"shake", "spin", "float", "burst", "unlock", "dragon"}, j["open"].text()));
         if (j.has("seconds")) {
             s.seconds = std::clamp(static_cast<float>(j["seconds"].real()), 2.0f, 12.0f);
         }

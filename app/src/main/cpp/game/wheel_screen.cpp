@@ -6,6 +6,7 @@
 
 #include "core/number_text.h"
 #include "game/game.h"
+#include "game/lucky_boxes.h"
 #include "game/shine.h"
 #include "game/spin_style.h"
 
@@ -41,167 +42,6 @@ void price(Ui& ui, float x, float y, float size, int amount, bool gems, bool eno
         shine::coin(ui.draw(), x - wide * 0.5f - size * 0.15f, y, size * 1.15f);
     }
     ui.label(text, x - wide * 0.5f + size * 0.65f, y, size, enough ? ink : rgb(0xC02818), Align::kLeft, Face::kTitle);
-}
-
-// A chest with a lid that moves a little, in the color of the admin.
-void chest(UiRenderer& draw, float x, float y, float size, Color color, float open, float seconds) {
-    const Color dark = mix(color, rgb(0x0A0618), 0.62f);
-    const Color light = mix(color, colors::kWhite, 0.42f);
-    const float w = size;
-    const float h = size * 0.46f;
-    const float lift = open * size * 0.20f;
-    rays(draw, x, y - size * 0.1f, size * 0.2f, size * 1.15f, 14, seconds * 0.25f, light.withAlpha(0.28f + 0.5f * open));
-    draw.glow({x - w * 0.5f, y + h * 0.80f, w, 14.0f}, Color{0, 0, 10, 190}, 26.0f, 8.0f);
-    // Light that comes out below the lid.
-    draw.setLight(true);
-    draw.glow({x - w * 0.36f, y - 6.0f - lift * 0.5f, w * 0.72f, 12.0f + lift}, light.withAlpha(0.55f + 0.45f * open), 34.0f, 6.0f);
-    draw.setLight(false);
-    draw.panel({x - w * 0.5f, y, w, h}, {mix(color, dark, 0.25f), dark, light.withAlpha(0.9f), 3.0f, 12.0f, 0.0f});
-    const float top = y - lift;
-    draw.polygon({{x - w * 0.53f, top + 6.0f}, {x - w * 0.44f, top - h * 0.62f}, {x + w * 0.44f, top - h * 0.62f}, {x + w * 0.53f, top + 6.0f}}, mix(color, colors::kWhite, 0.10f));
-    draw.polygon({{x - w * 0.44f, top - h * 0.62f}, {x - w * 0.36f, top - h * 0.80f}, {x + w * 0.36f, top - h * 0.80f}, {x + w * 0.44f, top - h * 0.62f}}, light);
-    const Color gold = colors::kGold;
-    for (const float at : {-0.34f, 0.34f}) {
-        draw.panel({x + w * at - w * 0.045f, top - h * 0.70f, w * 0.09f, h * 0.76f}, {colors::kGoldLight, gold, {}, 0.0f, 4.0f, 0.0f});
-        draw.panel({x + w * at - w * 0.045f, y + 4.0f, w * 0.09f, h - 8.0f}, {gold, mix(gold, dark, 0.45f), {}, 0.0f, 4.0f, 0.0f});
-    }
-    draw.panel({x - w * 0.53f, top - 4.0f, w * 1.06f, 12.0f}, {colors::kGoldLight, gold, {}, 0.0f, 5.0f, 0.0f});
-    draw.panel({x - w * 0.09f, top - 6.0f, w * 0.18f, w * 0.20f}, {colors::kGoldLight, gold, dark, 2.5f, w * 0.05f, 0.0f});
-    draw.icon(Icon::kStar, x, top + w * 0.09f, w * 0.14f, dark);
-}
-
-// The other boxes. open: 0 closed, 1 light comes out.
-void lantern(UiRenderer& draw, float x, float y, float size, Color color, float open, float seconds) {
-    const Color dark = mix(color, rgb(0x0A0618), 0.55f);
-    const Color light = mix(color, colors::kWhite, 0.45f);
-    rays(draw, x, y, size * 0.2f, size * 1.1f, 12, seconds * 0.2f, light.withAlpha(0.25f + 0.5f * open));
-    draw.glow({x - size * 0.22f, y - size * 0.26f, size * 0.44f, size * 0.52f}, light.withAlpha(0.45f + 0.5f * open), size * 0.22f, size * 0.2f);
-    draw.panel({x - size * 0.40f, y - size * 0.34f, size * 0.80f, size * 0.68f}, {light, color, colors::kGoldLight, size * 0.010f, size * 0.30f, 0.0f});
-    for (const float at : {-0.24f, -0.08f, 0.08f, 0.24f}) {
-        const float half = size * 0.335f * std::sqrt(std::max(0.0f, 1.0f - at * at * 5.0f));
-        draw.panel({x + size * at - size * 0.006f, y - half, size * 0.012f, half * 2.0f}, {dark.withAlpha(0.7f), dark.withAlpha(0.7f)});
-    }
-    const float lift = open * size * 0.10f;
-    draw.panel({x - size * 0.22f, y - size * 0.42f - lift, size * 0.44f, size * 0.10f}, {colors::kGoldLight, colors::kGold, dark, 2.0f, size * 0.03f, 0.0f});
-    draw.panel({x - size * 0.18f, y + size * 0.32f, size * 0.36f, size * 0.08f}, {colors::kGold, mix(colors::kGold, dark, 0.4f), dark, 2.0f, size * 0.03f, 0.0f});
-    draw.panel({x - size * 0.010f, y - size * 0.56f - lift, size * 0.020f, size * 0.15f}, {colors::kGold, colors::kGold});
-    for (int i = -2; i <= 2; ++i) {
-        const float sway = std::sin(seconds * 2.0f + static_cast<float>(i)) * size * 0.012f;
-        const float fx = x + static_cast<float>(i) * size * 0.045f;
-        draw.polygon({{fx - size * 0.008f, y + size * 0.40f}, {fx + size * 0.008f, y + size * 0.40f}, {fx + sway + size * 0.008f, y + size * 0.60f}, {fx + sway - size * 0.008f, y + size * 0.60f}}, colors::kGold);
-    }
-    draw.icon(Icon::kStar, x, y, size * 0.26f, colors::kGoldLight);
-}
-
-void lotusBox(UiRenderer& draw, float x, float y, float size, Color color, float open, float seconds) {
-    const Color dark = mix(color, rgb(0x14061E), 0.45f);
-    const Color light = mix(color, colors::kWhite, 0.60f);
-    rays(draw, x, y, size * 0.1f, size * 1.1f, 16, seconds * 0.15f, light.withAlpha(0.22f + 0.5f * open));
-    draw.glow({x - size * 0.10f, y - size * 0.10f, size * 0.20f, size * 0.20f}, colors::kGoldLight.withAlpha(0.6f + 0.4f * open), size * 0.25f, size * 0.1f);
-    // Rows of petals from the back to the front. They open to the sides.
-    for (int row = 0; row < 3; ++row) {
-        const int count = 7 - row * 2;
-        const float spread = (1.45f - 0.34f * static_cast<float>(row)) * (0.55f + 0.45f * open);
-        const float tall = size * (0.56f - 0.09f * static_cast<float>(row));
-        for (int i = 0; i < count; ++i) {
-            const float k = count == 1 ? 0.0f : static_cast<float>(i) / static_cast<float>(count - 1) * 2.0f - 1.0f;
-            const float a = k * spread;
-            const Point2 foot{x + k * size * 0.10f, y + size * 0.26f};
-            const Point2 up{std::sin(a), -std::cos(a)};
-            const Point2 side{up.y, -up.x};
-            const auto at = [&](float along, float wide) { return Point2{foot.x + up.x * tall * along + side.x * tall * wide, foot.y + up.y * tall * along + side.y * tall * wide}; };
-            const Color own = mix(mix(color, dark, 0.45f - 0.2f * static_cast<float>(row)), light, 0.10f * static_cast<float>(row));
-            draw.quad({at(0.0f, 0.0f), at(0.5f, -0.21f), at(1.0f, 0.0f), at(0.5f, 0.0f)}, {dark, own, light, mix(own, light, 0.3f)});
-            draw.quad({at(0.0f, 0.0f), at(0.5f, 0.21f), at(1.0f, 0.0f), at(0.5f, 0.0f)}, {dark, own, light, mix(own, light, 0.15f)});
-        }
-    }
-    draw.panel({x - size * 0.14f, y + size * 0.20f, size * 0.28f, size * 0.12f}, {colors::kGoldLight, colors::kGold, dark, 2.0f, size * 0.05f, 0.0f});
-}
-
-void egg(UiRenderer& draw, float x, float y, float size, Color color, float open, float seconds) {
-    const Color dark = mix(color, rgb(0x0A0618), 0.60f);
-    const Color light = mix(color, colors::kWhite, 0.45f);
-    rays(draw, x, y, size * 0.2f, size * 1.05f, 14, seconds * 0.22f, light.withAlpha(0.25f + 0.5f * open));
-    const auto wide = [&](float v) {
-        // Narrow at the top.
-        const float t = v * 2.0f - 1.0f;
-        return size * 0.37f * std::sqrt(std::max(0.0f, 1.0f - t * t)) * (0.86f + 0.14f * v);
-    };
-    draw.glow({x - size * 0.25f, y - size * 0.32f, size * 0.50f, size * 0.64f}, light.withAlpha(0.30f + 0.5f * open), size * 0.20f, size * 0.24f);
-    constexpr int kRows = 14;
-    for (int i = 0; i < kRows; ++i) {
-        const float a = static_cast<float>(i) / kRows;
-        const float b = static_cast<float>(i + 1) / kRows;
-        const float ya = y + size * (a - 0.5f) * 0.98f;
-        const float yb = y + size * (b - 0.5f) * 0.98f;
-        const Color up = mix(light, dark, a);
-        const Color low = mix(light, dark, b);
-        draw.quad({{x - wide(a), ya}, {x, ya}, {x, yb}, {x - wide(b), yb}}, {mix(up, dark, 0.3f), mix(up, colors::kWhite, 0.15f), mix(low, colors::kWhite, 0.10f), mix(low, dark, 0.3f)});
-        draw.quad({{x, ya}, {x + wide(a), ya}, {x + wide(b), yb}, {x, yb}}, {mix(up, colors::kWhite, 0.15f), mix(up, dark, 0.5f), mix(low, dark, 0.5f), mix(low, colors::kWhite, 0.10f)});
-    }
-    for (int row = 0; row < 6; ++row) {
-        // Scales.
-        const float v = 0.18f + 0.13f * static_cast<float>(row);
-        const float half = wide(v) * 0.88f;
-        const int count = 3 + (row < 4 ? row / 2 : 5 - row);
-        for (int i = 0; i < count; ++i) {
-            const float k = (static_cast<float>(i) + 0.5f) / static_cast<float>(count) * 2.0f - 1.0f;
-            const float px = x + k * half;
-            const float py = y + size * (v - 0.5f) * 0.98f;
-            const float r = size * 0.052f;
-            draw.polygon({{px - r, py}, {px, py - r * 0.7f}, {px + r, py}, {px, py + r * 1.1f}}, mix(colors::kGoldLight, color, 0.35f).withAlpha(0.75f));
-        }
-    }
-    if (open > 0.05f) {
-        // It cracks, and light comes out.
-        draw.setLight(true);
-        for (int i = 0; i < 6; ++i) {
-            const float a = x + size * (-0.30f + 0.10f * static_cast<float>(i));
-            const float up = i % 2 == 0 ? -0.05f : 0.04f;
-            const float next = i % 2 == 0 ? 0.04f : -0.05f;
-            const float w = size * 0.022f * open;
-            draw.polygon({{a, y + size * up - w}, {a + size * 0.10f, y + size * next - w}, {a + size * 0.10f, y + size * next + w}, {a, y + size * up + w}}, colors::kWhite);
-        }
-        draw.setLight(false);
-    }
-}
-
-void crystal(UiRenderer& draw, float x, float y, float size, Color color, float open, float seconds) {
-    const Color dark = mix(color, rgb(0x060420), 0.55f);
-    const Color light = mix(color, colors::kWhite, 0.70f);
-    rays(draw, x, y, size * 0.1f, size * 1.15f, 18, seconds * 0.3f, light.withAlpha(0.25f + 0.55f * open));
-    draw.glow({x - size * 0.15f, y - size * 0.2f, size * 0.30f, size * 0.4f}, light.withAlpha(0.4f + 0.6f * open), size * 0.28f, size * 0.12f);
-    const float turn = seconds * 0.7f;
-    constexpr int kSides = 6;
-    for (int back = 1; back >= 0; --back) {
-        for (int i = 0; i < kSides; ++i) {
-            const float a = turn + static_cast<float>(i) * kTau / kSides;
-            const float b = a + kTau / kSides;
-            const bool front = std::cos((a + b) * 0.5f) > 0.0f;
-            if (front == (back == 1)) {
-                continue;
-            }
-            const float xa = x + std::sin(a) * size * 0.30f;
-            const float xb = x + std::sin(b) * size * 0.30f;
-            const float shine = 0.5f + 0.5f * std::sin((a + b) * 0.5f + 0.8f);
-            const float part = back == 1 ? 0.55f : 0.86f;
-            const Color face = mix(dark, light, shine).withAlpha(part);
-            const float split = open * size * 0.09f;
-            draw.quad({{x, y - size * 0.52f - split}, {xa, y - size * 0.12f - split}, {xb, y - size * 0.12f - split}, {x, y - size * 0.52f - split}}, {light.withAlpha(part), face, mix(face, dark, 0.3f).withAlpha(part), light.withAlpha(part)});
-            draw.quad({{xa, y - size * 0.12f + split}, {xb, y - size * 0.12f + split}, {x, y + size * 0.52f + split}, {x, y + size * 0.52f + split}}, {face, mix(face, dark, 0.3f).withAlpha(part), dark.withAlpha(part), dark.withAlpha(part)});
-        }
-    }
-    sparkle(draw, x - size * 0.10f, y - size * 0.24f, size * 0.10f * (1.0f + 0.4f * std::sin(seconds * 3.0f)), colors::kWhite.withAlpha(0.9f));
-}
-
-void luckyBox(UiRenderer& draw, SpinStyle::Box kind, float x, float y, float size, Color color, float open, float seconds) {
-    switch (kind) {
-        case SpinStyle::Box::kChest: chest(draw, x, y, size, color, open, seconds); break;
-        case SpinStyle::Box::kLantern: lantern(draw, x, y + size * 0.05f, size * 0.92f, color, open, seconds); break;
-        case SpinStyle::Box::kLotus: lotusBox(draw, x, y + size * 0.05f, size * 1.25f, color, open, seconds); break;
-        case SpinStyle::Box::kEgg: egg(draw, x, y + size * 0.05f, size * 0.95f, color, open, seconds); break;
-        case SpinStyle::Box::kCrystal: crystal(draw, x, y + size * 0.05f, size * 0.95f, color, open, seconds); break;
-    }
 }
 
 }  // namespace
@@ -449,7 +289,8 @@ void Game::drawBoxes(Ui& ui) {
     float dx = 0.0f;
     float dy = bob;
     float size = 330.0f;
-    float ajar = opening ? 0.8f : 0.16f + 0.10f * std::sin(seconds_ * 2.2f);
+    // The show itself begins when the server has answered, see lucky_boxes.cpp.
+    float ajar = opening ? 0.35f : 0.16f + 0.10f * std::sin(seconds_ * 2.2f);
     switch (style.open) {
         case SpinStyle::Open::kShake: dx = opening ? std::sin(seconds_ * 60.0f) * 7.0f : 0.0f; break;
         case SpinStyle::Open::kSpin:
@@ -462,6 +303,8 @@ void Game::drawBoxes(Ui& ui) {
             size += opening ? 60.0f * std::fabs(std::sin(seconds_ * 11.0f)) : 0.0f;
             ajar = opening ? 0.5f + 0.5f * std::fabs(std::sin(seconds_ * 11.0f)) : ajar;
             break;
+        case SpinStyle::Open::kUnlock:
+        case SpinStyle::Open::kDragon: dx = opening ? std::sin(seconds_ * 48.0f) * 4.0f : 0.0f; break;
     }
     paintEffect(ui, style.face, &luckyTime_, {x - 300.0f, 120.0f, 600.0f, 600.0f}, color, mix(color, colors::kWhite, 0.5f), busy, 1.0f, true);
     luckyBox(draw, style.box, x + dx, 420.0f + dy, size, color, ajar, seconds_);

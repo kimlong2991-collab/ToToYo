@@ -103,6 +103,7 @@ private:
     // A model of the game itself. lift: light of the sky in its shade.
     std::shared_ptr<const character::GltfCharacter> loadModel(const char* name, float lift);
     void forgetModels();
+    void loadRoyalGun();
     // A file from the download, or else the one inside the app.
     std::vector<uint8_t> asset(const std::string& name) const;
     // The page of the skins screen.

@@ -11,8 +11,8 @@ const EDGE = { pie: () => 1, round: () => 1, petals: f => .8 + .2 * Math.max(0, 
 const STYLES = {
   shape: { pie: 'Classic', petals: 'Lotus petals', star: 'Star', round: 'Round discs' },
   motion: { smooth: 'Smooth', long: 'Long and slow end', bounce: 'Swings back', steps: 'Heavy steps', back: 'Pulls back first', turbo: 'Turbo' },
-  box: { chest: 'Chest', lantern: 'Lantern', lotus: 'Lotus', egg: 'Dragon egg', crystal: 'Crystal' },
-  open: { shake: 'Shake', spin: 'Runs in a circle', float: 'Floats up', burst: 'Grows and beats' },
+  box: { chest: 'Chest', lantern: 'Lantern', lotus: 'Lotus', egg: 'Dragon egg', crystal: 'Crystal', temple: 'Angkor temple', naga: 'Naga chest' },
+  open: { shake: 'Shake', spin: 'Runs in a circle', float: 'Floats up', burst: 'Grows and beats', unlock: 'Three rings with locks', dragon: 'Two dragons' },
 };
 const SETS = {
   'Royal gold': { rim: '#ffe08a', deep: '#b06a14', hub: '#f08a10', lamp: '#e0483c' }, 'Pink lotus': { rim: '#ffd0e8', deep: '#8a2a5c', hub: '#ff6aa8', lamp: '#ff4a90' },
@@ -20,6 +20,33 @@ const SETS = {
   'Night violet': { rim: '#e0c8ff', deep: '#3a1a7a', hub: '#a24ae0', lamp: '#ff8cf0' }, Fire: { rim: '#ffd070', deep: '#7a1408', hub: '#ff4a1c', lamp: '#ffd23c' },
 };
 const nameOf = e => Fx.read(e.text).name || e.id;
+
+const curve = v => { v = Math.max(0, Math.min(1, v)); return v * v * (3 - 2 * v); };
+const BEATS = [.75, 1.2, 1.65], OPENS = 2.1;  // seconds, as in game/lucky_boxes.h
+
+// What flies around a box that opens: rings with locks or two dragons. front: only the part before the box.
+function drawAround(g, kind, x, y, s, now, main, front) {
+  const pale = blend(main, '#ffffff', .5), away = curve((now - OPENS) / .4), come = curve((now - .25) / .4);
+  if (away >= 1 || !come) return;
+  g.save(); g.lineCap = 'round';
+  if (kind === 'unlock') BEATS.forEach((beat, i) => {
+    const done = now >= beat, left = done ? 0 : beat - now, turn = (i % 2 ? -1 : 1) * left * left * 6 + Math.PI / 2, w = s * (.8 + .09 * i) * (.6 + .4 * come) * (1 + away), k = w * .24, cy = y + s * (.3 - .28 * i), hue = done ? '#ffd86a' : pale;
+    g.globalAlpha = (1 - away) * come * (front ? 1 : .45); g.strokeStyle = g.fillStyle = hue; g.shadowColor = hue; g.shadowBlur = s * .05; g.lineWidth = s * .008;
+    g.beginPath(); g.ellipse(x, cy, w, k, 0, front ? 0 : Math.PI, front ? Math.PI : Math.PI * 2); g.stroke();
+    for (let n = 0; n < 16; n++) {
+      const a = turn + n * Math.PI / 8, px = x + Math.cos(a) * w, py = cy + Math.sin(a) * k; if (Math.sin(a) > 0 !== front) continue;
+      if (n) { g.beginPath(); g.arc(px, py, s * (n % 4 ? .008 : .018), 0, 7); g.fill(); continue; }
+      const l = s * .06; g.lineWidth = s * .014; g.beginPath(); g.arc(px, py - l * (done ? .7 : .4), l * .55, Math.PI, 0); g.stroke(); g.fillRect(px - l, py - l * .4, l * 2, l * 1.4); g.fillStyle = '#301808'; g.fillRect(px - l * .15, py, l * .3, l * .6); g.fillStyle = hue;
+    }
+  });
+  if (kind === 'dragon') ['#ffc53d', blend(main, '#38a8ff', .45)].forEach((hue, d) => {
+    const head = now * 4.6 + d * Math.PI, dive = curve((now - OPENS + .3) / .45), at = u => { const a = head - u * 4.4, r = s * (.8 - .1 * u) * (1 - dive * (1 - .5 * u)) * (.4 + .6 * come); return [x + Math.cos(a) * r, y + s * (.4 - .87 * curve((now - .35 - u * .55) / 1.6)) * (1 - dive) + Math.sin(a) * r * .26]; };
+    g.globalAlpha = come; g.shadowColor = hue; g.shadowBlur = s * .08;
+    for (let i = 33; i >= 0; i--) { const u = i / 34; if (Math.sin(head - u * 4.4) > 0 !== front) continue; g.strokeStyle = blend(hue, i % 2 ? '#ffffff' : '#0a0a30', front ? .3 : .15); g.lineWidth = s * (.1 * (1 - u) ** .7 + .008); g.beginPath(); g.moveTo(...at(u)); g.lineTo(...at(u + .03)); g.stroke(); }
+    if (Math.sin(head) > 0 === front && dive < 1) { const [px, py] = at(0), [qx, qy] = at(.03), a = Math.atan2(py - qy, px - qx); g.translate(px, py); g.rotate(a); if (Math.cos(a) < 0) g.scale(1, -1); g.fillStyle = blend(hue, '#ffffff', .4); const l = s / 350; for (const p of [[[-16, -20], [18, -22], [56, -10], [58, 0], [-16, 5]], [[-16, 5], [16, 9], [46, 21], [42, 28], [-16, 18]], [[6, -20], [-34, -52], [-8, -20]]]) { g.beginPath(); p.forEach(q => g.lineTo(q[0] * l, q[1] * l)); g.fill(); } g.fillStyle = '#ff3020'; g.beginPath(); g.arc(14 * l, -12 * l, 4 * l, 0, 7); g.fill(); g.setTransform(1, 0, 0, 1, 0, 0); }
+  });
+  g.restore();
+}
 
 function drawBox(g, kind, x, y, s, c, open, t) {
   const dark = blend(c, '#0a0618', .6), pale = blend(c, '#ffffff', .5), gold = '#ffc53d';
@@ -44,6 +71,26 @@ function drawBox(g, kind, x, y, s, c, open, t) {
   } else if (kind === 'crystal') {
     const o = open * .08;
     for (let i = 0; i < 6; i++) { const a = t * .7 + i * Math.PI / 3, b = a + Math.PI / 3, f = blend(dark, pale, .5 + .5 * Math.sin((a + b) / 2 + .8)); if (Math.cos((a + b) / 2) < 0) continue; shape([[0, -.5 - o], [Math.sin(a) * .3, -.12 - o], [Math.sin(b) * .3, -.12 - o]], f); shape([[Math.sin(a) * .3, -.12 + o], [Math.sin(b) * .3, -.12 + o], [0, .5 + o]], blend(f, dark, .35)); }
+  } else if (kind === 'temple') {
+    const stone = blend(c, '#c8a878', .3), o = open * .12, floor = .2;
+    const tower = (tx, foot, w, h) => { for (let i = 0; i < 7; i++) { const r = v => w / 2 * Math.max(0, 1 - v * v * .94) ** .62, a = i / 7, b = (i + 1) / 7; shape([[tx - r(b), foot - h * b], [tx + r(b), foot - h * b], [tx + r(a), foot - h * a], [tx - r(a), foot - h * a]], blend(stone, i % 2 ? '#ffffff' : dark, .18)); shape([[tx - r(a), foot - h * a - .006], [tx + r(a), foot - h * a - .006], [tx + r(a), foot - h * a + .006], [tx - r(a), foot - h * a + .006]], gold); g.shadowBlur = 0; } shape([[tx - w * .04, foot - h * .99], [tx, foot - h * 1.16], [tx + w * .04, foot - h * .99]], '#ffe9a8'); };
+    if (open > .02) shape([[-.11, floor - o], [.11, floor - o], [.13, floor], [-.13, floor]], '#ffffff');
+    tower(-.21, floor, .17, .3); tower(.21, floor, .17, .3); tower(0, floor - o, .26, .5); tower(-.37, floor, .13, .2); tower(.37, floor, .13, .2);
+    shape([[-.42, floor - .02], [.42, floor - .02], [.42, floor + .1], [-.42, floor + .1]], down(stone, dark));
+    for (let i = 0; i < 12; i++) { const k = -.385 + .07 * i; if (Math.abs(k) > .12) shape([[k - .017, floor + .015], [k + .017, floor + .015], [k + .017, floor + .09], [k - .017, floor + .09]], dark); }
+    for (let i = 0; i < 3; i++) { const w = .44 + .035 * i, a = floor + .095 + .045 * i; shape([[-w, a], [w, a], [w, a + .047], [-w, a + .047]], down(blend(stone, '#ffffff', .2), dark)); shape([[-w, a], [w, a], [w, a + .009], [-w, a + .009]], gold); }
+    shape([[-.13, floor - .02], [0, floor - .13], [.13, floor - .02]], gold); shape([[-.055, floor], [.055, floor], [.055, floor + .1], [-.055, floor + .1]], blend(pale, '#ffffff', open));
+  } else if (kind === 'naga') {
+    for (const k of [-2, 2, -1, 1, 0]) {
+      const a = k * .3 + .03 * Math.sin(t * 1.7 + k), h = (.62 + .1 * open) * (1 - .08 * Math.abs(k)), skin = blend('#e8a020', dark, .1 * Math.abs(k)), at = (l, w) => [k * .11 + (Math.sin(a) * l + Math.cos(a) * w) * h, .02 + (-Math.cos(a) * l + Math.sin(a) * w) * h];
+      for (let i = -3; i < 4; i++) shape([at(.74, i * .055 - .04), at(1.1 - .045 * i * i, i * .085), at(.74, i * .055 + .04)], i % 2 ? gold : '#ffe9a8');
+      shape([at(0, -.1), at(.32, -.12), at(.58, -.23), at(.78, -.19), at(.94, -.07), at(.94, .07), at(.78, .19), at(.58, .23), at(.32, .12), at(0, .1)], blend(skin, '#ffffff', .12)); g.shadowBlur = 0;
+      for (let i = 0; i < 6; i++) { const v = .06 + .085 * i; shape([at(v, -.055), at(v + .05, -.062), at(v + .05, .062), at(v, .055)], blend(dark, pale, .35)); }
+      for (const m of [-1, 1]) shape([at(.73, m * .035), at(.79, m * .115), at(.755, m * .115)], '#ff4a3a');
+      shape([at(.6, -.07), at(.7, -.085), at(.7, .085), at(.6, .07)], dark); shape([at(.695, -.06), at(.625, -.045), at(.695, -.03)], '#fff'); shape([at(.695, .03), at(.625, .045), at(.695, .06)], '#fff');
+    }
+    g.restore(); drawBox(g, 'chest', x, y + s * .1, s * .82, c, open, t); g.save();
+    const ky = .1 - open * .13; g.shadowColor = pale; g.shadowBlur = s * .05; shape([[-.055, ky], [0, ky - .07], [.055, ky], [0, ky + .07]], blend(c, '#ffffff', .35));
   } else {
     const o = open * .16; shape([[-.45, .02], [.45, .02], [.45, .42], [-.45, .42]], down(c, dark)); shape([[-.48, -o], [-.38, -.32 - o], [.38, -.32 - o], [.48, -o]], blend(c, '#ffffff', .15)); g.shadowBlur = 0;
     for (const k of [-.3, .3]) { shape([[k - .04, -.32 - o], [k + .04, -.32 - o], [k + .04, -o], [k - .04, -o]], gold); shape([[k - .04, .02], [k + .04, .02], [k + .04, .42], [k - .04, .42]], '#e0a020'); }
@@ -100,17 +147,35 @@ function styleForm(style, kind, effects, prizes, color) {
     g.fillStyle = v.lamp; g.beginPath(); g.moveTo(x - R * .07, y - R * 1.13); g.lineTo(x + R * .07, y - R * 1.13); g.lineTo(x, y - R * .95); g.fill();
     const H = g.createLinearGradient(0, y - R * .23, 0, y + R * .23); H.addColorStop(0, blend(v.rim, '#ffffff', .25)); H.addColorStop(1, v.hub); disc(x, y, R * .23, H); word('SPIN', x, y, R * .13, '#1d1400');
   };
+  const BOX_SECONDS = 2.9;
   const drawTheBox = (v, w, hi, t, turning, run, colors) => {
-    const busy = turning ? Math.min(1, run * 4) : 0, x = w / 2; paint('face', x - hi * .45, hi * .05, hi * .9, hi * .9, colors, t, busy, true);
-    let dx = 0, dy = Math.sin(t * 1.6) * hi * .012, s = hi * .5, o = turning ? .8 : .16 + .1 * Math.sin(t * 2.2); const beat = Math.abs(Math.sin(t * 11));
-    if (turning && v.open === 'shake') dx = Math.sin(t * 60) * hi * .01;
-    if (turning && v.open === 'spin') { dx = Math.sin(t * 13) * hi * .14 * busy; s += Math.cos(t * 13) * hi * .08 * busy; }
-    if (turning && v.open === 'float') dy -= hi * .1 * busy;
-    if (turning && v.open === 'burst') { s += hi * .09 * beat; o = .5 + .5 * beat; }
-    drawBox(g, v.box, x + dx, hi * .52 + dy, s, colors.main, o, t);
+    const now = turning ? run : 0, busy = turning ? curve((now - .3) / 1.7) * (1 - curve((now - OPENS) / .55)) : 0, wide = curve((now - OPENS) / .55), x = w / 2, y0 = hi * .52, pale = blend(colors.main, '#ffffff', .5);
+    paint('face', x - hi * .45, hi * .05, hi * .9, hi * .9, colors, t, busy, true);
+    let dx = 0, dy = turning ? 0 : Math.sin(t * 1.6) * hi * .012, s = hi * .5, o = turning ? .05 + .12 * busy + wide : .16 + .1 * Math.sin(t * 2.2);
+    const beat = turning ? BEATS.reduce((a, b) => a + (now >= b ? Math.exp((b - now) * 6) : 0), 0) : 0;
+    if (turning) {
+      // Light in the middle, energy that flies in, a circle on the ground.
+      const L = g.createRadialGradient(x, y0, 0, x, y0, hi * .7); L.addColorStop(0, colors.main + 'cc'); L.addColorStop(1, colors.main + '00'); g.globalAlpha = .25 + .75 * curve(now / 2); g.fillStyle = L; g.fillRect(0, 0, w, hi); g.globalAlpha = 1;
+      g.strokeStyle = pale; for (const k of [1, .92, .7]) { g.lineWidth = hi * .004; g.beginPath(); g.ellipse(x, y0 + hi * .24, hi * .42 * k, hi * .1 * k, 0, 0, 7); g.stroke(); }
+      for (const b of BEATS) { const k = (now - b) / .7; if (k > 0 && k < 1) { g.globalAlpha = 1 - k; g.beginPath(); g.ellipse(x, y0 + hi * .24, hi * (.2 + k), hi * (.05 + k * .24), 0, 0, 7); g.stroke(); g.globalAlpha = 1; } }
+      for (let i = 0; i < 36; i++) { const q = (i * .618 + now * (.7 + .6 * (i * .37 % 1))) % 1, a = i * 2.4 + q, r = hi * (.95 * (1 - q * q) + .08), l = hi * (.04 + .1 * q); g.globalAlpha = busy * Math.min(1, q * 4) * .8; g.beginPath(); g.moveTo(x + Math.cos(a) * r, y0 + Math.sin(a) * r * .75); g.lineTo(x + Math.cos(a) * (r + l), y0 + Math.sin(a) * (r + l) * .75); g.stroke(); } g.globalAlpha = 1;
+      if (v.open === 'shake') { dx = Math.sin(now * 62) * hi * .015 * busy; dy = -Math.abs(Math.sin(now * 15)) * hi * .035 * busy; }
+      if (v.open === 'spin') { dx = Math.sin(now * now * 6) * hi * .2 * busy; s += Math.cos(now * now * 6) * hi * .09 * busy; }
+      if (v.open === 'float') dy = -hi * .1 * curve((now - .3) / 1.4) * (1 - wide);
+      if (v.open === 'burst') { s += hi * .12 * beat * (1 - wide); o += .5 * beat; }
+      if (v.open === 'unlock') { s += hi * .045 * beat; dx = Math.sin(now * 70) * hi * .006 * beat; }
+      if (v.open === 'dragon') dx = Math.sin(now * 55) * hi * .006 * busy;
+      drawAround(g, v.open, x, y0, s, now, colors.main, false);
+    }
+    drawBox(g, v.box, x + dx, y0 + dy, s, colors.main, Math.min(1.2, o), t);
+    if (turning) {
+      drawAround(g, v.open, x, y0, s, now, colors.main, true);
+      if (wide) { const L = g.createLinearGradient(x - hi * .3 * wide, 0, x + hi * .3 * wide, 0); L.addColorStop(0, pale + '00'); L.addColorStop(.5, '#ffffffee'); L.addColorStop(1, pale + '00'); g.fillStyle = L; g.fillRect(0, 0, w, y0); }
+      if (now > BOX_SECONDS - .25) { g.globalAlpha = Math.min(1, (now - BOX_SECONDS + .25) * 4); g.fillStyle = '#fff'; g.fillRect(0, 0, w, hi); g.globalAlpha = 1; }
+    }
   };
   animate(canvas, 30, now => {
-    const w = canvas.width = Math.round(Math.min(760, canvas.clientWidth * Math.min(2, devicePixelRatio || 1))), hi = canvas.height = Math.round(w * .62), t = now / 1000, v = value(), seconds = wheel ? v.seconds : 1.4, run = start ? (now - start) / 1000 : -1, turning = run >= 0 && run < seconds, speed = turning ? 1 - run / seconds : 0;
+    const w = canvas.width = Math.round(Math.min(760, canvas.clientWidth * Math.min(2, devicePixelRatio || 1))), hi = canvas.height = Math.round(w * .62), t = now / 1000, v = value(), seconds = wheel ? v.seconds : BOX_SECONDS, run = start ? (now - start) / 1000 : -1, turning = run >= 0 && run < seconds, speed = turning ? 1 - run / seconds : 0;
     const main = wheel ? v.hub : color(), colors = { dark: blend(main, '#060414', .7), main, light: wheel ? v.rim : blend(main, '#ffffff', .5) };
     note.hidden = true; g.fillStyle = '#1a0e3c'; g.fillRect(0, 0, w, hi); paint('back', 0, 0, w, hi, colors, t, wheel ? speed : turning ? 1 : 0);
     if (wheel) drawWheel(v, w, hi, t, turning, run, speed, colors); else drawTheBox(v, w, hi, t, turning, run, colors);

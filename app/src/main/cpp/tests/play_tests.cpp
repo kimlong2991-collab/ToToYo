@@ -18,6 +18,7 @@
 // The test of the effects looks inside.
 #define private public
 #include "game/game.h"
+#include "scenes/props.h"
 #undef private
 #include "tests/check.h"
 
@@ -222,6 +223,10 @@ public:
 
     void picture(const char* name) {
         frame({}, true);
+        savePicture(name);
+    }
+    // What is on the screen now.
+    void savePicture(const std::string& name) {
         std::vector<uint8_t> pixels(static_cast<std::size_t>(kWidth * kHeight * 4));
         glReadPixels(0, 0, kWidth, kHeight, GL_RGBA, GL_UNSIGNED_BYTE, pixels.data());
         std::ofstream file(folder_ + "/" + name + ".ppm", std::ios::binary);
@@ -552,6 +557,149 @@ static void codeEffects(const std::string& assets, const std::string& folder) {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+// Every way to open a lucky box, step by step.
+static void playBoxes(const std::string& assets, const std::string& folder) {
+    TestHost host(assets, folder);
+    host.net = NetStatus::State::kNone;
+    host.status = {DownloadStatus::State::kIdle, 0, 0, 0};
+    Game game(host);
+    CHECK(game.createGpu());
+    Tester player(game, folder);
+    for (float t = 0.0f; t < 40.0f && game.screen() == Game::Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    player.tap(player.middle(), 690.0f);
+    player.wait(0.6f);
+    host.net = NetStatus::State::kOpen;
+    player.wait(0.2f);
+    game.online_.in_ = true;
+    game.online_.me_ = Json::parse(R"({"t":"me","id":7,"name":"Tester"})");
+    game.accountId_ = 7;
+    const char* const looks[][6] = {{"naga", "dragon", "#1e50e0", "finish/khmerdragon", "thunder", "firework"}, {"temple", "unlock", "#d08a2c", "finish/nagaak", "", "mandala"},
+                                    {"lotus", "float", "#ff7ab8", "outfit/sakura", "sakurawind", ""}, {"crystal", "unlock", "#3ac0ff", "finish/galaxy", "starriver", ""},
+                                    {"egg", "burst", "#ff5a28", "hair/rose", "", "firework"}, {"lantern", "spin", "#8a5aff", "coins", "", ""}, {"chest", "shake", "#a24ae0", "coins", "", ""}};
+    std::string list;
+    for (const auto& look : looks) {
+        list += std::string(list.empty() ? "" : ",") + R"({"id":")" + look[0] + R"(","name":"Box )" + look[0] + R"(","color":")" + look[2] + R"(","one":300,"money":"diamonds","on":true,"prizes":[{"k":"coins","n":50,"w":30},{"k":")" + look[3] + R"(","n":90,"w":2}],"style":{"box":")" + look[0] + R"(","open":")" + look[1] + R"(","back":")" + look[4] + R"(","win":")" + look[5] + R"("}})";
+    }
+    game.online_.cfg_ = Json::parse(R"({"t":"cfg","boxes":[)" + list + "]}");
+    CHECK(game.online_.cfg()["boxes"].list().size() == std::size(looks));
+    for (std::size_t i = 0; i < std::size(looks); ++i) {
+        game.goTo("box");
+        game.box_ = static_cast<int>(i);
+        player.wait(0.5f);
+        const std::string name = "97-" + std::string(looks[i][0]) + "-";
+        player.picture((name + "0").c_str());
+        game.showWins(Json::parse(std::string(R"({"list":[{"k":")") + looks[i][3] + R"(","c":90,"f":true}]})"));
+        int shot = 1;
+        for (const float at : {0.7f, 1.35f, 1.95f, 2.4f, 3.6f, 4.6f}) {
+            while (game.luckyTime_ < at && !game.wins_.empty()) {
+                player.frame();
+            }
+            player.picture((name + std::to_string(shot++)).c_str());
+        }
+        CHECK(game.wins_.size() == 1);
+        // A tap jumps over the show.
+        game.showWins(Json::parse(R"({"list":[{"k":"coins","c":90,"f":true}]})"));
+        player.wait(0.3f);
+        player.tap(player.middle(), 300.0f);
+        CHECK(game.luckyTime_ >= 2.9f);
+        game.wins_.clear();
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+// The painted rifle: large from all sides, in the wardrobe, in the hands and in a match.
+static void playRoyal(const std::string& assets, const std::string& folder) {
+    using Popup = Game::Popup;
+    using Screen = Game::Screen;
+    TestHost host(assets, folder);
+    host.net = NetStatus::State::kNone;
+    host.status = {DownloadStatus::State::kIdle, 0, 0, 0};
+    Game game(host);
+    CHECK(game.createGpu());
+    Tester player(game, folder);
+    for (float t = 0.0f; t < 40.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    const std::size_t royal = kFinishes.find("khmerdragon");
+    CHECK(royal < kFinishes.size() && kFinishes[royal].onlyDrawn());
+    const Finish* finish = &kFinishes[royal];
+    CHECK(GearModels::royal(kDragonId, finish) && !GearModels::royal(kViperId, finish) && GearModels::paintOf(kDragonId, finish) == nullptr);
+    SceneRenderer& renderer = game.gpu_->scene;
+    const GearModels& gear = game.gpu_->match.battle.gear;
+    // turn, nod, lod, with the magazine
+    const float views[][4] = {{1.5707963f, 0.0f, 0.0f, 1.0f}, {-1.5707963f, 0.0f, 0.0f, 1.0f}, {0.8f, 0.25f, 0.0f, 1.0f}, {2.5f, 0.35f, 0.0f, 0.0f}, {0.9f, 0.2f, 1.0f, 1.0f}, {0.9f, 0.2f, 2.0f, 1.0f}};
+    for (std::size_t i = 0; i < std::size(views); ++i) {
+        const auto& v = views[i];
+        Environment light = props::environmentFor(0);
+        light.skyLow = {0.10f, 0.08f, 0.20f};
+        light.fogStart = 500.0f;
+        light.fogEnd = 900.0f;
+        Camera camera;
+        camera.verticalDegrees = 20.0f;
+        camera.eye = {0.0f, std::sin(v[1]) * 2.0f, std::cos(v[1]) * 2.0f};
+        renderer.begin(camera, light, player.width() / 900.0f, 2.0f + static_cast<float>(i));
+        glViewport(0, 0, kWidth, kHeight);
+        renderer.startPicture();
+        const Mat4 at = Mat4::scaling({1.45f, 1.45f, 1.45f}) * Mat4::rotationY(v[0]) * Mat4::translation({0.0f, 0.02f, -0.147f});
+        gear.drawRoyal(renderer, at, v[3] > 0.0f ? &at : nullptr, nullptr, true, static_cast<int>(v[2]), 1.0f, 0.0f);
+        renderer.drawSparks();
+        player.savePicture("95-royal-" + std::to_string(i));
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+    player.tap(player.middle(), 690.0f);
+    player.wait(0.6f);
+    CHECK(game.screen() == Screen::kLobby);
+    game.save_.bought.insert("finish/khmerdragon");
+    game.goTo("finish/khmerdragon");
+    player.wait(0.4f);
+    game.popup_ = Popup::kNone;
+    player.wait(1.6f);
+    player.picture("95-royal-wardrobe");
+    game.openWardrobe(Game::Wardrobe::kClosed);
+    // On every rifle of its kind in a match: in the hands, on the back, while it is loaded and through the sight.
+    for (int id = 1; id < static_cast<int>(kGunCount); ++id) {
+        game.save_.setFinish(SkinKind::kGun, static_cast<std::size_t>(id), royal);
+    }
+    game.save_.teamSize = 1;
+    game.go(Screen::kMatchLoading);
+    player.wait(1.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    Match& match = game.match();
+    match.holdWaiting(0.0f);
+    player.wait(0.1f);
+    game.popup_ = Popup::kNone;
+    for (Bot& bot : match.bots().list()) {
+        bot.alive = &bot == &match.bots().list()[0];
+        bot.body.placeOnGround(game.world(), 300.0f, 300.0f);
+    }
+    match.player().placeOnGround(game.world(), 60.0f, 60.0f);
+    Battle& battle = match.battle();
+    battle.bag().take(Loot::kBackpack, 3);
+    battle.bag().take(Loot::kMainGun, 30);
+    battle.bag().take(Loot::kRifleAmmo, 90);
+    player.wait(0.8f);
+    player.picture("96-royal-hands");
+    player.tap(-104.0f, 470.0f);
+    player.wait(0.8f);
+    player.picture("96-royal-aim");
+    const Point2 fire{(player.width() - 286.0f) / 900.0f * kHeight, 606.0f / 900.0f * kHeight};
+    player.frame({{PointerEvent::Type::kDown, 4, fire}});
+    player.wait(0.45f);
+    player.picture("96-royal-shot");
+    player.frame({{PointerEvent::Type::kUp, 4, fire}});
+    CHECK(battle.bag().loaded(Slot::kMain) < 30);
+    player.tap(-104.0f, 470.0f);
+    player.tap(-460.0f, 560.0f);
+    CHECK(battle.bag().reloading());
+    player.wait(0.7f);
+    player.picture("96-royal-reload");
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 // Knocked down, helped up, out, watching friends, and winning with them. With friends lists at the end.
 static void playTeam(const std::string& assets, const std::string& folder) {
     using Popup = Game::Popup;
@@ -830,7 +978,7 @@ static void playLuck(Game& game, TestHost& host, Tester& player, const Answer& a
     player.tap(middle - 30.0f, 760.0f);
     CHECK(host.hasSent(R"("id":"dragon","price":60,"t":"box")"));
     answer({R"({"t":"wins","list":[{"k":"finish/redlight","c":0,"f":true}]})"});
-    player.wait(3.0f);
+    player.wait(4.4f);
     player.picture("69-box-won");
     player.tap(middle + 175.0f, 815.0f);
     game.backPressed();
@@ -1168,6 +1316,14 @@ int main(int argc, char** argv) {
         return finishTests("play_tests team");
     }
 
+    if (argc > 3 && std::strcmp(argv[3], "royal") == 0) {
+        playRoyal(argv[1], pictures);
+        return finishTests("play_tests royal");
+    }
+    if (argc > 3 && std::strcmp(argv[3], "boxes") == 0) {
+        playBoxes(argv[1], pictures);
+        return finishTests("play_tests boxes");
+    }
     if (argc > 3 && std::strcmp(argv[3], "effects") == 0) {
         codeEffects(argv[1], pictures);
         return finishTests("play_tests effects");
