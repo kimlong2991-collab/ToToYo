@@ -322,7 +322,7 @@ void Game::drawSkins(Ui& ui) {
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
             const Finish& f = kFinishes[i];
             const bool owned = save_.ownsFinish(i);
-            if ((kind != SkinKind::kGun || suitsGun(f, item_)) && (filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || (!onlyMine_ && !f.closed))) {
+            if ((kind == SkinKind::kGun ? suitsGun(f, item_) : suitsOthers(f)) && (filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || (!onlyMine_ && !f.closed))) {
                 cards.push_back({i, f.name, f.quality, f.price, f.diamonds, owned, save_.finishOn(kind, item_) == i});
             }
         }
@@ -583,7 +583,7 @@ void Game::drawSkinAction(Ui& ui, Rect rect) {
     const bool worn = (!onShelf || save_.wornOn(shelf) == item_) && (!hasFinishes || save_.finishOn(kind, item_) == finish_);
     // A finish can also go on everything at once.
     Rect first = rect;
-    if (hasFinishes && kind != SkinKind::kOutfit) {
+    if (hasFinishes && kind != SkinKind::kOutfit && suitsOthers(kFinishes[finish_])) {
         first.w = rect.w * 0.52f;
         const Rect second{first.right() + 10.0f, rect.y, rect.w - first.w - 10.0f, rect.h};
         if (ui.button("skin all", "USE ON ALL", second, colors::kLine.withAlpha(0.7f), 25.0f)) {

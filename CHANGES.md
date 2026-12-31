@@ -1,5 +1,10 @@
 # Changes
 
+## 0.40.2 (app)
+
+- Backpacks, blades, turtle and clothes show their own colors again. The Khmer Dragon skin stays only on the AK-47.
+- Wardrobe BLADE: the hero holds the chosen blade.
+
 ## 0.40.1 (app)
 
 - Wardrobe: THROW, BLADE and RIDE show only the item, without the hero. DROP shows only the drop style effect.

@@ -94,6 +94,9 @@ inline bool suitsGun(const Finish& finish, std::size_t gun) {
     return id == "plain" || id.substr(0, 3) == "duo" || (id == "khmerdragon" && gun == 1);
 }
 
+// The same for things that are no guns: the royal dragon never goes on them.
+inline bool suitsOthers(const Finish& finish) { return std::string_view(finish.id) != "khmerdragon"; }
+
 struct QualityLook {
     const char* name;
     Color color;

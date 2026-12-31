@@ -11,7 +11,7 @@ val releaseKeystore: String? = System.getenv("TOTOYO_KEYSTORE_FILE")?.takeIf { i
 // GitHub gives every run a higher number, so a newer build can always replace an older one.
 val buildNumber: Int = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
 
-val appVersion = "0.40.1"
+val appVersion = "0.40.2"
 
 android {
     namespace = "com.totoyo.game"

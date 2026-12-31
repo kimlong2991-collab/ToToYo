@@ -146,7 +146,10 @@ std::size_t SaveData::itemsOf(SkinKind kind) {
 
 std::size_t SaveData::finishOn(SkinKind kind, std::size_t item) const {
     const auto found = skins.find(skinKey(kind, item));
-    return found == skins.end() ? 0 : found->second;
+    if (found == skins.end() || (kind != SkinKind::kGun && found->second < kFinishes.size() && !suitsOthers(kFinishes[found->second]))) {
+        return 0;  // also repairs what was saved before
+    }
+    return found->second;
 }
 
 void SaveData::setFinish(SkinKind kind, std::size_t item, std::size_t finish) {
@@ -161,7 +164,7 @@ void SaveData::finishEverywhere(std::size_t finish) {
     for (std::size_t k = 0; k < kSkinKinds; ++k) {
         const auto kind = static_cast<SkinKind>(k);
         for (std::size_t i = kind == SkinKind::kGun ? 1 : 0; i < itemsOf(kind) && kind != SkinKind::kOutfit; ++i) {
-            if (kind != SkinKind::kGun || finish >= kFinishes.size() || suitsGun(kFinishes[finish], i)) {
+            if (finish >= kFinishes.size() || (kind == SkinKind::kGun ? suitsGun(kFinishes[finish], i) : suitsOthers(kFinishes[finish]))) {
                 setFinish(kind, i, finish);
             }
         }

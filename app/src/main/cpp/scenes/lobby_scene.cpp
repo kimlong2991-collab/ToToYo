@@ -339,6 +339,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
 
     HeroPose pose = standing(seconds, 3);
     pose.magic = 0.55f + 0.45f * view.stage;
+    pose.chosenBlade = view.chosenBlade;
     pose.pace = 0.25f * view.flash;
     pose.pack = view.gear != nullptr && view.showPack ? 3 : 0;
     pose.packDesign = view.pack;
@@ -415,11 +416,6 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
             hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
         } else if (view.only == Only::kThrow && view.gear != nullptr) {
             drawThrown(renderer, *view.gear, view.skins, view.gun, view.turn, seconds);
-        } else if (view.only == Only::kBlade) {
-            // Leans a little and floats. The middle of the blade is what it turns around.
-            const Mat4 place = Mat4::translation({0.0f, 1.08f + 0.03f * std::sin(seconds * 1.7f), 0.0f}) * Mat4::rotationY(view.turn) *
-                               Mat4::rotationZ(-0.60f) * Mat4::translation({0.0f, -0.44f, 0.0f});
-            hero.drawBlade(renderer, place, view.skins != nullptr ? view.skins->blade : nullptr);
         }
         for (std::size_t i = 0; i < others.size(); ++i) {
             if (view.friends[i].hero != nullptr) {

@@ -184,11 +184,6 @@ void BladeModel::draw(SceneRenderer& renderer, const Mat4& place, const Finish* 
     renderer.halo(edge_, place, light_, 0.050f);
 }
 
-void Hero::drawBlade(SceneRenderer& renderer, const Mat4& place, const Finish* finish) const {
-    blade_.draw(renderer, place, finish);
-    renderer.finishSparks(finish, LiveEffects::Around::kBlade, place, 1.0f, 0.0f, 1.0f);
-}
-
 void Hero::destroy() {
     file_.reset();
     head_.reset();
@@ -795,8 +790,8 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
     }
     // A hero from a file may have an own staff. It is in both hands, or on the back.
     const bool rigged = file_ != nullptr && file_->rigged();
-    const bool ownStaff = rigged && file_->hasStaff();
-    const bool ownSword = rigged && file_->hasSword() && firstBlade_;
+    const bool ownStaff = !pose.chosenBlade && (rigged && file_->hasStaff());
+    const bool ownSword = !pose.chosenBlade && (rigged && file_->hasSword() && firstBlade_);
     // Guns take the place of the sword. It is in the hand or on the back.
     const bool bladeSeen = !(far || armed || (ownStaff && firstBlade_) || pose.rifleOnBack || pose.melee != kFistsId || pose.gripping || (pose.pack > 0 && !pose.bladeInHand));
     const Mat4 blade = pose.bladeInHand ? rightHand * Mat4::rotationZ(2.72f) * Mat4::rotationX(0.30f)
