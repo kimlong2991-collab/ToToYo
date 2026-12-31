@@ -886,6 +886,13 @@ void Game::drawWorld(float aspect) {
         dressFriends(friends);
         goal.far = friends ? partyFriends().size() > 1 ? 5.3f : 5.0f : goal.far;
         goal.shift = wardrobe_ == Wardrobe::kClosed ? 0.0f : -0.36f;
+        // Some pages show one thing alone, without the hero.
+        using Only = LobbyScene::Only;
+        const Only only = wardrobe_ == Wardrobe::kGuns && gunOf(static_cast<int>(item_)).section == Section::kThrow ? Only::kThrow
+                          : wardrobe_ == Wardrobe::kBlades ? Only::kBlade
+                          : wardrobe_ == Wardrobe::kRides ? Only::kRide
+                          : wardrobe_ == Wardrobe::kDrops ? Only::kDrop
+                                                          : Only::kHero;
         switch (wardrobe_) {
             case Wardrobe::kClosed:
             case Wardrobe::kDrops:
@@ -896,6 +903,13 @@ void Game::drawWorld(float aspect) {
             case Wardrobe::kBlades: goal.far = 3.5f; goal.high = 0.85f; goal.turn = 0.45f; break;
             case Wardrobe::kRides: goal.far = 4.4f; goal.high = 0.92f; goal.shift = 0.10f; break;
             case Wardrobe::kPacks: goal.far = 2.7f; goal.high = 1.20f; goal.turn = 2.65f; break;
+        }
+        switch (only) {
+            case Only::kThrow: goal.far = 2.7f; goal.high = 1.05f; goal.turn = 0.0f; break;
+            case Only::kBlade: goal.far = 3.3f; goal.high = 1.02f; goal.turn = 0.0f; break;
+            case Only::kRide: goal.far = 7.0f; goal.high = 0.90f; goal.shift = -0.36f; break;
+            case Only::kDrop: goal.far = 5.2f; goal.high = 1.20f; break;
+            case Only::kHero: break;
         }
         const float soft = 1.0f - std::exp(-stepSeconds_ * 6.0f);
         const auto follow = [soft](float* value, float to) { *value += (to - *value) * soft; };
@@ -911,7 +925,8 @@ void Game::drawWorld(float aspect) {
         view_.stage = !stage && view_.stage < 0.02f ? 0.0f : view_.stage;
         view_.flash *= std::exp(-stepSeconds_ * 1.6f);
         view_.showPack = wardrobe_ == Wardrobe::kPacks;
-        view_.showRide = rides || (!stage && gpu_->plate == 0);
+        const bool drops = wardrobe_ == Wardrobe::kDrops;
+        view_.showRide = rides || (!stage && !drops && gpu_->plate == 0);
         slashTime_ = wardrobe_ == Wardrobe::kBlades ? std::fmod(slashTime_ + stepSeconds_, 3.6f) : 0.0f;
         view_.slash = std::clamp((slashTime_ - 1.2f) / 1.3f, 0.0f, 1.0f);
         view_.dance = homeDance_;
@@ -925,6 +940,8 @@ void Game::drawWorld(float aspect) {
         view_.pack = look.wornOn(Shelf::kPack);
         view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : wardrobe_ == Wardrobe::kClosed ? save_.hold : 0;
         view_.ride = rides ? static_cast<int>(item_) : 0;
+        view_.only = only;
+        view_.drop = kDrops[look.wornOn(Shelf::kDrop) % kDrops.size()].accent.toVec3();
         std::array<Skins, 3> theirs;
         for (std::size_t i = 0; i < theirs.size(); ++i) {
             const Gpu::Friend& f = gpu_->friends[i];

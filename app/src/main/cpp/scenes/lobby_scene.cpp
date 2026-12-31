@@ -46,6 +46,104 @@ HeroPose standing(float seconds, int seed) {
     return pose;
 }
 
+// The thrown weapon alone, large and floating, with its finish and ornament.
+void drawThrown(SceneRenderer& renderer, const GearModels& gear, const Skins* skins, int id, float turn, float seconds) {
+    const Finish* finish = skins != nullptr ? skins->guns[static_cast<std::size_t>(id)] : nullptr;
+    const bool knife = gunOf(id).shot == Shot::kKnife;
+    const Mat4 place = Mat4::translation({0.0f, 1.08f + 0.03f * std::sin(seconds * 1.7f), 0.0f}) *
+                       Mat4::rotationY((knife ? -1.2f : -0.5f) + turn) * Mat4::rotationX(knife ? 0.15f : 0.2f) *
+                       Mat4::scaling({3.0f, 3.0f, 3.0f}) * Mat4::translation({0.0f, 0.0f, knife ? -0.03f : 0.0f});
+    renderer.finish(GearModels::paintOf(id, finish));
+    renderer.mesh(gear.gun(id, finish), place);
+    renderer.finish(nullptr);
+    GearModels::dragon(renderer, id, finish, place, 0.0f);
+    renderer.finishSparks(finish, LiveEffects::Around::kGun, place, gunOf(id).muzzle, 0.0f, 1.0f);
+    if (skins != nullptr && skins->charm > 0) {
+        renderer.mesh(gear.charm(skins->charm), Mat4::translation(place.transformPoint({-0.030f, -0.005f, 0.05f})) *
+                                                    Mat4::rotationZ(std::sin(seconds * 2.6f) * 0.16f) * Mat4::scaling({2.0f, 2.0f, 2.0f}));
+    }
+}
+
+// The drop style alone: a meteor falls, lands in a shower of stars, and comes again.
+void drawDrop(SceneRenderer& renderer, Vec3 color, float seconds) {
+    constexpr float kFall = 2.2f;
+    constexpr float kAll = 3.4f;
+    const float now = std::fmod(seconds, kAll);
+    const Vec3 from{1.3f, 2.7f, -1.2f};
+    const Vec3 to{0.0f, 0.25f, 0.0f};
+    const Vec3 back = normalize(from - to);
+    const Vec3 side = normalize(cross(back, {0.31f, 0.2f, 0.93f}), {1.0f, 0.0f, 0.0f});
+    const Vec3 other = cross(side, back);
+    const Vec3 white{1.0f, 0.97f, 0.90f};
+    if (now < kFall) {
+        const float way = now / kFall;
+        const Vec3 at = mix(from, to, way * way * 0.5f + way * 0.5f);
+        const float shown = std::min(1.0f, now * 5.0f);
+        for (int i = 0; i < 20; ++i) {
+            const float life = seconds * 1.9f + static_cast<float>(i) / 20.0f;
+            const float t = life - std::floor(life);
+            const float own = props::chance(i * 13 + static_cast<int>(std::floor(life)) % 613);
+            const float a = own * 6.2831853f + t * 1.5f;
+            Cloud c;
+            c.at = at + back * (0.08f + 1.3f * t * t + 0.2f * t) + (side * std::sin(a) + other * std::cos(a)) * (0.02f + 0.12f * t * t);
+            c.size = (0.20f - 0.03f * t + 0.08f * t * t) * (0.8f + 0.4f * own);
+            c.heat = 1.0f - 0.75f * t;
+            c.cover = std::min(1.0f, t * 9.0f) * (1.0f - t) * 0.90f * shown;
+            c.seed = own * 5.0f + static_cast<float>(i) * 0.21f;
+            c.color = color;
+            c.energy = 1.0f;
+            c.tail = back * (0.2f + 0.45f * t);
+            c.flow = 3.4f;
+            renderer.cloud(c);
+        }
+        const float turn = renderer.turnOf(back * -1.0f);
+        for (int i = 0; i < 30; ++i) {
+            const float life = seconds * (1.1f + 0.6f * props::chance(i)) + props::chance(i + 70);
+            const float t = life - std::floor(life);
+            const float a = static_cast<float>(i) * 2.399963f + std::floor(life);
+            const float r = 0.06f + (0.1f + 0.35f * props::chance(i + 140)) * t;
+            Spark s;
+            s.at = at + back * (0.1f + 2.0f * t) + (side * std::sin(a) + other * std::cos(a)) * r;
+            s.color = mix(white, color, std::min(1.0f, t * 2.5f));
+            s.shape = static_cast<float>(i % 3 == 0 ? Spark::Shape::kStar : Spark::Shape::kStreak);
+            s.size = (i % 3 == 0 ? 0.08f : 0.18f - 0.09f * t) * (0.6f + 0.6f * props::chance(i + 210));
+            s.light = (1.0f - t) * std::min(1.0f, t * 12.0f) * shown;
+            s.turn = i % 3 == 0 ? seconds * 2.6f + static_cast<float>(i) : turn;
+            renderer.spark(s);
+        }
+        return;
+    }
+    const float t = (now - kFall) / (kAll - kFall);
+    const float out = 1.0f - (1.0f - t) * (1.0f - t);
+    for (int i = 0; i < 44; ++i) {
+        const float a = props::chance(i + 11) * 6.2831853f;
+        const float far = (0.4f + 1.2f * props::chance(i + 31)) * out;
+        const float high = (0.3f + 1.3f * props::chance(i + 57)) * out - 0.9f * t * t;
+        Spark s;
+        s.at = to + Vec3{std::cos(a) * far, std::max(-0.2f, high), std::sin(a) * far};
+        s.color = mix(white, color, std::min(1.0f, 0.25f + t * 2.0f));
+        s.shape = static_cast<float>(Spark::Shape::kStar);
+        s.size = 0.06f + 0.09f * props::chance(i + 83);
+        s.light = 1.0f - t * t;
+        s.turn = seconds * 2.6f + static_cast<float>(i);
+        renderer.spark(s);
+    }
+    for (int i = 0; i < 13; ++i) {
+        const float a = (static_cast<float>(i) + 0.6f * props::chance(i + 5)) / 13.0f * 6.2831853f;
+        const float r = 1.5f * out;
+        Cloud c;
+        c.at = {std::sin(a) * r, 0.10f + 0.15f * t, std::cos(a) * r};
+        c.size = (0.15f + 0.20f * t) * (0.8f + 0.5f * props::chance(i + 40));
+        c.heat = 0.75f * (1.0f - t);
+        c.cover = 0.60f * (1.0f - t);
+        c.seed = static_cast<float>(i) * 0.29f + t * 0.2f;
+        c.color = color;
+        c.energy = 1.0f;
+        c.tail = Vec3{std::sin(a), 0.0f, std::cos(a)} * -0.25f;
+        renderer.cloud(c);
+    }
+}
+
 }  // namespace
 
 // Right, left, and behind on the right. A step back, so that the own hero stays in front.
@@ -303,8 +401,9 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         dance.dancing = true;
         pose = dance;
     }
-    // The vehicle stands behind.
-    const Mat4 ridePlace = Mat4::translation({-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
+    // The vehicle stands behind, or alone in the middle.
+    const bool alone = view.only != Only::kHero;
+    const Mat4 ridePlace = Mat4::translation(view.only == Only::kRide ? Vec3{} : Vec3{-3.05f, 0.0f, -2.60f}) * Mat4::rotationY(0.80f + view.rideTurn);
     std::array<HeroPose, 3> others;
     for (std::size_t i = 0; i < others.size(); ++i) {
         others[i] = standing(seconds + 4.7f * static_cast<float>(i + 1), 11 + static_cast<int>(i) * 5);
@@ -312,7 +411,16 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         holds(others[i], view.friends[i].gun);
     }
     const auto drawNear = [&] {
-        hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
+        if (!alone) {
+            hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);
+        } else if (view.only == Only::kThrow && view.gear != nullptr) {
+            drawThrown(renderer, *view.gear, view.skins, view.gun, view.turn, seconds);
+        } else if (view.only == Only::kBlade) {
+            // Leans a little and floats. The middle of the blade is what it turns around.
+            const Mat4 place = Mat4::translation({0.0f, 1.08f + 0.03f * std::sin(seconds * 1.7f), 0.0f}) * Mat4::rotationY(view.turn) *
+                               Mat4::rotationZ(-0.60f) * Mat4::translation({0.0f, -0.44f, 0.0f});
+            hero.drawBlade(renderer, place, view.skins != nullptr ? view.skins->blade : nullptr);
+        }
         for (std::size_t i = 0; i < others.size(); ++i) {
             if (view.friends[i].hero != nullptr) {
                 const Vec3 at = friendPlace(i);
@@ -336,7 +444,9 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         ship_.draw(renderer, shipPlace, seconds, 1);
     };
     const auto drawFeet = [&] {
-        renderer.groundShadow({0.0f, 0.012f, 0.05f}, 0.50f);
+        if (view.only != Only::kDrop) {
+            renderer.groundShadow({0.0f, 0.012f, 0.05f}, view.only == Only::kRide ? 1.60f : alone ? 0.30f : 0.50f);
+        }
         for (std::size_t i = 0; i < others.size(); ++i) {
             if (view.friends[i].hero != nullptr) {
                 renderer.groundShadow(friendPlace(i) + Vec3{0.0f, 0.012f, 0.05f}, 0.50f);
@@ -388,6 +498,13 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     const Vec3 light = dressed ? view.skins->outfit->light.toVec3() : hero.energy();
     if (view.dance >= 0) {
         drawDanceLight(renderer, static_cast<std::size_t>(view.dance), view.danced, {}, 0.0f, dancing, 4.0f);
+    }
+    if (alone) {
+        if (view.only == Only::kDrop) {
+            drawDrop(renderer, view.drop, seconds);
+        }
+        renderer.drawSparks();
+        return;
     }
     renderer.magicCircle({0.0f, 0.022f, 0.0f}, 1.62f, light, 0.55f + 0.35f * view.stage + 0.6f * view.flash);
     for (std::size_t i = 0; i < others.size(); ++i) {

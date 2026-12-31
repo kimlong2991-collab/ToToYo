@@ -16,7 +16,11 @@ public:
     void build();
     void destroy();
     // What is shown and from where.
+    // Some pages of the wardrobe show one thing alone, without the hero.
+    enum class Only { kHero, kThrow, kBlade, kRide, kDrop };
     struct View {
+        Only only = Only::kHero;
+        Vec3 drop{1.0f, 0.8f, 0.3f};  // color of the drop style
         float shift = 0.0f;  // moves everything sideways to make room for a panel, in half-screens
         float high = 1.02f;  // the camera looks at this height from this distance
         float far = 4.6f;

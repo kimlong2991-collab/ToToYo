@@ -184,6 +184,11 @@ void BladeModel::draw(SceneRenderer& renderer, const Mat4& place, const Finish* 
     renderer.halo(edge_, place, light_, 0.050f);
 }
 
+void Hero::drawBlade(SceneRenderer& renderer, const Mat4& place, const Finish* finish) const {
+    blade_.draw(renderer, place, finish);
+    renderer.finishSparks(finish, LiveEffects::Around::kBlade, place, 1.0f, 0.0f, 1.0f);
+}
+
 void Hero::destroy() {
     file_.reset();
     head_.reset();

@@ -1,5 +1,9 @@
 # Changes
 
+## 0.40.1 (app)
+
+- Wardrobe: THROW, BLADE and RIDE show only the item, without the hero. DROP shows only the drop style effect.
+
 ## 0.40.0 (app and server)
 
 - Dragon AR is now AK-47. The royal Khmer dragon skin fits only the AK-47.

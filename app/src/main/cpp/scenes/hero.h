@@ -122,6 +122,8 @@ public:
     // gear is needed only when something is held or worn. inMatch: seen from some steps away, with lighter forms.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
               const GearModels* gear = nullptr, const Skins* skins = nullptr, bool inMatch = false) const;
+    // The blade alone, without the hero.
+    void drawBlade(SceneRenderer& renderer, const Mat4& place, const Finish* finish) const;
     // Where the end of the barrel is in the world.
     static Vec3 muzzle(const Mat4& place, const HeroPose& pose);
 
