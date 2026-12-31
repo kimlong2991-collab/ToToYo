@@ -721,10 +721,10 @@ void specialGunsFit() {
     }
     for (const Finish& finish : kFinishes) {
         // The painted one needs its file, which is not here.
-        const int body = finish.body == kFileBody ? 0 : finish.body;
+        const int body = finish.body == kFileBody || !suitsGun(finish, kDragonId) ? 0 : finish.body;
         CHECK(GearModels::bodyOf(kDragonId, &finish) == body);
         CHECK(GearModels::bodyOf(kViperId, &finish) == 0);
-        CHECK((GearModels::paintOf(kDragonId, &finish) == nullptr) == (body > 0));
+        CHECK((GearModels::paintOf(kDragonId, &finish) == nullptr) == (body > 0 || !suitsGun(finish, kDragonId)));
     }
 }
 

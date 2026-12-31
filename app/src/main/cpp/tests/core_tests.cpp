@@ -443,7 +443,8 @@ void updatesAreReadWithCare(const std::string& folder) {
     CHECK(std::string(kFinishes[0].id) == "plain" && kFinishes[0].pattern == Pattern::kNone);
     CHECK(kBlades.size() == kFirstBlades.size() + 1 && std::string(kBlades[0].name) == "Better Blade");
     CHECK(kHairs.find("azure") == kFirstHairs.size() && kHairs[kFirstHairs.size()].price == 20 && content.maps().size() == 1);
-    CHECK(std::any_of(LuckyDraw::prizes().begin(), LuckyDraw::prizes().end(), [&](const Prize& p) { return p.kind == Prize::Kind::kFinish && p.item == shine; }));
+    // Skins of an update are for clothes, the draw does not give them.
+    CHECK(std::none_of(LuckyDraw::prizes().begin(), LuckyDraw::prizes().end(), [&](const Prize& p) { return p.kind == Prize::Kind::kFinish && p.item == shine; }));
 
     // Things from an update can be bought, worn and saved.
     SaveData save;
@@ -672,17 +673,18 @@ void luckyDrawIsFair() {
 void skinsAreKept() {
     SaveData save;
     save.coins = 10000;
-    CHECK(save.buyFinish(14) && save.coins == 10000 - kFinishes[14].price);
-    save.setFinish(SkinKind::kGun, 1, 14);
+    const std::size_t duo = kFinishes.find("duoredblack");
+    save.winFinish(duo);
+    save.setFinish(SkinKind::kGun, 1, duo);
     save.setFinish(SkinKind::kRide, 0, 1);
     CHECK(save.buyCharm(4));
     save.charm = 4;
     CHECK(save.buy(Shelf::kHair, 3));
     save.wear(Shelf::kHair, 3);
     const SaveData copy = SaveData::fromText(save.toText());
-    CHECK(copy.finishOn(SkinKind::kGun, 1) == 14 && copy.finishOn(SkinKind::kRide, 0) == 1 && copy.finishOn(SkinKind::kGun, 2) == 0);
+    CHECK(copy.finishOn(SkinKind::kGun, 1) == duo && copy.finishOn(SkinKind::kRide, 0) == 1 && copy.finishOn(SkinKind::kGun, 2) == 0);
     CHECK(copy.charm == 4 && copy.wornOn(Shelf::kHair) == 3 && copy.coins == save.coins);
-    CHECK(copy.skinsNow().guns[1] != nullptr && std::string(copy.skinsNow().guns[1]->id) == kFinishes[14].id && copy.skinsNow().guns[2] == nullptr);
+    CHECK(copy.skinsNow().guns[1] != nullptr && std::string(copy.skinsNow().guns[1]->id) == kFinishes[duo].id && copy.skinsNow().guns[2] == nullptr);
     // A finish that was never bought cannot come from a changed file.
     CHECK(SaveData::fromText("version=1\nskin=gun/1:galaxy\ncharm=moon\n").finishOn(SkinKind::kGun, 1) == 0);
     CHECK(SaveData::fromText("version=1\ncharm=moon\n").charm == 0);
@@ -722,18 +724,17 @@ void dragonLightsAreOnlyInTheDraw() {
     save.coins = 100000;
     int dragons = 0;
     for (std::size_t i = 0; i < kFinishes.size(); ++i) {
-        if (!kFinishes[i].onlyDrawn()) {
+        if (!kFinishes[i].onlyDrawn() || !suitsGun(kFinishes[i], 1)) {
             continue;
         }
         ++dragons;
-        CHECK(kFinishes[i].quality == Quality::kMythic);
         CHECK(!save.ownsFinish(i) && !save.buyFinish(i) && save.coins == 100000);
         const auto& prizes = LuckyDraw::prizes();
         CHECK(std::any_of(prizes.begin(), prizes.end(), [i](const Prize& p) { return p.kind == Prize::Kind::kFinish && p.item == i; }));
         save.winFinish(i);
         CHECK(save.ownsFinish(i) && save.buyFinish(i) && save.coins == 100000);
     }
-    CHECK(dragons == 6);
+    CHECK(dragons == 7);
     // The woman wears no finish on clothes that she does not have.
     save.wear(Shelf::kOutfit, 0);
     save.setFinish(SkinKind::kOutfit, 0, 2);

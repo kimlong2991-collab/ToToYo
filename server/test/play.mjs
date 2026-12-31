@@ -88,14 +88,14 @@ await a.ask('leave', {}, 'party'); await settle(60);
 check('party ends', b.last.party.list.length === 0);
 
 // Shop: only at the real price.
-check('cheating price', (await a.ask('buy', { key: 'finish/desert', p: 1, d: 0 }, 'no')).why.includes('price'));
-check('buy', (await a.ask('buy', { key: 'finish/desert', p: 200, d: 0 }, 'bought', 'no')).t === 'bought' && a.last.me.coins === 800);
-check('twice', (await a.ask('buy', { key: 'finish/desert', p: 200, d: 0 }, 'no')).why.includes('already'));
+check('cheating price', (await a.ask('buy', { key: 'hair/silver', p: 1, d: 0 }, 'no')).why.includes('price'));
+check('buy', (await a.ask('buy', { key: 'hair/silver', p: 300, d: 0 }, 'bought', 'no')).t === 'bought' && a.last.me.coins === 700);
+check('twice', (await a.ask('buy', { key: 'hair/silver', p: 300, d: 0 }, 'no')).why.includes('already'));
 check('only in the draw', (await a.ask('buy', { key: 'finish/redlight', p: 4000, d: 0 }, 'no')).why.includes('not for sale'));
 check('too expensive', (await a.ask('buy', { key: 'outfit/sunking', p: 6000, d: 600 }, 'no')).why.includes('enough'));
 // Draws.
 const w = await a.ask('draw', { count: 1, gems: false, free: true }, 'wins', 'no');
-check('free draw', w.t === 'wins' && w.list.length === 1 && a.last.me.coins >= 800);
+check('free draw', w.t === 'wins' && w.list.length === 1 && a.last.me.coins >= 700);
 check('free only once', (await a.ask('draw', { count: 1, free: true }, 'no')).why.includes('free'));
 check('odd number', (await a.ask('draw', { count: 7 }, 'no')).t === 'no');
 check('diamond draw', (await a.ask('draw', { count: 1, gems: true }, 'wins', 'no')).t === 'wins' && a.last.me.diamonds === 60);
