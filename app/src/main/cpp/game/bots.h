@@ -43,6 +43,7 @@ struct Bot {
 
     Player body;
     Inventory bag;
+    bool started = false;  // has got the first weapon
     HeroMotion motion;
     HeroPose pose;
     bool alive = true;

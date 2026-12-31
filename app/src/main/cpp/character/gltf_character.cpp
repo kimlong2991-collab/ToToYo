@@ -283,10 +283,13 @@ int GltfCharacter::clipFor(const GltfModel& model, Action action) {
 }
 
 bool GltfCharacter::load(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error) {
+    GltfModel model;
+    return loadGlb(file, &model, error) && load(std::move(model), renderer, small, error);
+}
+
+bool GltfCharacter::load(GltfModel model, SceneRenderer& renderer, bool small, std::string* error) {
     destroy();
-    if (!loadGlb(file, &model_, error)) {
-        return false;
-    }
+    model_ = std::move(model);
     plain_ = model_.joints.size() <= kMostPlain;
     std::string head = kVertexHead;
     head[head.find('%')] = plain_ ? '1' : '0';

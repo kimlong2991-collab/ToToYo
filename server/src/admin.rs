@@ -16,6 +16,7 @@ const SCRIPT: &str = include_str!("../web/app.js");
 const STYLE: &str = include_str!("../web/style.css");
 const EFFECTS: &str = include_str!("../web/effects.js");
 const STUDIO: &str = include_str!("../web/studio.js");
+const GUNS: &str = include_str!("../web/gunmaker.js");
 const VIEW: &str = include_str!("../web/show.js");
 
 pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
@@ -26,6 +27,7 @@ pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
         ("GET", "/admin/style.css") => r.answer(200, "text/css; charset=utf-8", SAFE, STYLE.as_bytes()),
         ("GET", "/admin/effects.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, EFFECTS.as_bytes()),
         ("GET", "/admin/studio.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, STUDIO.as_bytes()),
+        ("GET", "/admin/gunmaker.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, GUNS.as_bytes()),
         ("GET", "/admin/show.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, VIEW.as_bytes()),
         ("GET", p) if p.starts_with("/admin/show/") => {
             // 3D models of the game. The name changes with what is inside, so a phone can keep them.
@@ -227,7 +229,24 @@ fn read_chest(s: &State, m: &J) -> Result<J, String> {
             look.set(k, style.str(k));
         }
     }
-    for k in ["back", "face", "win"] {
+    // A box: its own pictures, more things that fly around, and how long the show is.
+    for k in ["picture", "opened"] {
+        let name = style.str(k);
+        if !name.is_empty() {
+            if !name.ends_with(".png") || s.content.read(name).is_none() {
+                return Err("The picture of this box is not there".into());
+            }
+            look.set(k, name);
+        }
+    }
+    let layers: Vec<J> = ["rings", "dragons", "bolts", "beam", "petals", "stars", "coins", "fire", "snow"].iter().filter(|w| style.list("layers").iter().any(|j| j.as_str() == **w)).map(|w| J::from(*w)).collect();
+    if !layers.is_empty() {
+        look.set("layers", layers);
+    }
+    if let J::Num(n) = style.get("time") {
+        look.set("time", n.clamp(1.0, 8.0));
+    }
+    for k in ["back", "face", "win", "show"] {
         let name = style.str(k);
         if !name.is_empty() {
             if s.content.read(&format!("effects/{}.txt", name)).is_none() {
@@ -537,7 +556,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
         "slides" => return Ok(J::obj().with("list", s.cfg.get("slides").clone()).with("app", s.cfg.on("appSlides")).with("now", at)),
         "slides_save" => {
             let mut list = Vec::new();
-            for x in m.list("list").iter().take(8) {
+            for x in m.list("list").iter().take(12) {
                 let mut b = J::obj().with("on", true).with("from", 0).with("until", 0);
                 take(x, &["on", "from", "until"], &mut b);
                 let (picture, item) = (x.str("picture"), x.str("item"));
@@ -546,6 +565,13 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
                 }
                 for (k, most) in [("title", 28), ("small", 24), ("button", 12), ("go", 40)] {
                     b.set(k, content::one_line(x.str(k), most));
+                }
+                let effect = x.str("effect");
+                if !effect.is_empty() {
+                    if s.content.read(&format!("effects/{}.txt", effect)).is_none() {
+                        return Err(format!("There is no effect {}", content::one_line(effect, 30)));
+                    }
+                    b.set("effect", effect);
                 }
                 if picture.is_empty() && b.str("title").is_empty() {
                     return Err("A slide needs a picture or a title".into());

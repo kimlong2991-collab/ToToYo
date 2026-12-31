@@ -200,6 +200,7 @@ void Game::releaseGpu() {
     if (!gpu_) {
         return;
     }
+    gunFile_ = {};
     if (gpu_->sky != 0) {
         glDeleteTextures(1, &gpu_->sky);
     }
@@ -263,6 +264,21 @@ void Game::paused() {
     }
 }
 
+namespace {
+GLuint pictureOf(const character::GltfPicture& picture, bool around) {
+    GLuint id = 0;
+    glGenTextures(1, &id);
+    glBindTexture(GL_TEXTURE_2D, id);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture.width, picture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture.rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, around ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    return id;
+}
+}  // namespace
+
 std::size_t Game::skyInUse() const {
     std::size_t sky = save_.wornOn(Shelf::kSky);
     if (wardrobe_ == Wardrobe::kSkies) {
@@ -306,11 +322,48 @@ std::shared_ptr<const character::GltfCharacter> Game::loadModel(const char* name
     return model;
 }
 
-// The painted rifle came later than the others, so an older download may not have it.
-void Game::loadRoyalGun() {
-    if (gpu_ && !asset("models/khmerdragon.glb").empty()) {
-        gpu_->match.battle.gear.useRoyal(loadModel("models/khmerdragon.glb", 0.25f));
+void Game::stepGunFiles() {
+    if (!gpu_ || !gpu_->sceneReady || !gpu_->match.pictures.ready()) {
+        return;
     }
+    GearModels& gear = gpu_->match.battle.gear;
+    GearModels::tick(seconds_);
+    if (gunFile_.valid()) {
+        if (gunFile_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+            return;
+        }
+        const std::unique_ptr<GunFile> file = gunFile_.get();
+        const auto model = std::make_shared<character::GltfCharacter>();
+        model->setLift(0.25f);
+        const bool good = file->error.empty() && model->load(std::move(file->model), gpu_->scene, save_.quality == 0, &file->error);
+        if (!good) {
+            LOG_ERROR("models/%s.glb: %s", file->name.c_str(), file->error.c_str());
+        }
+        gear.useFile(file->name, good ? model : nullptr, good && file->fire.width > 0 ? pictureOf(file->fire, false) : 0);
+        if (good) {
+            gpu_->match.pictures.arrived(gpu_->scene, gear, gpu_->match.vehicles, save_, file->name);
+            newCards_ = newCards_ || wardrobe_ == Wardrobe::kGuns;
+        }
+        return;
+    }
+    gear.forgetFiles(save_.quality == 0 ? 3 : 8, save_.quality == 0 ? 3.0f : 12.0f);
+    const std::string name = GearModels::wanted();
+    if (name.empty()) {
+        return;
+    }
+    gunFile_ = std::async(std::launch::async, [name, glb = asset("models/" + name + ".glb"), fire = asset("models/" + name + "-fire.png")] {
+        auto file = std::make_unique<GunFile>();
+        file->name = name;
+        if (glb.empty()) {
+            file->error = "is not there";
+        } else if (!character::loadGlb(glb, &file->model, &file->error) && file->error.empty()) {
+            file->error = "cannot be read";
+        }
+        if (!fire.empty()) {
+            character::decodePng(fire.data(), fire.size(), &file->fire);
+        }
+        return file;
+    });
 }
 
 void Game::forgetModels() {
@@ -332,20 +385,6 @@ void Game::applyLook() {
     forgetModels();
 }
 
-namespace {
-GLuint pictureOf(const character::GltfPicture& picture, bool around) {
-    GLuint id = 0;
-    glGenTextures(1, &id);
-    glBindTexture(GL_TEXTURE_2D, id);
-    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, picture.width, picture.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, picture.rgba.data());
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, around ? GL_REPEAT : GL_CLAMP_TO_EDGE);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    return id;
-}
-}  // namespace
 
 void Game::applySky() {
     if (!gpu_) {
@@ -400,7 +439,6 @@ bool Game::loadStep(int step) {
             return true;
         case 2:
             gpu_->shipModel = loadModel("models/ship.glb", 0.5f);
-            loadRoyalGun();
             return true;
         case 3: applyLook(); return true;
         case 4:
@@ -688,6 +726,7 @@ void Game::step(float stepSeconds) {
     seconds_ += stepSeconds;
     homeTime_ = screen_ == Screen::kLobby && wardrobe_ == Wardrobe::kClosed ? homeTime_ + stepSeconds : 0.0f;
     stepSeconds_ = stepSeconds;
+    stepGunFiles();
     speedTime_ += stepSeconds;
     toastLeft_ = std::max(0.0f, toastLeft_ - stepSeconds);
 
@@ -878,14 +917,13 @@ void Game::drawWorld(float aspect) {
         view_.vehicles = &gpu_->match.vehicles;
         view_.skins = &skins;
         view_.pack = look.wornOn(Shelf::kPack);
-        view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_)
-                    : wardrobe_ == Wardrobe::kClosed && save_.holdGun ? save_.homeGun : 0;
+        view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : wardrobe_ == Wardrobe::kClosed ? save_.hold : 0;
         view_.ride = rides ? static_cast<int>(item_) : 0;
         std::array<Skins, 3> theirs;
         for (std::size_t i = 0; i < theirs.size(); ++i) {
             const Gpu::Friend& f = gpu_->friends[i];
             theirs[i] = friends && !f.key.empty() ? f.look.skinsNow() : Skins{};
-            view_.friends[i] = {friends && !f.key.empty() ? &f.hero : nullptr, &theirs[i]};
+            view_.friends[i] = {friends && !f.key.empty() ? &f.hero : nullptr, &theirs[i], f.look.hold};
         }
         gpu_->lobby.draw(gpu_->scene, gpu_->hero, aspect, seconds_, view_);
         view_.friends = {};
@@ -929,6 +967,7 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
         match_.setSense(sense);
         match_.setView(static_cast<float>(save_.viewFar) / 100.0f, static_cast<float>(save_.viewWide));
         match_.setSkins(save_.skinsNow());
+        match_.setStartGun(save_.hold);
         match_.setPackDesign(save_.wornOn(Shelf::kPack));
         match_.setDropStyle(save_.wornOn(Shelf::kDrop));
         match_.setControls(save_.controls);

@@ -459,7 +459,76 @@ void beam(UiRenderer& draw, float x, float foot, float wide, Color color, float 
 
 }  // namespace
 
-void luckyBox(UiRenderer& draw, SpinStyle::Box kind, float x, float y, float size, Color color, float open, float seconds) {
+namespace {
+
+// Small things that fall through the whole picture.
+void rain(UiRenderer& draw, unsigned layers, Color color, float time, float width, float high, float opacity) {
+    constexpr unsigned kKinds[] = {SpinStyle::kPetals, SpinStyle::kStars, SpinStyle::kCoins, SpinStyle::kFire, SpinStyle::kSnow};
+    for (int kind = 0; kind < 5; ++kind) {
+        if ((layers & kKinds[kind]) == 0) {
+            continue;
+        }
+        draw.setLight(kKinds[kind] == SpinStyle::kFire);
+        for (int i = 0; i < 38; ++i) {
+            const int seed = i * 17 + kind * 991;
+            const float speed = 0.16f + 0.16f * props::chance(seed + 1);
+            const float t = std::fmod(time * speed + props::chance(seed + 2), 1.0f);
+            const float sway = std::sin(time * (1.0f + props::chance(seed + 3)) + static_cast<float>(i)) * 46.0f;
+            const float x = props::chance(seed + 4) * width + sway;
+            const bool up = kKinds[kind] == SpinStyle::kFire;
+            const float y = (up ? 1.0f - t : t) * (high + 120.0f) - 60.0f;
+            const float r = 8.0f + 13.0f * props::chance(seed + 5);
+            const float turn = time * (1.0f + 2.0f * props::chance(seed + 6)) + static_cast<float>(i);
+            const float flat = std::cos(turn * 1.7f);
+            const float seen = opacity * std::min(1.0f, 6.0f * std::min(t, 1.0f - t));
+            const Point2 along{std::cos(turn), std::sin(turn)};
+            const auto at = [&](float a, float b) { return Point2{x + (along.x * a - along.y * b * flat) * r, y + (along.y * a + along.x * b * flat) * r}; };
+            switch (kKinds[kind]) {
+                case SpinStyle::kPetals: {
+                    const Color pink = mix(rgb(0xFF8CBE), color, 0.25f);
+                    draw.quad({at(-1.0f, 0.0f), at(0.1f, -0.62f), at(1.0f, 0.0f), at(0.1f, 0.62f)},
+                              {mix(pink, rgb(0x7A1044), 0.4f).withAlpha(seen), pink.withAlpha(seen), mix(pink, colors::kWhite, 0.7f).withAlpha(seen), pink.withAlpha(seen)});
+                    break;
+                }
+                case SpinStyle::kStars: draw.icon(Icon::kStar, x, y, r * 2.0f, mix(color, colors::kWhite, 0.4f + 0.4f * flat).withAlpha(seen)); break;
+                case SpinStyle::kCoins: {
+                    const float half = std::max(2.0f, r * std::fabs(flat));
+                    draw.panel({x - half, y - r, half * 2.0f, r * 2.0f}, {colors::kGoldLight.withAlpha(seen), colors::kGold.withAlpha(seen), rgb(0x9A5A08).withAlpha(seen), 2.0f, half, 0.0f});
+                    break;
+                }
+                case SpinStyle::kFire: {
+                    const float h = r * (2.4f + std::sin(turn * 5.0f));
+                    const Color hot = mix(color, rgb(0xFF7A1C), 0.5f).withAlpha(seen * 0.8f);
+                    draw.quad({{x - r * 0.6f, y}, {x, y - h}, {x + r * 0.6f, y}, {x, y + r * 0.8f}}, {hot.withAlpha(0.0f), hot.withAlpha(0.0f), hot.withAlpha(0.0f), mix(hot, colors::kWhite, 0.6f).withAlpha(seen)});
+                    break;
+                }
+                default: draw.panel({x - r * 0.4f, y - r * 0.4f, r * 0.8f, r * 0.8f}, {colors::kWhite.withAlpha(seen), rgb(0xD0E8FF).withAlpha(seen), {}, 0.0f, r * 0.4f, 0.0f}); break;
+            }
+        }
+        draw.setLight(false);
+    }
+}
+
+}  // namespace
+
+void luckyBox(UiRenderer& draw, SpinStyle::Box kind, float x, float y, float size, Color color, float open, float seconds, BoxArt art) {
+    if (art.closed != 0) {
+        const Color light = mix(color, colors::kWhite, 0.45f);
+        rays(draw, x, y, size * 0.2f, size * 1.15f, 14, seconds * 0.22f, light.withAlpha(0.25f + 0.5f * std::min(1.0f, open)));
+        draw.glow({x - size * 0.25f, y - size * 0.25f, size * 0.5f, size * 0.5f}, light.withAlpha(0.25f + 0.55f * std::min(1.0f, open)), size * 0.25f, size * 0.25f);
+        const float half = size * (0.58f + 0.03f * open);
+        const Rect place{x - half, y - half, half * 2.0f, half * 2.0f};
+        const float changed = art.opened != 0 ? smooth((open - 0.35f) * 2.5f) : 0.0f;
+        if (changed < 1.0f) {
+            draw.setPicture(art.closed);
+            draw.picture(place, 0.0f, 0.0f, 1.0f, 1.0f, Color{}.withAlpha(1.0f - changed * changed));
+        }
+        if (changed > 0.0f) {
+            draw.setPicture(art.opened);
+            draw.picture(place, 0.0f, 0.0f, 1.0f, 1.0f, Color{}.withAlpha(changed));
+        }
+        return;
+    }
     switch (kind) {
         case SpinStyle::Box::kChest: chest(draw, x, y, size, color, open, seconds); break;
         case SpinStyle::Box::kLantern: lantern(draw, x, y + size * 0.05f, size * 0.92f, color, open, seconds); break;
@@ -471,7 +540,7 @@ void luckyBox(UiRenderer& draw, SpinStyle::Box kind, float x, float y, float siz
     }
 }
 
-void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, int strong, float time, float width, float high) {
+void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, int strong, float time, float width, float high, BoxArt art) {
     const float x = width * 0.5f;
     const float come = smooth(time / 0.45f);
     const float charge = smooth((time - 0.30f) / 1.7f);
@@ -503,6 +572,7 @@ void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, i
     const float foot = y + 190.0f;
     const Color night{4, 2, 18, static_cast<uint8_t>(150.0f * come)};
     draw.panel({-10.0f, -10.0f, width + 20.0f, high + 20.0f}, {night, night});
+    rain(draw, style.layers, own, time, width, high, come);
     rays(draw, x, y, 60.0f, 500.0f + 500.0f * charge, 22, time * 0.5f, glow.withAlpha(0.15f + 0.45f * charge));
     draw.glow({x - 150.0f, y - 150.0f, 300.0f, 300.0f}, glow.withAlpha(0.20f + 0.60f * charge), 190.0f, 150.0f);
     // A circle with signs on the ground.
@@ -514,7 +584,7 @@ void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, i
         const float a = time * 0.9f + static_cast<float>(i) / 20.0f * kTau;
         sparkle(draw, x + std::cos(a) * ground * 0.82f, foot + std::sin(a) * ground * 0.197f, i % 5 == 0 ? 15.0f : 7.0f, bright.withAlpha(0.4f + 0.5f * charge));
     }
-    if (style.open == SpinStyle::Open::kFloat) {
+    if ((style.layers & SpinStyle::kBeam) != 0 || style.open == SpinStyle::Open::kFloat) {
         beam(draw, x, foot, 130.0f, glow, 0.8f * charge * (1.0f - open));
     }
     if (open > 0.0f) {
@@ -543,18 +613,20 @@ void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, i
     }
     draw.setLight(false);
     const Color warm = mix(colors::kGold, own, 0.2f);
-    if (style.open == SpinStyle::Open::kUnlock) {
+    if ((style.layers & SpinStyle::kRings) != 0) {
         locks(draw, x, y, time, bright, false);
-    } else if (style.open == SpinStyle::Open::kDragon) {
-        dragons(draw, x, y, time, warm, mix(own, rgb(0x38A8FF), 0.45f), false);
     }
-    luckyBox(draw, style.box, x + dx, y + dy, size, own, std::min(1.0f, ajar) + 0.5f * std::max(0.0f, open - 0.6f), time * 1.6f);
-    if (style.open == SpinStyle::Open::kUnlock) {
+    if ((style.layers & SpinStyle::kDragons) != 0) {
+        dragons(draw, x, y, time, warm, mix(own, colors::kWhite, 0.16f), false);
+    }
+    luckyBox(draw, style.box, x + dx, y + dy, size, own, std::min(1.0f, ajar) + 0.5f * std::max(0.0f, open - 0.6f), time * 1.6f, art);
+    if ((style.layers & SpinStyle::kRings) != 0) {
         locks(draw, x, y, time, bright, true);
-    } else if (style.open == SpinStyle::Open::kDragon) {
-        dragons(draw, x, y, time, warm, mix(own, rgb(0x38A8FF), 0.45f), true);
     }
-    if (strong >= 2 && time > 1.1f) {
+    if ((style.layers & SpinStyle::kDragons) != 0) {
+        dragons(draw, x, y, time, warm, mix(own, colors::kWhite, 0.16f), true);
+    }
+    if ((strong >= 2 && time > 1.1f) || ((style.layers & SpinStyle::kBolts) != 0 && time > 0.4f)) {
         // Something very good is inside.
         lightning(draw, x + dx, y + dy, time, glow, strong == 3 ? 5 : 3, 700.0f);
     }
@@ -564,9 +636,10 @@ void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, i
     }
 }
 
-void boxAfter(UiRenderer& draw, Color own, Color light, int strong, float since, float width, float high) {
+void boxAfter(UiRenderer& draw, const SpinStyle& style, Color own, Color light, int strong, float since, float width, float high) {
     const float x = width * 0.5f;
     const float y = high * 0.5f;
+    rain(draw, style.layers, own, since + kBoxShowSeconds, width, high, 1.0f);
     beam(draw, x, high + 20.0f, 330.0f, light, 0.55f + 0.10f * std::sin(since * 3.0f));
     for (int w = 0; w < 3; ++w) {
         // Waves of light, one after the other.

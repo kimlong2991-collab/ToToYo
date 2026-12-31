@@ -99,6 +99,7 @@ const Show = (() => {
   }
   const model = name => once(models, name, async () => {
     if (name.startsWith('file:')) return ownModel(name.slice(5));
+    if (name.startsWith('gun-file:')) return ownModel(name.slice(9), true);
     const m = await words(index.models[name]);
     m.parts = await Promise.all(m.draws.map(async d => {
       const [points, order, colors, ...more] = await Promise.all([load(d.points[0]), load(d.indices[0]), d.colors && load(d.colors[1]), ...Object.values(d.moving).map(v => load(v[0]))]);
@@ -112,7 +113,8 @@ const Show = (() => {
   });
 
   // ---------------------------------------------------------------- models that the admin put in
-  async function ownModel(name) {
+  // gun: a weapon of the gun maker. It has its place and size already.
+  async function ownModel(name, gun) {
     let data;
     if (name.startsWith('blob:')) data = given.get(name);
     else { const r = await fetch('/admin/file?name=' + encodeURIComponent(name)); if (!r.ok) throw new Error('The 3D model is not on the server'); data = new Uint8Array(await r.arrayBuffer()); }
@@ -142,7 +144,7 @@ const Show = (() => {
           if (J && W) for (let k = 0; k < 4; k++) { b[i * 56 + 48 + k] = J[i * 4 + k]; b[i * 56 + 52 + k] = Math.round(W[i * 4 + k] * 255); } else { b[i * 56 + 48] = joints.length; b[i * 56 + 52] = 255; }
         }
         const m = j.materials?.[q.material] || {}, r = m.pbrMetallicRoughness || {};
-        parts.push({ ...like, program: 'own', moving: {}, tints: {}, colors: undefined, node: J ? -1 : n, shape: shape(b, I, 56, like.attributes), wear: 0,
+        parts.push({ ...like, program: 'own', moving: {}, tints: {}, colors: undefined, node: J ? -1 : n, shape: shape(b, I, 56, like.attributes), wear: gun ? -1 : 0,
           numbers: { ...like.numbers, uColor: [0, r.baseColorFactor || [1, 1, 1, 1]], uGlow: [0, m.emissiveFactor || [0, 0, 0]], uForm: [0, [r.metallicFactor ?? 1, r.roughnessFactor ?? 1, m.alphaMode === 'MASK' ? m.alphaCutoff ?? .5 : 0, 0]], uBareHead: [0, [-1]], uHair: [0, [0, 0, 0, 0]] },
           textures: [[UNIT.uColorPicture, await tex(r.baseColorTexture)], [UNIT.uMetalPicture, await tex(r.metallicRoughnessTexture)], [UNIT.uGlowPicture, await tex(m.emissiveTexture)], [UNIT.uNormalPicture, white()], [UNIT.uNoise, noise]] });
       }
@@ -163,14 +165,14 @@ const Show = (() => {
     // How tall it is, from where the points really are when it stands.
     const world = pose(0), least = [9e9, 9e9, 9e9], most = [-9e9, -9e9, -9e9], list = joints.map((n, i) => inverse ? times(world(n), inverse.subarray(i * 16, i * 16 + 16)) : world(n)), I4 = matrix({ t: [0, 0, 0], r: [0, 0, 0, 1], s: [1, 1, 1] });
     for (const [n, node] of j.nodes.entries()) if (node.mesh !== undefined) for (const q of j.meshes[node.mesh].primitives) { const P = read(q.attributes.POSITION), J = q.attributes.JOINTS_0 !== undefined ? read(q.attributes.JOINTS_0) : null; for (let i = 0; i < P.length / 3; i += 7) { const m = J ? list[J[i * 4]] || I4 : world(n); for (let k = 0; k < 3; k++) { const v = m[k] * P[i * 3] + m[k + 4] * P[i * 3 + 1] + m[k + 8] * P[i * 3 + 2] + m[k + 12]; least[k] = Math.min(least[k], v); most[k] = Math.max(most[k], v); } } }
-    const tall = most[1] - least[1] || 1, k = 1.78 / tall, whole = [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, -(least[0] + most[0]) / 2 * k, -least[1] * k, -(least[2] + most[2]) / 2 * k, 1], bones = new Float32Array((joints.length + 1) * 12), sheet = gl.createTexture();
+    const tall = most[1] - least[1] || 1, k = 1.78 / tall, whole = gun ? I4 : [k, 0, 0, 0, 0, k, 0, 0, 0, 0, k, 0, -(least[0] + most[0]) / 2 * k, -least[1] * k, -(least[2] + most[2]) / 2 * k, 1], bones = new Float32Array((joints.length + 1) * 12), sheet = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0 + UNIT.uBones); gl.bindTexture(gl.TEXTURE_2D, sheet); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
     const before = (seconds, part) => {
       const at = pose(seconds), put2 = (m, i) => { for (let r = 0; r < 3; r++) for (let c = 0; c < 4; c++) bones[i * 12 + r * 4 + c] = m[c * 4 + r]; };
       joints.forEach((n, i) => put2(times(whole, inverse ? times(at(n), inverse.subarray(i * 16, i * 16 + 16)) : at(n)), i)); put2(times(whole, part.node >= 0 ? at(part.node) : I4), joints.length);
       gl.activeTexture(gl.TEXTURE0 + UNIT.uBones); gl.bindTexture(gl.TEXTURE_2D, sheet); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, bones.length / 4, 1, 0, gl.RGBA, gl.FLOAT, bones);
     };
-    return { middle: .9, size: 1, parts, before };
+    return gun ? { middle: (least[2] + most[2]) / 2, size: (most[2] - least[2]) / 2, parts, before } : { middle: .9, size: 1, parts, before };
   }
   let whiteOne = null, whiteOf = null;
   const white = () => { if (whiteOf !== gl) { whiteOf = gl; const c = document.createElement('canvas'); c.width = c.height = 1; const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, 1, 1); whiteOne = texture(c, true); } return whiteOne; };
@@ -229,7 +231,7 @@ const Show = (() => {
   const finishOf = (id, more) => { const e = (more || []).find(x => x.kind === 'finish' && x.fields.id === id); if (e) return finishFrom(e.fields); const f = index.looks['finish/' + id]; return f && { ...f, pattern: PATTERN[f.pattern] }; };
   const BODY = { 1: 'gun-qbz', 2: 'gun-ak', 3: 'gun-khmer' };
   const GRADE = { rare: 0, epic: 1, legendary: 2, mythic: 3 };
-  const finishFrom = f => ({ pattern: PATTERN.includes(f.pattern) ? f.pattern : 'paint', dark: hue(f.dark, '#101010'), main: hue(f.main, '#808080'), light: hue(f.light, '#ffffff'), size: +(f.size || 6), metal: +(f.metal || .3), quality: GRADE[f.quality] ?? 0, dragon: +f.dragon === 1 ? 1 : 0, body: +(f.body || 0), picture: f.pattern === 'picture' ? f.picture : undefined, effect: f.effect || undefined, code: f.code });
+  const finishFrom = f => ({ pattern: PATTERN.includes(f.pattern) ? f.pattern : 'paint', dark: hue(f.dark, '#101010'), main: hue(f.main, '#808080'), light: hue(f.light, '#ffffff'), size: +(f.size || 6), metal: +(f.metal || .3), quality: GRADE[f.quality] ?? 0, dragon: +f.dragon === 1 ? 1 : 0, body: +(f.body || 0), model: f.model && /^[a-z0-9]+$/.test(f.model) ? `gun-file:models/${f.model}.glb` : undefined, picture: f.pattern === 'picture' ? f.picture : undefined, effect: f.effect || undefined, code: f.code });
   const hue = (c, other) => /^#[0-9a-f]{6}$/i.test(c || '') ? c : other;
   // kind and fields as in the catalog; entries: all own things, for clothes that wear an own skin.
   async function specOf(kind, fields, entries, on) {
@@ -241,7 +243,7 @@ const Show = (() => {
       return { model: model2, finish: dress ? finishOf(dress, entries) : undefined, tint: first && first.main === tint.main && first.accent === tint.accent ? undefined : tint };
     }
     if (kind === 'finish') {
-      const f = finishFrom(fields), model2 = on || (BODY[f.body] || 'gun-rifle');
+      const f = finishFrom(fields), model2 = on || f.model || (BODY[f.body] || 'gun-rifle');
       return { model: model2, finish: f };
     }
     if (kind === 'pack') { const l = looks['pack/' + fields.like] || looks['pack/dragon'], first = looks['pack/' + l.like], tint = two(l, fields.main, fields.accent); return { model: 'pack-' + l.like, tint: first.main === tint.main && first.accent === tint.accent ? undefined : tint }; }
@@ -255,7 +257,7 @@ const Show = (() => {
     await getIndex();
     const [kind, id] = key.split('/'), e = (entries || []).find(x => (x.kind === 'clothes' ? 'outfit' : x.kind) === kind && x.fields.id === id); if (e) return specOf(e.kind, e.fields, entries);
     const l = index.looks[key];
-    if (kind === 'finish') { const f = finishOf(id); return f && { model: BODY[f.body] || 'gun-rifle', finish: f }; }
+    if (kind === 'finish') { const f = finishOf(id); return f && { model: f.model || BODY[f.body] || 'gun-rifle', finish: f }; }
     if (kind === 'charm') return specOf('charm', { id });
     return l ? specOf(kind, kind === 'outfit' ? { like: id } : { like: l.like, main: l.main, accent: l.accent }, entries) : null;
   }
@@ -312,5 +314,6 @@ const Show = (() => {
     return c;
   }
   const useFile = (name, data) => { const key = 'blob:' + name + ':' + data.length; given.set(key, data); return { model: 'file:' + key }; };
-  return { live, still, specOf, specOfKey, finishFrom, useFile, index: getIndex, PATTERN, forget: id => texts.delete(id) };
+  const useGun = (name, data) => { const key = 'blob:' + name + ':' + data.length; given.set(key, data); return { model: 'gun-file:' + key }; };
+  return { live, still, specOf, specOfKey, finishFrom, useFile, useGun, index: getIndex, PATTERN, forget: id => texts.delete(id) };
 })();

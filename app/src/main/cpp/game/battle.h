@@ -132,9 +132,6 @@ class Battle {
 public:
     // In practice, on the waiting island, nobody can be hurt.
     void start(const WorldMap& world, uint32_t seed, bool practice = false);
-    // Everybody leaves the ship with a Dragon AR in the hands.
-    static constexpr int kDropRounds = 120;  // the loaded ones and the ones in the bag
-    void giveDropGun();
     // In a match of real players each phone decides only about its own fighters. Others can shoot here too, but it
     // is just a picture: their phones say who was hit.
     void setOwned(std::vector<char> owned) { owned_ = std::move(owned); }

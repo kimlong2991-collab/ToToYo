@@ -77,7 +77,8 @@ public:
     static constexpr float kDrinkHealth = 25.0f;  // and all energy
     static constexpr float kDrinkSeconds = 1.6f;
     // Space without a backpack and with one of level 1, 2 and 3.
-    static constexpr int kSpace[] = {80, 130, 180, 250};
+    static constexpr int kSpace[] = {200, 250, 300, 370};
+    static constexpr int kStartRounds = 120;  // in the bag of everybody who jumps from the ship
     static constexpr int kBestPack = 3;
     // How much a sight enlarges. A sight is a place in here. All have to be found, only a few guns have one built in.
     static constexpr float kZooms[] = {1.0f, 2.0f, 3.0f, 4.0f, 5.0f, 6.0f, 7.0f, 8.0f};
@@ -160,6 +161,10 @@ public:
     // or -1 if there was no such weapon.
     int drop(Loot loot, int amount);
     int dropGun(Slot slot);
+
+    // The first weapon: loaded, in the hands, and with rounds for it. Only a rifle of the ground, nothing from an airdrop.
+    void startWith(int gun);
+    static bool startsWith(int gun) { return gunOf(gun).section == Section::kAR && gunOf(gun).grade != Grade::kLegendary; }
 
     bool select(Slot slot);
     // Steps timers. Returns true when a reload has just finished.

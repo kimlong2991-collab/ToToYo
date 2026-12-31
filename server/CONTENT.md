@@ -57,6 +57,9 @@ A thing with a mistake is left out, everything else works.
   Phones need version 0.26.0 for it.
 - `size`: large numbers make a finer pattern. `metal`: 0 is cloth, 1 is a mirror.
 - `dragon=1`: a dragon of light winds around the gun. It then comes only from the Lucky Draw.
+- `model=mygun` gives weapons an own body: `models/mygun.glb`. The page **Gun maker** writes all of this for you. `fits=ar smg` says which weapons get it (`ar smg sr dmr sg lmg pistol`
+  or `all`). The model needs the bone `gun.body`, and can have `gun.magazine` and `gun.sight`. It looks to +z, the hand is at 0 0 0, sizes are meters, pictures are PNG. Parts with
+  `_LOD1` and `_LOD2` at the end of the name are the lighter forms. `fire=1.1 0.4 0.05 0.15` (width, height, middle up, middle to the front) with `models/mygun-fire.png` makes flames in the light color.
 - `body=1` is the body of the QBZ Moon Lotus, `body=2` of the AK-47 Golden Naga. They also come only from the Lucky Draw.
 - `draw_only=1`: not for sale, only from the Lucky Draw.
 

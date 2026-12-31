@@ -258,7 +258,6 @@ void Match::beginFlight() {
     flash_ = 1.0f;
     const Flight flight = Flight::across(static_cast<float>(seed_ % 1000) / 1000.0f, island_.scale(), static_cast<float>(seed_ / 1000 % 201) / 100.0f - 1.0f);
     battle_.start(island_, seed_);
-    battle_.giveDropGun();
     netCars_.clear();
     // The same cars at the same places on every phone.
     state_ = seed_ * 747796405u | 1u;
@@ -293,6 +292,7 @@ void Match::beginFlight() {
     leanTo_ = 0;
     shownHealth_ = Inventory::kFullHealth;
     lastTravel_ = Travel::kPlane;
+    started_ = false;
     aimOn_ = throwing_ = bombOn_ = tired_ = sprintOn_ = false;
     shake_ = 0.0f;
     controls_.unlockRun();
@@ -1374,6 +1374,13 @@ void Match::update(Ui& ui, const std::vector<PointerEvent>& events, float unitsP
     // Sounds of the body.
     const Travel travel = player_.travel();
     trail(player_, dropStyle_, lastTravel_, 1.0f, stepSeconds);
+    if (!started_ && phase_ == Phase::kPlaying && travel != Travel::kPlane) {
+        started_ = true;
+        battle_.bag().startWith(startGun_);
+        news_ = std::string(battle_.bag().data().name) + " with " + std::to_string(Inventory::kStartRounds) + " bullets is yours!";
+        newsShown_ = 4.0f;
+        cues_.push_back({Sound::kReloadIn, 0.9f, false, {}});
+    }
     if (travel != lastTravel_) {
         if (travel == Travel::kGliding) {
             cues_.push_back({Sound::kParachute, 1.0f, false, {}});
@@ -1857,9 +1864,9 @@ void Match::drawOwnGun(SceneRenderer& renderer, const MatchModels& models) const
     // Always in front of the world, also close to a wall.
     glDepthRangef(0.0f, 0.05f);
     renderer.finish(GearModels::paintOf(id, finish));
-    if (GearModels::royal(id, finish)) {
+    if (GearModels::fromFile(id, finish)) {
         // Its own sight would stand in the way of the eye.
-        gear.drawRoyal(renderer, place, battle_.bag().reloading() ? nullptr : &place, nullptr, false, 0, 0.6f, pose_.kick);
+        gear.drawFile(renderer, finish, place, battle_.bag().reloading() ? nullptr : &place, nullptr, false, 0, 0.6f, pose_.kick);
     } else if (const Gun& gun = gunOf(id); gun.magazine > 0 && gun.ammo != Ammo::kNone) {
         renderer.mesh(gear.gunBody(id, finish), place);
         if (!battle_.bag().reloading()) {

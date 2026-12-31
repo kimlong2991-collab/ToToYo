@@ -1,19 +1,36 @@
 # Changes
 
-## Next (app)
+## 0.38.0 (app and server)
 
-**A gun when you drop from the ship**
+**A weapon from the start**
 
-- Every player starts the match with a Dragon AR and 120 bullets (30 loaded, 90 in the bag), with the own gun skin.
-- In the air it hangs on the back. After the landing it is in the hands.
-- A level 1 backpack comes with it, so that all the bullets fit.
-- Bots still have to find their guns.
+- Who jumps from the sailing ship has a rifle in the hands: a full magazine and 120 bullets. Bots have a Dragon AR in the same way. After the landing it can be used at once, with the skin that is on it.
+- The bag holds 120 more, so that these bullets take no room from other things.
 
-**Your gun on the home screen**
+**A weapon in the lobby**
 
-- The character in the lobby now holds a gun, with its skin. The first one is the Dragon AR.
-- Choose another in Wardrobe > Weapons: the gun that you touched last is the one.
-- A new button above DANCE puts the gun away or takes it out. While dancing the hands are free.
+- New button **WEAPON** beside the hero: choose any of the 40 weapons or the blade. The hero holds it with its skin and effects. In the wardrobe, the page WEAPON has the button SHOW IN LOBBY.
+- If it is a normal rifle (AR), the match also begins with it. With everything else it begins with the Dragon AR.
+- Friends of the party see the weapon in your hands. A dance puts it away.
+
+**Changed files, app:** `game/hold_screen.cpp` (new), `game/{inventory,bots,match,save_data,account,game,screens,lobby_screen,skins_screen}.*`, `scenes/lobby_scene.*`, `CMakeLists.txt`, `tests/{battle_tests,play_tests}.cpp`, `app/build.gradle.kts`. **Server:** `src/play.rs`, `test/play.mjs`, `Cargo.toml`.
+
+## 0.37.0 (app and server)
+
+**New guns, boxes and slides without a new app**
+
+This version is needed once. After it, all of these come as data with the button Publish.
+
+- **Gun maker** on the admin page: choose the 3D model of a gun (GLB, or in a zip). The page turns it the right way, makes it light for phones in three steps, takes the magazine and the sight apart and paints where flames burn. Color of the flames, effect, dragon of light, grade, price, kind of weapon, and the lucky box it goes in.
+- The game loads such guns only when somebody wants to see one, on another thread, and forgets what was not seen for a while. The Khmer Dragon works in the same way, so weak phones need less memory.
+- **Lucky boxes:** own pictures of the closed and the open box, a plain background is taken away. Nine things that can fly around together: rings with locks, dragons, lightning, pillar of light, petals, stars, coins, fire, snow. An own effect from the Effect studio while the box opens. 1 to 8 seconds long.
+- **Slides:** moving light from the Effect studio, and a touch can open one certain box. Up to 12 slides.
+- A GLB without bones in the page Upload a zip opens in the Gun maker.
+- Older apps show new guns only as a skin with dragon scales, and new boxes as the usual ones.
+
+**Changed files, app:** `game/{content,game,lucky_boxes,lucky_screen,match,skins_screen,wheel_screen}.*`, `game/{finishes,spin_style}.h`, `scenes/{gear,hero,thumbnails}.*`, `character/gltf_character.*`, `render/effects.*`, `tests/{play_tests,battle_tests,show_export}.cpp`, `app/build.gradle.kts`.
+
+**Changed files, server:** `web/gunmaker.js` (new), `web/{app,studio,show}.js`, `web/{index.html,style.css}`, `src/{admin,state}.rs`, `test/play.mjs`, `CONTENT.md`, `Cargo.toml`.
 
 ## 0.36.0 (app, server and game data)
 

@@ -285,23 +285,28 @@ void Game::drawWins(Ui& ui) {
     const bool boxed = luckyPage_ == LuckyPage::kBoxes && !boxes.empty();
     const Json& box = boxed ? boxes[static_cast<std::size_t>(std::clamp(box_, 0, static_cast<int>(boxes.size()) - 1))] : cfg["wheel"];
     const Color own = boxed ? colorText(box["color"].text(), rgb(0xA24AE0)) : light;
-    const float fallSeconds = boxed ? kBoxShowSeconds : kFallSeconds;
+    const SpinStyle style = SpinStyle::of(boxed ? box["style"] : Json());
+    const float fallSeconds = boxed ? style.time : kFallSeconds;
     const float start = fallSeconds + kFlashSeconds;
     const float end = start + kBetweenCards * static_cast<float>(count - 1) + kFlipSeconds;
     const bool done = luckyTime_ >= end;
 
     if (boxed && luckyTime_ < fallSeconds) {
-        const SpinStyle style = SpinStyle::of(box["style"]);
-        const float power = std::clamp(luckyTime_ / kBoxOpensAt, 0.0f, 1.0f);
+        // The show was made for a certain time. A box can have more or less.
+        const float pace = kBoxShowSeconds / style.time;
+        const float now = luckyTime_ * pace;
+        const float last = before * pace;
+        const float power = std::clamp(now / kBoxOpensAt, 0.0f, 1.0f);
         paintEffect(ui, style.back, &box_, {-4.0f, -4.0f, width + 8.0f, high + 8.0f}, own, mix(own, colors::kWhite, 0.5f), power, 1.0f, false);
         paintEffect(ui, style.face, &luckyTime_, {x - 330.0f, high * 0.5f - 330.0f, 660.0f, 660.0f}, own, mix(own, colors::kWhite, 0.5f), power, 1.0f, true);
-        boxShow(draw, style, own, light, static_cast<int>(top), luckyTime_, width, high);
+        paintEffect(ui, style.show, &wheelTo_, {x - width * 0.5f - 4.0f, high * 0.5f - width * 0.5f, width + 8.0f, width + 8.0f}, own, mix(own, colors::kWhite, 0.5f), std::clamp(now / kBoxShowSeconds, 0.0f, 1.0f), 1.0f, false);
+        boxShow(draw, style, own, light, static_cast<int>(top), now, width, high, boxArt(style));
         for (std::size_t i = 0; i < std::size(kBoxBeats); ++i) {
-            if (before < kBoxBeats[i] && luckyTime_ >= kBoxBeats[i]) {
-                mixer_.play(style.open == SpinStyle::Open::kUnlock ? Sound::kLock : Sound::kBoxLand, 0.9f, 0.0f, 0.9f + 0.14f * static_cast<float>(i));
+            if (last < kBoxBeats[i] && now >= kBoxBeats[i]) {
+                mixer_.play((style.layers & SpinStyle::kRings) != 0 ? Sound::kLock : Sound::kBoxLand, 0.9f, 0.0f, 0.9f + 0.14f * static_cast<float>(i));
             }
         }
-        if (before < kBoxOpensAt && luckyTime_ >= kBoxOpensAt) {
+        if (last < kBoxOpensAt && now >= kBoxOpensAt) {
             mixer_.play(Sound::kTeleport, 1.0f, 0.0f, 1.1f);
         }
     } else if (luckyTime_ < fallSeconds) {
@@ -337,7 +342,7 @@ void Game::drawWins(Ui& ui) {
         const float side = std::max(width, high) * 1.05f;
         paintEffect(ui, effect, &wins_, {x - side * 0.5f, y - side * 0.5f, side, side}, mix(light, rgb(0x120A34), 0.2f), mix(light, colors::kWhite, 0.4f), std::min(1.0f, since * 0.5f), open, false);
         if (boxed) {
-            boxAfter(draw, own, light, static_cast<int>(top), since, width, high);
+            boxAfter(draw, style, own, light, static_cast<int>(top), since, width, high);
         }
         seal(draw, x, y, 180.0f + 200.0f * open, seconds_ * 0.3f, mix(light, colors::kWhite, 0.3f).withAlpha(0.45f));
         rays(draw, x, y, 30.0f, 980.0f * open, 24, seconds_ * 0.08f, light.withAlpha(0.36f));

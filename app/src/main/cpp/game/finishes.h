@@ -14,6 +14,9 @@ enum class Pattern { kNone, kPaint, kCamo, kTiger, kScales, kCarbon, kMetal, kMa
 
 enum class Quality { kRare, kEpic, kLegendary, kMythic };
 
+constexpr int kGunBodies = 2;  // built by scenes/guns.cpp
+constexpr int kFileBody = 3;   // a model from a file
+
 // A design that can be put on every weapon, backpack, pet, vehicle and outfit.
 struct Finish {
     const char* id;  // written to the save file: never change it
@@ -27,7 +30,7 @@ struct Finish {
     float size;      // how often the pattern repeats in a meter
     float metal;     // 0 matte paint, 1 polished metal
     bool dragon = false;  // a dragon of light flies around the gun
-    // Rifles of the section AR get another body: 1 QBZ, 2 AK-47, 3 Khmer Dragon. 0 keeps their own.
+    // Weapons get another body: 1 QBZ, 2 AK-47 (both only rifles of the section AR), 3 a model from a file. 0 keeps their own.
     int body = 0;
     // These cannot be bought. They are only in the Lucky Draw.
     bool drawOnly = false;
@@ -38,6 +41,11 @@ struct Finish {
     int was = 0;          // the price before the sale
     const char* picture = nullptr;  // a file of the download, for the pattern kPicture
     const char* effect = nullptr;   // code of the download, see render/live_effects.h. With kCode it also paints the surface
+    // For body 3. All of it can come with a download:
+    const char* model = "khmerdragon";  // models/NAME.glb
+    unsigned fits = 1;                  // one bit for each Section that gets this body
+    bool flames = false;                // fire in the light color. models/NAME-fire.png says where it burns
+    float fire[4] = {};                 // width and height of this picture in meters, then its middle: up and to the front
     constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 
@@ -67,12 +75,10 @@ constexpr std::array<Finish, 26> kFirstFinishes{{
     {"moonsilk", "Moon Lotus Silk", Quality::kLegendary, 1500, Pattern::kPetals, rgb(0x101E4A), rgb(0xBFD0F4), rgb(0x7A8CFF), 12.0f, 0.55f, false, 0, false, 200},
     {"sunroyal", "Royal Sun", Quality::kMythic, 3000, Pattern::kScales, rgb(0x6A2C04), rgb(0xE8A41C), rgb(0xFFF2A8), 18.0f, 0.90f, false, 0, false, 320},
     {"voidnaga", "Void Naga", Quality::kMythic, 3000, Pattern::kGalaxy, rgb(0x0C0420), rgb(0x5A1CB4), rgb(0xE08CFF), 7.0f, 0.65f, false, 0, false, 320},
-    {"khmerdragon", "Khmer Dragon Royal Angkor", Quality::kMythic, 6000, Pattern::kScales, rgb(0x0A1238), rgb(0xE0A030), rgb(0x2E9BFF), 24.0f, 0.90f, false, 3},
+    {"khmerdragon", "Khmer Dragon Royal Angkor", Quality::kMythic, 6000, Pattern::kScales, rgb(0x0A1238), rgb(0xE0A030), rgb(0x2E9BFF), 24.0f, 0.90f, false, kFileBody},
 }};
 // Downloads can add more, see game/content.h.
 inline Shelfful<Finish> kFinishes{kFirstFinishes};
-constexpr int kGunBodies = 2;  // built by scenes/guns.cpp
-constexpr int kRoyalBody = 3;  // the painted one, models/khmerdragon.glb
 
 struct QualityLook {
     const char* name;

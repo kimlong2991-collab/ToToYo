@@ -112,6 +112,8 @@ public:
     void drop(Loot loot, int amount);
     // Look of the backpack, a place in kPacks.
     void setPackDesign(std::size_t design) { packDesign_ = design; }
+    // The rifle that the player has after the jump.
+    void setStartGun(int gun) { startGun_ = gun; }
     void setSkins(const Skins& skins) { skins_ = skins; }
     // Look of the way down, a place in kDrops.
     void setDropStyle(std::size_t style) { dropStyle_ = style; }
@@ -581,6 +583,8 @@ private:
     std::array<Noise, Bots::kCount> noises_{};
     Airdrops airdrops_;
     std::string news_;
+    int startGun_ = kDragonId;
+    bool started_ = true;  // it was given
     float newsShown_ = 0.0f;
     float shownY_ = 0.0f;      // height of the feet without the bumps of steps and stones
     float shownRise_ = 0.0f;

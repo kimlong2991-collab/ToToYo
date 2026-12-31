@@ -557,6 +557,188 @@ static void codeEffects(const std::string& assets, const std::string& folder) {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+static void gunInMatch(Game& game, Tester& player, std::size_t finish, const std::string& name, Loot loot);
+
+// What an update of the data alone can bring: a weapon with its own model and flames, a box with its own pictures and
+// show, a slide with an effect. The files come from the admin page.
+static void playData(const std::string& assets, const std::string& folder, const std::string& data) {
+    TestHost host(assets, folder);
+    host.net = NetStatus::State::kNone;
+    host.status = {DownloadStatus::State::kIdle, 0, 0, 0};
+    // data is the folder "published" of a server, as phones download it.
+    std::filesystem::create_directories(host.contentFolder());
+    for (const auto& file : std::filesystem::directory_iterator(data)) {
+        std::filesystem::copy_file(file.path(), host.contentFolder() + "/" + (file.path().extension() == ".txt" ? "installed.txt" : file.path().filename().string()), std::filesystem::copy_options::overwrite_existing);
+    }
+    Game game(host);
+    CHECK(newContext() && game.createGpu());
+    CHECK(game.content().isOpen());
+    std::string art[2];
+    for (const Content::File& file : game.content().list().files) {
+        if (file.name.rfind("pictures/box-", 0) == 0) {
+            art[art[0].empty() ? 0 : 1] = file.name;
+        }
+    }
+    CHECK(!art[0].empty() && !art[1].empty());
+    Tester player(game, folder);
+    for (float t = 0.0f; t < 40.0f && game.screen() == Game::Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    game.popup_ = Game::Popup::kNone;
+    game.go(Game::Screen::kLobby);
+    player.wait(1.0f);
+    CHECK(game.screen() == Game::Screen::kLobby);
+    game.popup_ = Game::Popup::kNone;
+    std::size_t gun = 0;
+    for (std::size_t i = 0; i < kFinishes.size(); ++i) {
+        gun = kFinishes[i].body == kFileBody && std::string(kFinishes[i].model) != "khmerdragon" && kFinishes[i].fits == 1 ? i : gun;
+    }
+    CHECK(gun > 0);
+    const Finish& finish = kFinishes[gun];
+    std::printf("weapon %s: %s, flames %d, fits %x\n", finish.id, finish.model, finish.flames ? 1 : 0, finish.fits);
+    for (const Finish& one : kFinishes) {
+        if (one.body != kFileBody) {
+            continue;
+        }
+        const int id = GearModels::shownOn(&one);
+        for (int i = 0; i < 300 && !GearModels::fromFile(id, &one); ++i) {
+            player.frame();
+        }
+        CHECK(GearModels::fromFile(id, &one));
+        std::printf("%s is a %s\n", one.id, gunOf(id).name);
+    }
+    game.save_.bought.insert(std::string("finish/") + finish.id);
+    game.goTo(std::string("finish/") + finish.id);
+    player.wait(1.5f);
+    player.picture("98-data-wardrobe");
+    game.openWardrobe(Game::Wardrobe::kClosed);
+    host.net = NetStatus::State::kOpen;
+    player.wait(0.2f);
+    game.online_.in_ = true;
+    game.online_.me_ = Json::parse(R"({"t":"me","id":7,"name":"Tester"})");
+    game.accountId_ = 7;
+    game.online_.cfg_ = Json::parse(std::string(R"({"t":"cfg","appSlides":false,"slides":[{"title":"New gun","small":"ONLY DATA","button":"LOOK","go":"box/two","picture":"","item":"finish/)") + finish.id +
+        R"(","color":"#ff7a1c","effect":"portal"}],"boxes":[{"id":"one","name":"One","color":"#22aa55","one":5,"money":"coins","on":true,"prizes":[{"k":"coins","n":1,"w":1}]},)" +
+        R"({"id":"two","name":"Own Box","color":"#ff5a28","one":300,"money":"diamonds","on":true,"prizes":[{"k":"coins","n":50,"w":30},{"k":"finish/)" + finish.id +
+        R"(","n":0,"w":2}],"style":{"box":"chest","open":"float","picture":")" + art[0] + R"(","opened":")" + art[1] + R"(","layers":["rings","dragons","petals","coins","fire"],"show":"portal","time":4}}]})");
+    player.wait(1.0f);
+    player.picture("98-data-slide");
+    game.goTo("box/two");
+    CHECK(game.box_ == 1);
+    player.wait(0.6f);
+    player.picture("98-data-box");
+    game.showWins(Json::parse(std::string(R"({"list":[{"k":"finish/)") + finish.id + R"(","c":0,"f":true}]})"));
+    int shot = 0;
+    for (const float at : {1.6f, 3.4f, 6.2f}) {
+        while (game.luckyTime_ < at) {
+            player.frame();
+        }
+        CHECK(game.luckyFlash_ == (at > 4.0f));
+        player.picture(("98-data-open" + std::to_string(shot++)).c_str());
+    }
+    CHECK(game.pictureNamed(art[0]) != 0);
+    game.wins_.clear();
+    // A name of something that is not there does no harm.
+    game.goTo("box/nothing");
+    CHECK(game.pictureNamed("pictures/none.png") == 0);
+    game.popup_ = Game::Popup::kNone;
+    game.goTo("lucky");
+    game.popup_ = Game::Popup::kNone;
+    host.net = NetStatus::State::kNone;
+    game.accountId_ = 0;
+    game.online_.in_ = false;
+    gunInMatch(game, player, gun, "99-data", Loot::kMainGun);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
+// The weapon in the hands on the home screen, and the first one after the jump from the ship.
+static void playHold(const std::string& assets, const std::string& folder) {
+    using Screen = Game::Screen;
+    using Popup = Game::Popup;
+    TestHost host(assets, folder);
+    host.net = NetStatus::State::kNone;
+    host.status = {DownloadStatus::State::kIdle, 0, 0, 0};
+    Game game(host);
+    CHECK(game.createGpu());
+    Tester player(game, folder);
+    for (float t = 0.0f; t < 40.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    game.go(Screen::kLobby);
+    player.wait(1.6f);
+    game.popup_ = Popup::kNone;
+    CHECK(game.save_.hold == 0);
+    const std::size_t royal = kFinishes.find("khmerdragon");
+    game.save_.bought.insert("finish/khmerdragon");
+    game.save_.setFinish(SkinKind::kGun, kDragonId, royal);
+    game.refreshPictures();
+    player.tap(player.middle() + 230.0f, 765.0f);
+    CHECK(game.popup() == Popup::kHold);
+    player.wait(1.0f);
+    player.picture("97-hold-choose");
+    // The second place is the Dragon AR.
+    const float width = std::min(1560.0f, player.width() - 60.0f);
+    const float cell = (width - 36.0f - 48.0f) / 7.0f + 8.0f;
+    const float left = (player.width() - width) * 0.5f + 18.0f + cell * 0.5f;
+    player.tap(left + cell, 160.0f);
+    CHECK(game.popup() == Popup::kNone && game.save_.hold == kDragonId);
+    player.wait(2.6f);
+    player.picture("97-hold-rifle");
+    CHECK(SaveData::fromText(game.save_.toText()).hold == kDragonId && SaveData::fromText("hold=999\n").hold == static_cast<int>(kGunCount) - 1);
+    for (const int id : {kViperId, 3, 21, 24, kDualId}) {
+        game.holdAtHome(id);
+        player.wait(1.6f);
+        player.picture(("97-hold-" + std::to_string(id)).c_str());
+    }
+    // From the page of the weapons.
+    game.openWardrobe(Game::Wardrobe::kGuns);
+    game.chooseItem(13);
+    player.wait(1.2f);
+    player.picture("97-hold-wardrobe");
+    game.openWardrobe(Game::Wardrobe::kClosed);
+    game.holdAtHome(kDragonId);
+    game.save_.teamSize = 1;
+    game.go(Screen::kMatchLoading);
+    player.wait(1.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    Match& match = game.match();
+    match.holdWaiting(0.0f);
+    for (int i = 0; i < 60 && match.phase_ != Match::Phase::kPlaying; ++i) {
+        player.wait(0.1f);
+    }
+    game.popup_ = Popup::kNone;
+    CHECK(match.player().travel() == Travel::kPlane && match.battle().bag().count(Loot::kMainGun) == 0);
+    for (int i = 0; i < 200 && !match.canJumpOut(); ++i) {
+        player.wait(0.2f);
+    }
+    player.tap(-140.0f, 560.0f);
+    for (int i = 0; i < 40 && match.player().travel() == Travel::kPlane; ++i) {
+        player.wait(0.5f);
+    }
+    player.wait(0.5f);
+    const Inventory& bag = match.battle().bag();
+    CHECK(bag.gun() == kDragonId && bag.current() == Slot::kMain && bag.loaded(Slot::kMain) == 30 && bag.spare(Slot::kMain) == 120);
+    player.picture("97-start-air");
+    for (int i = 0; i < 400 && match.player().travel() != Travel::kGround && match.player().travel() != Travel::kSwimming; ++i) {
+        player.wait(0.2f);
+    }
+    match.player().placeOnGround(game.world(), 60.0f, 60.0f);
+    player.wait(1.2f);
+    player.picture("97-start-ground");
+    CHECK(bag.gun() == kDragonId);
+    int armed = 0, jumped = 0;
+    for (const Bot& bot : match.bots().list()) {
+        const bool out = bot.body.travel() != Travel::kPlane;
+        jumped += out ? 1 : 0;
+        armed += out && bot.armed() ? 1 : 0;
+    }
+    std::printf("%d of 31 have jumped, %d have a weapon\n", jumped, armed);
+    CHECK(jumped > 5 && armed == jumped);
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 // Every way to open a lucky box, step by step.
 static void playBoxes(const std::string& assets, const std::string& folder) {
     TestHost host(assets, folder);
@@ -609,6 +791,53 @@ static void playBoxes(const std::string& assets, const std::string& folder) {
     CHECK(glGetError() == GL_NO_ERROR);
 }
 
+// A finish on every weapon in a match: in the hands, on the back, while it is loaded and through the sight.
+static void gunInMatch(Game& game, Tester& player, std::size_t finish, const std::string& name, Loot loot) {
+    using Popup = Game::Popup;
+    using Screen = Game::Screen;
+    for (int id = 1; id < static_cast<int>(kGunCount); ++id) {
+        game.save_.setFinish(SkinKind::kGun, static_cast<std::size_t>(id), finish);
+    }
+    game.save_.teamSize = 1;
+    game.go(Screen::kMatchLoading);
+    player.wait(1.0f);
+    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.2f) {
+        player.wait(0.2f);
+    }
+    Match& match = game.match();
+    match.holdWaiting(0.0f);
+    for (int i = 0; i < 60 && match.phase_ != Match::Phase::kPlaying; ++i) {
+        player.wait(0.1f);
+    }
+    game.popup_ = Popup::kNone;
+    for (Bot& bot : match.bots().list()) {
+        bot.alive = &bot == &match.bots().list()[0];
+        bot.body.placeOnGround(game.world(), 300.0f, 300.0f);
+    }
+    match.player().placeOnGround(game.world(), 60.0f, 60.0f);
+    Battle& battle = match.battle();
+    battle.bag().take(Loot::kBackpack, 3);
+    battle.bag().take(loot, 30);
+    battle.bag().take(Loot::kRifleAmmo, 90);
+    player.wait(0.8f);
+    player.picture((name + "-hands").c_str());
+    player.tap(-104.0f, 470.0f);
+    player.wait(0.8f);
+    player.picture((name + "-aim").c_str());
+    const Point2 fire{(player.width() - 286.0f) / 900.0f * kHeight, 606.0f / 900.0f * kHeight};
+    player.frame({{PointerEvent::Type::kDown, 4, fire}});
+    player.wait(0.45f);
+    player.picture((name + "-shot").c_str());
+    player.frame({{PointerEvent::Type::kUp, 4, fire}});
+    CHECK(battle.bag().loaded(Slot::kMain) < 30);
+    player.tap(-104.0f, 470.0f);
+    player.tap(-460.0f, 560.0f);
+    CHECK(battle.bag().reloading());
+    player.wait(0.7f);
+    player.picture((name + "-reload").c_str());
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 // The painted rifle: large from all sides, in the wardrobe, in the hands and in a match.
 static void playRoyal(const std::string& assets, const std::string& folder) {
     using Popup = Game::Popup;
@@ -625,7 +854,10 @@ static void playRoyal(const std::string& assets, const std::string& folder) {
     const std::size_t royal = kFinishes.find("khmerdragon");
     CHECK(royal < kFinishes.size() && kFinishes[royal].onlyDrawn());
     const Finish* finish = &kFinishes[royal];
-    CHECK(GearModels::royal(kDragonId, finish) && !GearModels::royal(kViperId, finish) && GearModels::paintOf(kDragonId, finish) == nullptr);
+    for (int i = 0; i < 200 && !GearModels::fromFile(kDragonId, finish); ++i) {
+        player.frame();
+    }
+    CHECK(GearModels::fromFile(kDragonId, finish) && !GearModels::fromFile(kViperId, finish) && GearModels::paintOf(kDragonId, finish) == nullptr);
     SceneRenderer& renderer = game.gpu_->scene;
     const GearModels& gear = game.gpu_->match.battle.gear;
     // turn, nod, lod, with the magazine
@@ -643,7 +875,7 @@ static void playRoyal(const std::string& assets, const std::string& folder) {
         glViewport(0, 0, kWidth, kHeight);
         renderer.startPicture();
         const Mat4 at = Mat4::scaling({1.45f, 1.45f, 1.45f}) * Mat4::rotationY(v[0]) * Mat4::translation({0.0f, 0.02f, -0.147f});
-        gear.drawRoyal(renderer, at, v[3] > 0.0f ? &at : nullptr, nullptr, true, static_cast<int>(v[2]), 1.0f, 0.0f);
+        gear.drawFile(renderer, finish, at, v[3] > 0.0f ? &at : nullptr, nullptr, true, static_cast<int>(v[2]), 1.0f, 0.0f);
         renderer.drawSparks();
         player.savePicture("95-royal-" + std::to_string(i));
     }
@@ -658,46 +890,7 @@ static void playRoyal(const std::string& assets, const std::string& folder) {
     player.wait(1.6f);
     player.picture("95-royal-wardrobe");
     game.openWardrobe(Game::Wardrobe::kClosed);
-    // On every rifle of its kind in a match: in the hands, on the back, while it is loaded and through the sight.
-    for (int id = 1; id < static_cast<int>(kGunCount); ++id) {
-        game.save_.setFinish(SkinKind::kGun, static_cast<std::size_t>(id), royal);
-    }
-    game.save_.teamSize = 1;
-    game.go(Screen::kMatchLoading);
-    player.wait(1.0f);
-    for (float t = 0.0f; t < 90.0f && game.screen() != Screen::kMatch; t += 0.2f) {
-        player.wait(0.2f);
-    }
-    Match& match = game.match();
-    match.holdWaiting(0.0f);
-    player.wait(0.1f);
-    game.popup_ = Popup::kNone;
-    for (Bot& bot : match.bots().list()) {
-        bot.alive = &bot == &match.bots().list()[0];
-        bot.body.placeOnGround(game.world(), 300.0f, 300.0f);
-    }
-    match.player().placeOnGround(game.world(), 60.0f, 60.0f);
-    Battle& battle = match.battle();
-    battle.bag().take(Loot::kBackpack, 3);
-    battle.bag().take(Loot::kMainGun, 30);
-    battle.bag().take(Loot::kRifleAmmo, 90);
-    player.wait(0.8f);
-    player.picture("96-royal-hands");
-    player.tap(-104.0f, 470.0f);
-    player.wait(0.8f);
-    player.picture("96-royal-aim");
-    const Point2 fire{(player.width() - 286.0f) / 900.0f * kHeight, 606.0f / 900.0f * kHeight};
-    player.frame({{PointerEvent::Type::kDown, 4, fire}});
-    player.wait(0.45f);
-    player.picture("96-royal-shot");
-    player.frame({{PointerEvent::Type::kUp, 4, fire}});
-    CHECK(battle.bag().loaded(Slot::kMain) < 30);
-    player.tap(-104.0f, 470.0f);
-    player.tap(-460.0f, 560.0f);
-    CHECK(battle.bag().reloading());
-    player.wait(0.7f);
-    player.picture("96-royal-reload");
-    CHECK(glGetError() == GL_NO_ERROR);
+    gunInMatch(game, player, royal, "96-royal", Loot::kMainGun);
 }
 
 // Knocked down, helped up, out, watching friends, and winning with them. With friends lists at the end.
@@ -763,12 +956,6 @@ static void playTeam(const std::string& assets, const std::string& folder) {
     match.start(77u, 4, match.level_);
     game.popup_ = Popup::kNone;
     match.beginFlight();
-    {
-        const Inventory& bag = match.battle().bag();
-        CHECK(bag.current() == Slot::kMain && bag.gun() == kDragonId);
-        CHECK(bag.loaded(Slot::kMain) == 30 && bag.spare(Slot::kMain) == 90);
-        CHECK(bag.used() <= bag.space());
-    }
     player.wait(0.2f);
     const Bot& guide = match.bots().list()[1];
     CHECK(guide.team == 0 && match.follows() < 0);
@@ -1329,6 +1516,14 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::strcmp(argv[3], "boxes") == 0) {
         playBoxes(argv[1], pictures);
         return finishTests("play_tests boxes");
+    }
+    if (argc > 3 && std::strcmp(argv[3], "hold") == 0) {
+        playHold(argv[1], pictures);
+        return finishTests("play_tests hold");
+    }
+    if (argc > 4 && std::strcmp(argv[3], "data") == 0) {
+        playData(argv[1], pictures, argv[4]);
+        return finishTests("play_tests data");
     }
     if (argc > 3 && std::strcmp(argv[3], "effects") == 0) {
         codeEffects(argv[1], pictures);
@@ -1941,9 +2136,7 @@ int main(int argc, char** argv) {
         player.wait(0.1f);
     }
     CHECK(game.match().phase() == Match::Phase::kPlaying);
-    // Only the gun for the drop: the practice grenade is gone.
-    CHECK(battle.bag().gun(Slot::kMain) == kDragonId && !battle.bag().owns(Slot::kSide) && battle.bag().grenades() == 0);
-    CHECK(battle.bag().spare(Slot::kMain) == 90 && battle.bag().health() == Inventory::kFullHealth);
+    CHECK(!battle.bag().owns(Slot::kMain) && battle.bag().health() == Inventory::kFullHealth);
     CHECK(game.match().fightersAlive() == 32);
     player.keepAlive = true;  // bots may shoot during the next steps
     const Player& hero = game.match().player();
@@ -1996,7 +2189,13 @@ int main(int argc, char** argv) {
     player.picture("14-walking");
     player.frame({{PointerEvent::Type::kUp, 1, {}}, {PointerEvent::Type::kUp, 2, {}}});
     player.wait(0.5f);
-    // A dance ends with the first step, and the view is back.
+    // A dance ends with the first step, and the view is back. A shot would end it too, so no enemy is near.
+    for (Bot& bot : game.match().bots().list()) {
+        if (length(bot.body.position() - hero.position()) < 260.0f) {
+            bot.body.placeOnGround(game.world(), -300.0f, 300.0f);
+        }
+    }
+    game.match().battle().bag().heal(Inventory::kFullHealth);
     const float looked = game.match().yaw();
     game.match().dance(5);
     player.wait(1.5f);

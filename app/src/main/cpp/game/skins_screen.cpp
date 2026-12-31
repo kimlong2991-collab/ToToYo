@@ -84,19 +84,13 @@ void Game::openWardrobe(Wardrobe wardrobe) {
     listScroll_ = cardScroll_ = 0.0f;
     charm_ = save_.charm;
     Shelf shelf{};
-    item_ = pageShelf(&shelf) ? save_.wornOn(shelf) : wardrobe == Wardrobe::kGuns ? static_cast<std::size_t>(save_.homeGun) : 0;
-    gunSection_ = wardrobe == Wardrobe::kGuns ? static_cast<std::size_t>(gunOf(save_.homeGun).section) : 0;
+    item_ = pageShelf(&shelf) ? save_.wornOn(shelf) : wardrobe == Wardrobe::kGuns ? static_cast<std::size_t>(kDragonId) : 0;
+    gunSection_ = 0;
     chooseItem(item_);
 }
 
 void Game::chooseItem(std::size_t item) {
     item_ = item;
-    // The gun that was looked at last is the one for the home screen.
-    if (wardrobe_ == Wardrobe::kGuns && static_cast<int>(item) != save_.homeGun) {
-        save_.homeGun = static_cast<int>(item);
-        save_.holdGun = true;
-        store();
-    }
     SkinKind kind{};
     finish_ = pageKind(&kind) ? save_.finishOn(kind, item) : 0;
     cardScroll_ = 0.0f;
@@ -439,6 +433,14 @@ void Game::drawSkins(Ui& ui) {
         const Finish& f = kFinishes[finish_];
         ui.title(f.name, x, 850.0f, 27.0f, mix(kQualities[static_cast<std::size_t>(f.quality)].color, colors::kWhite, 0.45f).withAlpha(panelOpen_));
     }
+    if (wardrobe_ == Wardrobe::kGuns && panelOpen_ > 0.9f) {
+        // This one can also be in the hands of the hero at home.
+        const bool on = save_.hold == static_cast<int>(item_);
+        const Rect r{x - 150.0f, 696.0f, 300.0f, 60.0f};
+        if (ui.button("hold this", on ? "IN THE LOBBY" : "SHOW IN LOBBY", r, on ? colors::kGreen : colors::kGold, 26.0f) && !on) {
+            holdAtHome(static_cast<int>(item_));
+        }
+    }
     ui.touch("skins back", {panel.x, panel.y, ui.width() - panel.x, panel.h});  // touches here must not turn the hero
 }
 
@@ -616,6 +618,7 @@ void Game::drawSlides(Ui& ui) {
         int own = -1;  // one of the app
         Color light;
         Prize prize{};
+        std::string effect{};  // moving light behind the prize, or over the picture
     };
     static const Slide kOwn[] = {{"NEW LUCKY BOX", "Khmer Dragon", "OPEN", "box", "", 0, rgb(0x2E7BFF)},
                                  {"MYTHIC FINISH", "Angkor Glory", "LOOK", "finish/angkor", "", 1, rgb(0xE8A030)},
@@ -631,6 +634,7 @@ void Game::drawSlides(Ui& ui) {
         if (!j["item"].text().empty()) {
             s.prize = prizeOf(j["item"].text(), 0);
         }
+        s.effect = j["effect"].text();
         slides.push_back(std::move(s));
     }
     if (slides.empty() || cfg["appSlides"].yes()) {
@@ -685,14 +689,22 @@ void Game::drawSlides(Ui& ui) {
             }
         }
         const Rect whole{x, box.y, box.w, box.h};
+        // Each slide has its own moving picture.
+        static const char kOwnPicture[16] = {};
+        const Rect square{x, box.centerY() - box.w * 0.5f, box.w, box.w};
+        const auto effect = [&](float opacity) {
+            paintEffect(ui, s.effect, &kOwnPicture[which % 16], square, s.light, mix(s.light, colors::kWhite, 0.5f), 0.4f, opacity, false);
+        };
         if (picture != nullptr && picture->ready()) {
             draw.panel(whole, {dark, dark});
             picture->drawIn(draw, whole);
+            effect(0.35f);
         } else {
             draw.panel(whole, {mix(dark, s.light, 0.35f), dark});
+            effect(1.0f);
             const float cx = x + box.w * 0.62f;
             const float cy = box.y + box.h * 0.46f;
-            for (int i = 0; i < 12; ++i) {
+            for (int i = 0; i < (s.effect.empty() ? 12 : 0); ++i) {
                 const float a = seconds_ * 0.15f + static_cast<float>(i) * 0.5235988f;
                 draw.polygon({{cx, cy}, {cx + std::cos(a) * 420.0f, cy + std::sin(a) * 420.0f}, {cx + std::cos(a + 0.22f) * 420.0f, cy + std::sin(a + 0.22f) * 420.0f}}, s.light.withAlpha(0.13f));
             }

@@ -427,7 +427,7 @@ impl State {
             if kind == "finish" {
                 price = if e.get("price").is_empty() { 500 } else { price };
                 quality = ["rare", "epic", "legendary", "mythic"].iter().position(|q| *q == e.get("quality")).unwrap_or(0);
-                only = number("dragon") == 1 || number("body") > 0 || number("draw_only") == 1;
+                only = number("dragon") == 1 || number("body") > 0 || !e.get("model").is_empty() || number("draw_only") == 1;
             }
             if diamonds > 0 || only {
                 price = price.max(1000);

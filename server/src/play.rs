@@ -327,9 +327,11 @@ pub fn party_message(s: &State, party: u32) -> J {
 }
 /// The part of a look that friends see in the lobby: body, clothes, hair and blade.
 fn worn(look: &str) -> String {
-    const SEEN: [&str; 7] = ["body=", "warrior=", "wear=outfit/", "wear=hair/", "wear=blade/", "skin=outfit/", "skin=blade/"];
+    const SEEN: [&str; 8] = ["body=", "warrior=", "wear=outfit/", "wear=hair/", "wear=blade/", "skin=outfit/", "skin=blade/", "hold="];
+    // Of all weapons only the one in the hands, with its skin.
+    let held = look.lines().find_map(|l| l.strip_prefix("hold=")).and_then(|g| g.parse::<u32>().ok()).map_or(String::new(), |g| format!("skin=gun/{}:", g));
     let mut out = String::new();
-    for l in look.lines().filter(|l| l.len() < 80 && SEEN.iter().any(|w| l.starts_with(w))) {
+    for l in look.lines().filter(|l| l.len() < 80 && (SEEN.iter().any(|w| l.starts_with(w)) || (!held.is_empty() && l.starts_with(&held)))) {
         if out.len() + l.len() > 3000 {
             break;
         }

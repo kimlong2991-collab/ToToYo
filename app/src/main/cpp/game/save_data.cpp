@@ -211,6 +211,7 @@ std::string SaveData::toText() const {
         << "bots=" << bots << "\n"
         << "music=" << (music ? 1 : 0) << "\n"
         << "reload=" << reloadStyle << "\n"
+        << "hold=" << hold << "\n"
         << "aimHelp=" << aimHelp << "\n"
         << "sense=" << sense[0] << ' ' << sense[1] << ' ' << sense[2] << ' ' << sense[3] << ' ' << sense[4] << ' ' << sense[5] << "\n"
         << "viewFar=" << viewFar << "\n"
@@ -232,9 +233,7 @@ std::string SaveData::toText() const {
         << "seasonWins=" << seasonWins << "\n"
         << "seasonKills=" << seasonKills << "\n"
         << "map=" << map << "\n"
-        << "offered=" << offered << "\n"
-        << "homeGun=" << homeGun << "\n"
-        << "holdGun=" << (holdGun ? 1 : 0) << "\n";
+        << "offered=" << offered << "\n";
     out << controls.toText();
     for (const auto& [number, best] : past) {
         out << "past=" << number << ":" << best << "\n";
@@ -314,12 +313,10 @@ SaveData SaveData::fromText(const std::string& text) {
         };
         if (key == "coins") {
             save.coins = limited(0, kMostCoins);
-        } else if (key == "homeGun" && number > kFistsId && number < static_cast<long long>(kGunCount)) {
-            save.homeGun = static_cast<int>(number);
-        } else if (key == "holdGun") {
-            save.holdGun = number != 0;
         } else if (key == "diamonds") {
             save.diamonds = limited(0, kMostCoins);
+        } else if (key == "hold") {
+            save.hold = limited(0, static_cast<int>(kGunCount) - 1);
         } else if (key == "diamondDraws") {
             save.diamondDraws = limited(0, 1000);
         } else if (key == "season") {

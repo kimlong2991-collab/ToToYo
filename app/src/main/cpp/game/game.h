@@ -15,6 +15,7 @@
 #include "game/content.h"
 #include "game/host.h"
 #include "game/lucky.h"
+#include "game/lucky_boxes.h"
 #include "game/match.h"
 #include "game/matchmaking.h"
 #include "game/online.h"
@@ -55,7 +56,7 @@ public:
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
                        kRank, kRankUp, kSeasonEnd, kShop,
-                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit, kAppUpdate };
+                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit, kAppUpdate, kHold };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -103,7 +104,15 @@ private:
     // A model of the game itself. lift: light of the sky in its shade.
     std::shared_ptr<const character::GltfCharacter> loadModel(const char* name, float lift);
     void forgetModels();
-    void loadRoyalGun();
+    // Weapons from files: one after the other, read by another thread so that no picture is late.
+    void stepGunFiles();
+    struct GunFile {
+        std::string name;
+        std::string error;
+        character::GltfModel model;
+        character::GltfPicture fire;
+    };
+    std::future<std::unique_ptr<GunFile>> gunFile_;
     // A file from the download, or else the one inside the app.
     std::vector<uint8_t> asset(const std::string& name) const;
     // The page of the skins screen.
@@ -209,6 +218,13 @@ private:
     // An effect from the admin page in a part of the screen. who: anything that is always the same for this place.
     void paintEffect(Ui& ui, const std::string& name, const void* who, Rect where, Color main, Color light, float power, float opacity, bool round);
     void drawBoxes(Ui& ui);
+    // Which weapon the hero holds on the home screen, in hold_screen.cpp.
+    void drawHold(Ui& ui);
+    void holdAtHome(int gun);
+    // A picture of the download. 0 until it is read, or if there is none.
+    GLuint pictureNamed(const std::string& name);
+    BoxArt boxArt(const SpinStyle& style);
+    float pictureRead_ = -1.0f;
     void drawPurse(Ui& ui, const char* title, bool gems);
     void drawChances(Ui& ui, const Json& prizes, Rect area);
     static Color colorText(const std::string& text, Color usual);  // like #ff8000

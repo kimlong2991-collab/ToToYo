@@ -193,6 +193,8 @@ precision highp float;
 in vec2 vUv;
 uniform sampler2D uPicture;
 uniform vec3 uColor;
+uniform vec3 uInner;
+uniform vec3 uCore;
 uniform vec4 uBurn;  // time, light, power, 1 if the ground of the picture is clear
 uniform vec4 uBare;
 out vec4 fragColor;
@@ -222,10 +224,10 @@ void main() {
         float f = fire(vUv + wave * (0.4 + 1.6 * k) + vec2(-0.034, 0.085) * k * reach);
         heat = max(heat, f * (1.0 - 0.80 * k) * smoothstep(0.62 * k - 0.10, 0.62 * k + 0.35, 0.55 * a + 0.45 * b + 0.12));
     }
-    // Thin bright threads inside, deep blue outside. Two sheets of it lie over each other.
+    // Thin bright threads inside, deep color outside. Two sheets of it lie over each other.
     float thread = 1.0 - abs(2.0 * noise(p * vec2(13.0, 17.0) + vec2(-t * 4.0, t * 3.0) + a * 2.0) - 1.0);
     heat *= uBurn.y * (0.45 + 0.55 * b + 0.8 * uBurn.z);
-    vec3 color = uColor * heat * 0.62 + vec3(0.04, 0.32, 0.60) * heat * heat * (0.25 + 0.75 * thread) + vec3(0.35, 0.50, 0.45) * pow(thread, 6.0) * heat * heat;
+    vec3 color = uColor * heat * 0.62 + uInner * heat * heat * (0.25 + 0.75 * thread) + uCore * pow(thread, 6.0) * heat * heat;
     fragColor = vec4(color, clamp(heat * 1.15, 0.0, 1.0) * uBurn.w);
 }
 )";
@@ -753,6 +755,8 @@ void Effects::flames(const FlameLight& f, float seconds, bool alpha) {
     flameProgram_.set("uForm", f.wide, f.high, f.apart, 0.0f);
     flameProgram_.set("uMiddle", f.middle);
     flameProgram_.set("uColor", f.color);
+    flameProgram_.set("uInner", f.inner);
+    flameProgram_.set("uCore", f.core);
     flameProgram_.set("uBurn", std::fmod(seconds, 600.0f), f.light, f.power, alpha ? 1.0f : 0.0f);
     flameProgram_.set("uBare", f.bare[0], f.bare[1], f.bare[2], f.bare[3]);
     flameProgram_.set("uPicture", 0);

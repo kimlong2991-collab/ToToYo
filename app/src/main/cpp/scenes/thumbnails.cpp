@@ -186,8 +186,8 @@ void Thumbnails::model(SceneRenderer& renderer, const GearModels& gear, const Ve
         return;
     }
     renderer.finish(kind == SkinKind::kGun ? GearModels::paintOf(static_cast<int>(item), finish) : finish);
-    if (kind == SkinKind::kGun && GearModels::royal(static_cast<int>(item), finish)) {
-        gear.drawRoyal(renderer, place, &place, nullptr, true, 0, 1.0f, 0.0f);
+    if (kind == SkinKind::kGun && GearModels::fromFile(static_cast<int>(item), finish)) {
+        gear.drawFile(renderer, finish, place, &place, nullptr, true, 0, 1.0f, 0.0f);
     } else if (kind == SkinKind::kGun) {
         renderer.mesh(gear.gun(static_cast<int>(item), finish), place);
         if (static_cast<int>(item) == kDragonId) {
@@ -233,8 +233,9 @@ void Thumbnails::build(SceneRenderer& renderer, const GearModels& gear, const Ve
                [&](const Mat4& place) { model(renderer, gear, vehicles, show.kind, show.item, &kFinishes[show.finish], place); });
     }
     for (std::size_t i = 0; i < kFinishes.size(); ++i) {
-        render(renderer, small_, firstFinish() + static_cast<int>(i), lookOfGun(kDragonId),
-               [&](const Mat4& place) { model(renderer, gear, vehicles, SkinKind::kGun, kDragonId, i == 0 ? nullptr : &kFinishes[i], place); });
+        const int gun = GearModels::shownOn(&kFinishes[i]);
+        render(renderer, small_, firstFinish() + static_cast<int>(i), lookOfGun(gun),
+               [&](const Mat4& place) { model(renderer, gear, vehicles, SkinKind::kGun, static_cast<std::size_t>(gun), i == 0 ? nullptr : &kFinishes[i], place); });
     }
     for (std::size_t i = 0; i < kCharms.size(); ++i) {
         render(renderer, small_, firstCharm() + static_cast<int>(i), {{0.0f, -0.050f, 0.0f}, 0.056f, 0.35f, 0.05f},
@@ -324,7 +325,7 @@ void Thumbnails::paint(SceneRenderer& renderer, const Sheet& sheet, int place, i
         one(show.kind, show.item, &kFinishes[show.finish]);
     } else if (id >= firstFinish() && id < firstCharm()) {
         const auto finish = static_cast<std::size_t>(id - firstFinish());
-        one(SkinKind::kGun, kDragonId, finish == 0 ? nullptr : &kFinishes[finish]);
+        one(SkinKind::kGun, static_cast<std::size_t>(GearModels::shownOn(&kFinishes[finish])), finish == 0 ? nullptr : &kFinishes[finish]);
     } else if (id >= firstCharm() && id < firstHair()) {
         render(renderer, sheet, place, {{0.0f, -0.050f, 0.0f}, 0.056f, 0.35f, 0.05f}, [&](const Mat4& at) { renderer.mesh(gear.charm(static_cast<std::size_t>(id - firstCharm())), at); });
     }
@@ -364,6 +365,27 @@ void Thumbnails::dressUp(SceneRenderer& renderer, const GearModels& gear, const 
         one(SkinKind::kPack, i, kGearCount + static_cast<int>(i) * 3 + 2);
     }
     one(SkinKind::kRide, 0, firstRide());
+}
+
+void Thumbnails::arrived(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save, const std::string& model) {
+    cells_ = {};
+    const auto fresh = [&](std::size_t finish) { return finish < kFinishes.size() && kFinishes[finish].body == kFileBody && model == kFinishes[finish].model; };
+    for (std::size_t i = 0; i < kFinishes.size(); ++i) {
+        if (fresh(i)) {
+            paint(renderer, small_, firstFinish() + static_cast<int>(i), firstFinish() + static_cast<int>(i), gear, vehicles, save);
+        }
+    }
+    for (int i = 0; i < 5; ++i) {
+        if (fresh(kShows[i].finish)) {
+            paint(renderer, small_, firstFeature() + i, firstFeature() + i, gear, vehicles, save);
+        }
+    }
+    for (std::size_t i = 1; i < kGunCount; ++i) {
+        const int id = firstGun() + static_cast<int>(i) - 1;
+        if (fresh(save.finishOn(SkinKind::kGun, i))) {
+            paint(renderer, small_, id, id, gear, vehicles, save);
+        }
+    }
 }
 
 void Thumbnails::showFinishes(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const Hero& hero, SkinKind kind, std::size_t item) {

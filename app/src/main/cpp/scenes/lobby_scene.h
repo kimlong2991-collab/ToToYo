@@ -42,6 +42,7 @@ public:
         struct Friend {
             const Hero* hero = nullptr;  // nobody
             const Skins* skins = nullptr;
+            int gun = 0;  // in the hands, 0: the blade
         };
         std::array<Friend, 3> friends{};
     };

@@ -28,6 +28,8 @@ public:
 
     // small halves pictures larger than 1024 pixels.
     bool load(const std::vector<uint8_t>& file, SceneRenderer& renderer, bool small, std::string* error);
+    // The same after loadGlb, which another thread can do.
+    bool load(GltfModel model, SceneRenderer& renderer, bool small, std::string* error);
     void destroy();
     // How much light of the sky reaches its shade. 0 for people, more for a building.
     void setLift(float lift) { lift_ = lift; }

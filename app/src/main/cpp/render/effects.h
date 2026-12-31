@@ -56,6 +56,8 @@ struct FlameLight {
     Vec3 middle;           // of the picture
     float apart = 0.012f;  // how far the flames are from the plane, on both sides
     Vec3 color{0.05f, 0.35f, 1.0f};
+    Vec3 inner{0.04f, 0.32f, 0.60f};  // the brighter middle of a flame, and its hottest lines
+    Vec3 core{0.35f, 0.50f, 0.45f};
     float light = 1.0f;
     float power = 0.0f;    // 1 right after a shot: they burn higher
     // Nothing burns in this part of the picture: u and v of the upper left, u and v of the lower right.

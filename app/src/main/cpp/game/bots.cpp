@@ -909,6 +909,11 @@ void Bots::act(const Scene& scene, std::size_t id, float step, std::vector<Sound
     input.lookYaw = bot.yaw;
     input.lookPitch = bot.pitch;
     const Travel travel = bot.body.travel();
+    if ((travel == Travel::kFalling || travel == Travel::kGliding) && !bot.started) {
+        // Everybody has one rifle, the player too.
+        bot.started = true;
+        bot.bag.startWith(kDragonId);
+    }
     if (travel == Travel::kPlane || travel == Travel::kFalling || travel == Travel::kGliding) {
         steerDrop(scene, bot, &input);
         bot.body.update(*scene.world, input, step);

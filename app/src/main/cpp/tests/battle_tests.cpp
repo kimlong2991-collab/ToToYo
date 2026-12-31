@@ -75,6 +75,21 @@ void lootIsFairAndReachable(const WorldMap& world) {
     CHECK(same.size() == items.size() && same.back().loot == items.back().loot);
 }
 
+// The weapon that everybody has after the jump.
+void firstWeapon() {
+    for (int id = 0; id < static_cast<int>(kGunCount); ++id) {
+        Inventory bag;
+        bag.startWith(id);
+        const Gun& gun = bag.data();
+        CHECK(bag.current() == Slot::kMain && gun.section == Section::kAR && gun.grade != Grade::kLegendary);
+        CHECK(bag.gun() == (Inventory::startsWith(id) ? id : kDragonId));
+        CHECK(bag.loaded(Slot::kMain) == gun.magazine && bag.spare(Slot::kMain) == 120 && bag.used() < bag.space());
+        // Only once.
+        bag.startWith(kDragonId);
+        CHECK(bag.spare(Slot::kMain) == 120 && bag.count(Loot::kMainGun) == 1);
+    }
+}
+
 void bagHasLimits() {
     Inventory bag;
     CHECK(bag.current() == Slot::kMelee);
@@ -86,7 +101,7 @@ void bagHasLimits() {
     CHECK(bag.take(Loot::kSideGun, 5) == 1 && bag.loaded(Slot::kSide) == 5);
     CHECK(bag.current() == Slot::kMain);  // the better one stays in the hands
     // Only as much as the space allows, and better backpacks hold more.
-    CHECK(bag.take(Loot::kRifleAmmo, 100) == 80);
+    CHECK(bag.take(Loot::kRifleAmmo, 300) == Inventory::kSpace[0]);
     CHECK(bag.room(Loot::kRifleAmmo, 30) == 0 && bag.room(Loot::kDrink, 1) == 0);
     int before = bag.space();
     for (int level = 1; level <= 3; ++level) {
@@ -97,7 +112,7 @@ void bagHasLimits() {
     }
     CHECK(bag.take(Loot::kBackpack, 1) == 0);
     CHECK(bag.take(Loot::kRifleAmmo, 1000) == 170 && bag.used() == bag.space());
-    CHECK(bag.drop(Loot::kRifleAmmo, 100) == 100 && bag.spare(Slot::kMain) == 150);
+    CHECK(bag.drop(Loot::kRifleAmmo, 100) == 100 && bag.spare(Slot::kMain) == 270);
     CHECK(bag.take(Loot::kGrenade, 9) == 9);
     // Dropping a weapon keeps its rounds in it, so there is no free ammo.
     bag.update(1.0f);
@@ -461,7 +476,7 @@ void lootWaitsForAChoice(const WorldMap& world) {
     CHECK(length(dropped.place - input.feet) < 1.6f);
     CHECK(!battle.drop(world, Loot::kMedkit, 1, input.feet, 0.3f, cues));
     // A full bag takes only a part, the rest stays.
-    battle.bag().take(Loot::kRifleAmmo, 60);
+    battle.bag().take(Loot::kRifleAmmo, 180);
     input.pick = static_cast<int>(battle.nearby().size()) - 1;
     battle.update(world, input, 1.0f / 60.0f, cues);
     CHECK(battle.bag().used() == battle.bag().space());
@@ -706,7 +721,7 @@ void specialGunsFit() {
     }
     for (const Finish& finish : kFinishes) {
         // The painted one needs its file, which is not here.
-        const int body = finish.body == kRoyalBody ? 0 : finish.body;
+        const int body = finish.body == kFileBody ? 0 : finish.body;
         CHECK(GearModels::bodyOf(kDragonId, &finish) == body);
         CHECK(GearModels::bodyOf(kViperId, &finish) == 0);
         CHECK((GearModels::paintOf(kDragonId, &finish) == nullptr) == (body > 0));
@@ -1108,6 +1123,7 @@ int main(int argc, char** argv) {
     raysAgreeWithTheWorld(world);
     lootIsFairAndReachable(world);
     bagHasLimits();
+    firstWeapon();
     weaponsFireEquallyFast();
     fireStopsReload(world);
     shotsHitTargets(range);

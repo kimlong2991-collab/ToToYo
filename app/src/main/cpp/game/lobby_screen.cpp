@@ -501,6 +501,20 @@ void Game::drawLobby(Ui& ui) {
         openWardrobe(Wardrobe::kOutfits);
     }
 
+    // What the hero has in the hands here.
+    {
+        const Rect d{ui.width() * 0.5f + 146.0f, 734.0f, 176.0f, 62.0f};
+        const Ui::Touch t2 = ui.touch("lobby hold", d);
+        glass(draw, d, rgb(0x62C8FF), 31.0f, t2.held);
+        const char* name = save_.hold > 0 ? gunOf(save_.hold).name : "WEAPON";
+        const Slot slot = gunOf(save_.hold).slot;
+        draw.icon(save_.hold == 0 || slot == Slot::kMelee ? Icon::kSword : slot == Slot::kSide ? Icon::kPistol : Icon::kRifle, d.x + 34.0f, d.centerY(), 40.0f, save_.hold > 0 ? colors::kGoldLight : colors::kWhite);
+        ui.label(name, d.x + 62.0f, d.centerY(), 24.0f * std::min(1.0f, 104.0f / font_.measure(Face::kTitle, 24.0f, name)), colors::kWhite, Align::kLeft, Face::kTitle);
+        if (t2.clicked) {
+            openPopup(Popup::kHold);
+        }
+    }
+
     // A little show before the match: every touch is the next dance.
     {
         const Rect d{ui.width() * 0.5f + 146.0f, 806.0f, 176.0f, 62.0f};
@@ -513,21 +527,6 @@ void Game::drawLobby(Ui& ui) {
         if (t2.clicked) {
             homeDance_ = homeDance_ + 1 >= static_cast<int>(kDanceCount) ? -1 : homeDance_ + 1;
             homeDanceTime_ = 0.0f;
-        }
-    }
-
-    // The gun in the hands, or put away. Which gun it is comes from the wardrobe.
-    {
-        const Rect g{ui.width() * 0.5f + 146.0f, 732.0f, 176.0f, 62.0f};
-        const Ui::Touch t3 = ui.touch("lobby gun", g);
-        glass(draw, g, save_.holdGun ? colors::kGold : colors::kLine, 31.0f, t3.held);
-        draw.icon(Icon::kRifle, g.x + 34.0f, g.centerY(), 42.0f, save_.holdGun ? colors::kGoldLight : colors::kWhite);
-        ui.label(save_.holdGun ? "PUT AWAY" : "HOLD GUN", g.x + 62.0f, g.centerY(), 20.0f, colors::kWhite, Align::kLeft, Face::kTitle);
-        if (t3.clicked) {
-            save_.holdGun = !save_.holdGun;
-            homeDance_ = -1;
-            store();
-            mixer_.play(Sound::kClick);
         }
     }
 

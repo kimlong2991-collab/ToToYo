@@ -269,19 +269,23 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         pose.since = view.slash * 0.30f;
         pose.pace += 0.5f * down * home;
     }
-    if (view.gun > 0) {
-        // Shows the weapon: held in front of the body, or in the right hand.
-        const Gun& gun = gunOf(view.gun);
-        pose.gun = view.gun;
-        pose.bladeInHand = false;
-        if (gun.slot == Slot::kMelee) {
-            pose.melee = view.gun;
-            pose.armSwing[1] = 0.75f;
-            pose.elbow[1] = 0.95f;
-        } else {
-            pose.held = isLarge(gun.slot) ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
+    const auto holds = [](HeroPose& who, int id) {
+        if (id <= 0) {
+            return;
         }
-    }
+        // Shows the weapon: held in front of the body, or in the right hand.
+        const Gun& gun = gunOf(id);
+        who.gun = id;
+        who.bladeInHand = false;
+        if (gun.slot == Slot::kMelee) {
+            who.melee = id;
+            who.armSwing[1] = 0.75f;
+            who.elbow[1] = 0.95f;
+        } else {
+            who.held = isLarge(gun.slot) ? HeroPose::Held::kRifle : HeroPose::Held::kPistol;
+        }
+    };
+    holds(pose, view.gun);
     float dancing = 0.0f;
     if (view.dance >= 0) {
         dancing = std::min(1.0f, view.danced * 3.0f);
@@ -297,8 +301,6 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
         dance.packDesign = pose.packDesign;
         dance.bladeInHand = false;
         dance.dancing = true;
-        dance.held = HeroPose::Held::kNothing;
-        dance.melee = kFistsId;
         pose = dance;
     }
     // The vehicle stands behind.
@@ -307,6 +309,7 @@ void LobbyScene::draw(SceneRenderer& renderer, const Hero& hero, float aspect, f
     for (std::size_t i = 0; i < others.size(); ++i) {
         others[i] = standing(seconds + 4.7f * static_cast<float>(i + 1), 11 + static_cast<int>(i) * 5);
         others[i].magic = 0.35f;
+        holds(others[i], view.friends[i].gun);
     }
     const auto drawNear = [&] {
         hero.draw(renderer, Mat4::rotationY(view.turn), pose, view.gear, view.skins);

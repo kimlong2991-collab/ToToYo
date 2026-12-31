@@ -4,6 +4,7 @@
 
 #include <array>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include "game/inventory.h"
@@ -34,6 +35,8 @@ public:
     void dressUp(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save);
     // Large pictures of one thing with every finish. hero wears the outfit.
     void showFinishes(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const Hero& hero, SkinKind kind, std::size_t item);
+    // A weapon that comes from a file is there now: everything that shows it is drawn again.
+    void arrived(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save, const std::string& model);
     void showCharms(SceneRenderer& renderer, const GearModels& gear);
 
     // Fills the square with the picture. design and level are for backpacks only.

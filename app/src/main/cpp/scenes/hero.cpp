@@ -695,12 +695,12 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
         const Finish* coat = GearModels::paintOf(pose.gun, finish);
         renderer.finishPower(pose.kick);
         const bool apart = gun.magazine > 0 && gun.ammo != Ammo::kNone;
-        const bool royal = GearModels::royal(pose.gun, finish);
-        if (royal) {
+        const bool fromFile = GearModels::fromFile(pose.gun, finish);
+        if (fromFile) {
             reload = far ? Reload{} : reloadAt(pose);
             const Mat4 in = weapon * reload.magazinePlace;
             const Mat4 fallen = weapon * reload.droppedPlace;
-            gear->drawRoyal(renderer, weapon, far || reload.magazine ? &in : nullptr, !far && reload.dropped ? &fallen : nullptr, pose.sight <= 0, 2 - detail_, far ? 0.0f : 1.0f, pose.kick);
+            gear->drawFile(renderer, finish, weapon, far || reload.magazine ? &in : nullptr, !far && reload.dropped ? &fallen : nullptr, pose.sight <= 0, 2 - detail_, far ? 0.0f : 1.0f, pose.kick);
         } else if (far || !apart) {
             dressed(coat, gear->gun(pose.gun, finish), weapon);
         } else {
@@ -714,14 +714,18 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
                 dressed(coat, magazine, weapon * reload.droppedPlace);
             }
         }
-        if (rifle && !far && !(royal && pose.sight == 0) && (pose.sight >= 0 && (pose.sight > 0 || takesScope(pose.gun)))) {
+        if (rifle && !far && !(fromFile && pose.sight == 0 && GearModels::ownSight(finish)) && (pose.sight >= 0 && (pose.sight > 0 || takesScope(pose.gun)))) {
             renderer.mesh((*gear)[pose.sight == 0 ? Gear::kHolo
                                                   : static_cast<Gear>(static_cast<int>(Gear::kScope2) + pose.sight - 1)],
                           weapon);
         }
         if (pose.gun == kDualId) {
             second = weapon * Mat4::translation({0.21f, 0.0f, 0.0f});
-            dressed(finish, gear->gun(pose.gun), second);
+            if (fromFile) {
+                gear->drawFile(renderer, finish, second, &second, nullptr, true, 2 - detail_, 0.0f, 0.0f);
+            } else {
+                dressed(finish, gear->gun(pose.gun), second);
+            }
         }
         if (!far) {
             GearModels::dragon(renderer, pose.gun, finish, weapon, pose.kick);
@@ -864,8 +868,8 @@ void Hero::draw(SceneRenderer& renderer, const Mat4& stand, const HeroPose& pose
     if (gear != nullptr && pose.rifleOnBack) {
         const Finish* finish = skin.guns[static_cast<std::size_t>(pose.backGun)];
         const Mat4 at = chest * Mat4::translation({0.03f, 0.18f, behind}) * Mat4::rotationZ(-0.55f) * Mat4::rotationX(-1.5707963f) * Mat4::rotationZ(1.5707963f);
-        if (GearModels::royal(pose.backGun, finish)) {
-            gear->drawRoyal(renderer, at, &at, nullptr, true, 2 - detail_, far ? 0.0f : 0.8f, 0.0f);
+        if (GearModels::fromFile(pose.backGun, finish)) {
+            gear->drawFile(renderer, finish, at, &at, nullptr, true, 2 - detail_, far ? 0.0f : 0.8f, 0.0f);
         } else {
             dressed(GearModels::paintOf(pose.backGun, finish), gear->gun(pose.backGun, finish), at);
         }

@@ -191,6 +191,15 @@ int Inventory::take(Loot loot, int amount, int gun) {
     return taken;
 }
 
+void Inventory::startWith(int gun) {
+    const int id = startsWith(gun) ? gun : kDragonId;
+    if (count(Loot::kMainGun) == 0) {
+        take(Loot::kMainGun, gunOf(id).magazine, id);
+        select(Slot::kMain);
+        take(lootOf(gunOf(id).ammo), kStartRounds);
+    }
+}
+
 int Inventory::drop(Loot loot, int amount) {
     const auto give = [amount](int& have) {
         const int given = std::clamp(amount, 0, have);

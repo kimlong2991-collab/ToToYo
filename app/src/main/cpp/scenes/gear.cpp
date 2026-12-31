@@ -539,36 +539,122 @@ void GearModels::dragon(SceneRenderer& renderer, int id, const Finish* finish, c
     }
 }
 
-void GearModels::useRoyal(std::shared_ptr<const character::GltfCharacter> model) {
-    // Another file could have other joints.
-    const bool good = model != nullptr && model->jointOf("gun.body") == 0 && model->jointOf("gun.magazine") == 1 && model->jointOf("gun.sight") == 2 && model->joints() == 3;
-    royal_ = good ? std::move(model) : nullptr;
-    royalThere_ = royal_ != nullptr;
+bool GearModels::there(const char* name) {
+    const auto found = known_.find(std::string_view(name));
+    Known& known = found != known_.end() ? found->second : known_[name];
+    known.seen = clock_;
+    if ((known.state & 1u) == 0 && (known.state & 12u) == 0) {
+        known.state |= 16u;  // somebody waits for it
+    }
+    return (known.state & 1u) != 0;
 }
 
-void GearModels::drawRoyal(SceneRenderer& renderer, const Mat4& place, const Mat4* magazine, const Mat4* spare, bool sight, int lod, float burn, float shot) const {
-    if (royal_ == nullptr) {
+std::string GearModels::wanted() {
+    for (auto& [name, known] : known_) {
+        if ((known.state & 16u) != 0) {
+            known.state = 4u;
+            return name;
+        }
+    }
+    return {};
+}
+
+void GearModels::useFile(const std::string& name, std::shared_ptr<const character::GltfCharacter> model, GLuint fire) {
+    if (const auto old = files_.find(name); old != files_.end()) {
+        glDeleteTextures(1, &old->second.fire);
+        files_.erase(old);
+    }
+    Known& known = known_[name];
+    known.seen = clock_;
+    if (model == nullptr || model->jointOf("gun.body") < 0) {
+        glDeleteTextures(1, &fire);
+        known.state = 8u;
         return;
     }
+    File file{model, fire, model->jointOf("gun.body"), model->jointOf("gun.magazine"), model->jointOf("gun.sight")};
+    known.state = file.sight >= 0 ? 3u : 1u;
+    files_[name] = std::move(file);
+}
+
+void GearModels::forgetFiles(std::size_t most, float quiet) {
+    while (files_.size() > most) {
+        auto oldest = files_.begin();
+        for (auto it = files_.begin(); it != files_.end(); ++it) {
+            oldest = known_[it->first].seen < known_[oldest->first].seen ? it : oldest;
+        }
+        if (clock_ - known_[oldest->first].seen < quiet) {
+            return;  // more than usual are on the screen
+        }
+        glDeleteTextures(1, &oldest->second.fire);
+        known_.erase(oldest->first);
+        files_.erase(oldest);
+    }
+    if (most == 0) {
+        known_.clear();
+    }
+}
+
+int GearModels::shownOn(const Finish* finish) {
+    if (finish != nullptr && finish->body == kFileBody && (finish->fits & 1u) == 0) {
+        for (int id = 1; id < static_cast<int>(kGunCount); ++id) {
+            if ((finish->fits >> static_cast<unsigned>(gunOf(id).section) & 1u) != 0) {
+                return id;
+            }
+        }
+    }
+    return kDragonId;
+}
+
+bool GearModels::ownSight(const Finish* finish) {
+    const auto found = finish == nullptr ? known_.end() : known_.find(std::string_view(finish->model));
+    return found != known_.end() && (found->second.state & 2u) != 0;
+}
+
+void GearModels::drawFile(SceneRenderer& renderer, const Finish* finish, const Mat4& place, const Mat4* magazine, const Mat4* spare, bool sight, int lod, float burn, float shot) const {
+    const auto found = files_.find(std::string_view(finish->model));
+    if (found == files_.end()) {
+        return;
+    }
+    const File& file = found->second;
     // A part at a place without any size is not seen.
     const Mat4 nowhere = Mat4::scaling({0.0f, 0.0f, 0.0f});
     static thread_local std::vector<Mat4> joints;
-    joints = {place, magazine != nullptr ? *magazine : nowhere, sight ? place : nowhere};
-    royal_->drawPosed(renderer, joints, nullptr, lod, false);
-    if (spare != nullptr) {
-        joints = {nowhere, *spare, nowhere};
-        royal_->drawPosed(renderer, joints, nullptr, lod, false);
+    joints.assign(static_cast<std::size_t>(file.model->joints()), place);
+    if (file.magazine >= 0) {
+        joints[static_cast<std::size_t>(file.magazine)] = magazine != nullptr ? *magazine : nowhere;
     }
-    if (burn > 0.0f) {
-        FlameLight f;
-        f.place = place;
-        f.picture = royal_->colors();
-        // The size and the middle of the painting, as in tools/build_dragon_gun.py.
+    if (file.sight >= 0) {
+        joints[static_cast<std::size_t>(file.sight)] = sight ? place : nowhere;
+    }
+    file.model->drawPosed(renderer, joints, nullptr, lod, false);
+    if (spare != nullptr && file.magazine >= 0) {
+        joints.assign(joints.size(), nowhere);
+        joints[static_cast<std::size_t>(file.magazine)] = *spare;
+        file.model->drawPosed(renderer, joints, nullptr, lod, false);
+    }
+    if (burn <= 0.0f) {
+        return;
+    }
+    FlameLight f;
+    f.place = place;
+    f.light = burn;
+    f.power = shot;
+    if (finish->flames && file.fire != 0) {
+        f.picture = file.fire;
+        f.wide = finish->fire[0];
+        f.high = finish->fire[1];
+        f.middle = {0.0f, finish->fire[2], finish->fire[3]};
+        f.color = finish->light.toVec3();
+        // Fire is brighter and paler inside.
+        f.inner = mix(f.color, {1.0f, 1.0f, 1.0f}, 0.12f) * 0.62f;
+        f.core = mix(f.color, {1.0f, 1.0f, 1.0f}, 0.55f) * 0.55f;
+        renderer.flames(f);
+    } else if (found->first == "khmerdragon") {
+        // Its flames are in the alpha of its colors. The size and the middle are those of tools/build_dragon_gun.py.
+        f.picture = file.model->colors();
         f.wide = 1.024f;
         f.high = 1.024f * 683.0f / 2048.0f;
         f.middle = {0.0f, -0.010f, 0.147f};
-        f.light = burn;
-        f.power = shot;
         if (magazine == nullptr) {
             const float below[4] = {0.40f, 0.575f, 0.585f, 1.0f};
             std::copy(std::begin(below), std::end(below), std::begin(f.bare));

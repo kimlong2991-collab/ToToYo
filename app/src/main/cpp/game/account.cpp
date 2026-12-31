@@ -27,7 +27,7 @@ std::string linesOf(const std::string& text, std::initializer_list<const char*> 
     return out;
 }
 
-std::string lookOf(const SaveData& save) { return linesOf(save.toText(), {"body=", "warrior=", "wear=", "skin=", "charm="}); }
+std::string lookOf(const SaveData& save) { return linesOf(save.toText(), {"body=", "warrior=", "wear=", "skin=", "charm=", "hold="}); }
 
 // 1.2.3 as one number. Words like "test" are always new enough.
 int versionOf(const std::string& text) {
@@ -158,7 +158,7 @@ void Game::useAccount(const Json& me) {
     store();
     const int id = me["id"].number();
     savePath_ = host_.saveFile() + "." + std::to_string(id);
-    std::string settings = linesOf(save_.toText(), {"version=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "aimHelp=", "smartPick=", "listen=", "sense=", "viewFar=", "viewWide=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
+    std::string settings = linesOf(save_.toText(), {"version=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "hold=", "aimHelp=", "smartPick=", "listen=", "sense=", "viewFar=", "viewWide=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
     std::ifstream file(savePath_, std::ios::binary);
     if (file) {
         std::ostringstream text;
@@ -166,7 +166,7 @@ void Game::useAccount(const Json& me) {
         settings = text.str();
         if (!look_.empty()) {
             // The newest clothes may come from another phone.
-            settings = linesOf(settings, {"version=", "player=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "aimHelp=", "smartPick=", "listen=", "sense=", "viewFar=", "viewWide=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
+            settings = linesOf(settings, {"version=", "player=", "graphics=", "frameRate=", "lookSpeed=", "bots=", "music=", "reload=", "hold=", "aimHelp=", "smartPick=", "listen=", "sense=", "viewFar=", "viewWide=", "sound=", "effects=", "netLine=", "team=", "map=", "offered=", "control="});
         }
     }
     accountId_ = id;

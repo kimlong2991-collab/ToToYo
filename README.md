@@ -3,7 +3,7 @@
 A 3D game for Android, and for iPhone and iPad. The game is C++17 with OpenGL ES 3.0. On Android it is built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity. On iPhones a thin Objective-C++ host runs the same code.
 
-**Version 0.36.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.38.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -21,9 +21,14 @@ Who is out can watch the friends. If they win, everybody of the team wins, and t
 colors from any picture, an upload for zips that finds the place of pictures, 3D models and skin code by itself, a 3D view of all skins and clothes
 like in the game, and the CPU, RAM, storage and bandwidth of the VPS.
 
+**First weapon.** After the jump from the ship everybody has a rifle with 120 bullets. The button WEAPON in the lobby chooses what the hero holds there; a normal rifle is also the first weapon of the match.
+
+**New guns without a new app.** The **Gun maker** of the admin page makes a weapon from any GLB model: right size, light for phones, with a magazine for the reload and with flames. Lucky
+boxes take own pictures and nine kinds of moving things, slides take moving light. All of it reaches the phones with Publish.
+
 **Own effects as code.** In the **Effect studio** of the admin page you write small GLSL programs for skins, clothes, weapons, the wheel and the boxes. The page
 shows the effect at once, tells the line of a mistake and how much work it is for a phone. There are ten examples to start from. The app gets them as data, without a
-new APK. A wheel can also change its shape, its colors and the way it turns; a box can be a chest, a lantern, a lotus, a dragon egg or a crystal.
+new APK. A wheel can also change its shape, its colors and the way it turns; a box can be a chest, a lantern, a lotus, a dragon egg, a crystal, the temple of Angkor, a chest of the Naga or your own picture.
 
 **Anti-cheat.** The server checks movement, speed, damage, range, rate of fire, skins and the clock of the phone. The app tells the server its signing key and if
 known cheat tools are loaded. Strange things give points; the page **Anti-cheat** shows them, and the server can throw out or ban by itself. A phone can always be

@@ -1,6 +1,7 @@
 #include "game/content.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -15,6 +16,7 @@
 #include "game/finishes.h"
 #include "game/lucky.h"
 #include "game/rank.h"
+#include "game/weapons.h"
 
 namespace totoyo {
 namespace {
@@ -111,7 +113,31 @@ bool addFinish(const Entry& e, const std::function<bool(const std::string&)>& ha
         return false;
     }
     f.dragon = e.number("dragon", 0, 0, 1) == 1;
-    f.body = e.number("body", 0, 0, kRoyalBody);
+    f.body = e.number("body", 0, 0, kFileBody);
+    if (const std::string model = e.text("model"); !model.empty()) {
+        // A weapon of its own from a file.
+        if (!goodId(model) || !has("models/" + model + ".glb")) {
+            return false;
+        }
+        f.body = kFileBody;
+        f.model = keep(model);
+        f.fits = 0;
+        std::istringstream words(e.text("fits", 60));
+        for (std::string word; words >> word;) {
+            for (std::size_t i = 0; i < kSectionCount; ++i) {
+                std::string name = kSectionNames[i];
+                std::transform(name.begin(), name.end(), name.begin(), [](char c) { return static_cast<char>(c >= 'A' && c <= 'Z' ? c + 32 : c); });
+                f.fits |= word == name || word == "all" ? 1u << i : 0u;
+            }
+        }
+        f.fits = f.fits == 0 ? 1u : f.fits;
+        float box[4] = {};
+        if (std::sscanf(e.text("fire", 60).c_str(), "%f %f %f %f", &box[0], &box[1], &box[2], &box[3]) == 4 && box[0] > 0.05f && box[0] < 4.0f && box[1] > 0.02f && box[1] < 4.0f &&
+            std::fabs(box[2]) < 2.0f && std::fabs(box[3]) < 2.0f && has("models/" + model + "-fire.png")) {
+            f.flames = true;
+            std::copy(std::begin(box), std::end(box), std::begin(f.fire));
+        }
+    }
     f.drawOnly = e.number("draw_only", 0, 0, 1) == 1;
     // Something that costs nothing can always be owned.
     f.diamonds = e.number("diamonds", 0, 0, 99999);

@@ -247,6 +247,24 @@ void Game::drawWheel(Ui& ui) {
     }
 }
 
+GLuint Game::pictureNamed(const std::string& name) {
+    if (name.empty() || !gpu_) {
+        return 0;
+    }
+    const auto found = gpu_->slides.find(name);
+    if (found != gpu_->slides.end()) {
+        return found->second.texture();
+    }
+    // Only one is read for each picture of the game.
+    if (pictureRead_ != seconds_ && content_.has(name)) {
+        pictureRead_ = seconds_;
+        gpu_->slides[name].show({name}, [this](const std::string& file) { return content_.load(file); });
+    }
+    return 0;
+}
+
+BoxArt Game::boxArt(const SpinStyle& style) { return {pictureNamed(style.picture), pictureNamed(style.opened)}; }
+
 void Game::drawBoxes(Ui& ui) {
     UiRenderer& draw = ui.draw();
     const auto& boxes = online_.cfg()["boxes"].list();
@@ -272,7 +290,8 @@ void Game::drawBoxes(Ui& ui) {
             draw.glow(card, own.withAlpha(0.6f), 18.0f, 12.0f);
         }
         draw.panel(card, {mix(own, rgb(0x120A34), on ? 0.45f : 0.72f), mix(own, rgb(0x120A34), 0.86f), on ? mix(own, colors::kWhite, 0.4f) : own.withAlpha(0.6f), on ? 3.5f : 1.5f, 12.0f, 0.0f});
-        luckyBox(draw, SpinStyle::of(boxes[i]["style"]).box, card.x + 58.0f, card.centerY() - 2.0f, std::min(74.0f, high * 0.56f), own, 0.0f, 0.0f);
+        const SpinStyle look = SpinStyle::of(boxes[i]["style"]);
+        luckyBox(draw, look.box, card.x + 58.0f, card.centerY() - 2.0f, std::min(74.0f, high * 0.56f), own, 0.0f, 0.0f, boxArt(look));
         const std::string name = boxes[i]["name"].text();
         ui.label(name, card.x + 112.0f, card.centerY() - 17.0f, 23.0f * std::min(1.0f, 166.0f / std::max(1.0f, font_.measure(Face::kTitle, 23.0f, name))), colors::kWhite, Align::kLeft, Face::kTitle);
         const bool g = boxes[i]["money"].text() == "diamonds";
@@ -307,7 +326,7 @@ void Game::drawBoxes(Ui& ui) {
         case SpinStyle::Open::kDragon: dx = opening ? std::sin(seconds_ * 48.0f) * 4.0f : 0.0f; break;
     }
     paintEffect(ui, style.face, &luckyTime_, {x - 300.0f, 120.0f, 600.0f, 600.0f}, color, mix(color, colors::kWhite, 0.5f), busy, 1.0f, true);
-    luckyBox(draw, style.box, x + dx, 420.0f + dy, size, color, ajar, seconds_);
+    luckyBox(draw, style.box, x + dx, 420.0f + dy, size, color, ajar, seconds_, boxArt(style));
     for (int i = 0; i < 16; ++i) {
         const float t = std::fmod(seconds_ * (0.22f + 0.02f * static_cast<float>(i % 5)) + static_cast<float>(i) * 0.31f, 1.0f);
         sparkle(draw, x + std::sin(static_cast<float>(i) * 2.4f) * 210.0f, 470.0f - t * 330.0f, 6.0f + static_cast<float>(i % 4) * 4.0f, mix(color, colors::kWhite, 0.6f).withAlpha(std::sin(t * 3.14159f)));
@@ -338,7 +357,14 @@ void Game::drawBoxes(Ui& ui) {
 
 // What a slide or another link opens. The words are the same as on the admin page.
 void Game::goTo(const std::string& place) {
-    if (place == "lucky" || place == "wheel" || place == "box") {
+    if (place.rfind("box/", 0) == 0) {
+        // One of the boxes.
+        const auto& boxes = online_.cfg()["boxes"].list();
+        for (std::size_t i = 0; i < boxes.size(); ++i) {
+            box_ = boxes[i]["id"].text() == place.substr(4) ? static_cast<int>(i) : box_;
+        }
+        goTo("box");
+    } else if (place == "lucky" || place == "wheel" || place == "box") {
         gemDraw_ = false;
         luckyPage_ = place == "wheel" ? LuckyPage::kWheel : place == "box" ? LuckyPage::kBoxes : LuckyPage::kDraw;
         openPopup(Popup::kLucky);
@@ -360,6 +386,9 @@ void Game::goTo(const std::string& place) {
         openWardrobe(Wardrobe::kOutfits);
     } else if (const Prize prize = prizeOf(place, 0); prize.kind == Prize::Kind::kFinish) {
         openWardrobe(Wardrobe::kGuns);
+        if (kFinishes[prize.item].body == kFileBody) {
+            chooseItem(static_cast<std::size_t>(GearModels::shownOn(&kFinishes[prize.item])));
+        }
         finish_ = prize.item;
     } else if (prize.kind == Prize::Kind::kItem) {
         if (prize.shelf == Shelf::kOutfit) {

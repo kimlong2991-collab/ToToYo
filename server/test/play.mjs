@@ -79,6 +79,8 @@ await Promise.all([b.next('invited'), a.ask('invite', { id: idb }, 'say')]);
 await b.ask('join', { id: ida }, 'party');
 await settle(50);
 check('party', a.last.party.list.length === 2 && a.last.party.leader === ida);
+b.send('look', { look: 'body=1\nwarrior=1\nwear=outfit/angkor\nskin=gun/2:jungle\nskin=gun/3:jungle\nhold=3\n' }); await settle(120);
+check('friends see the weapon in the hands', a.last.party.list.find(p => p.id === idb).look === 'body=1\nwarrior=1\nwear=outfit/angkor\nskin=gun/3:jungle\nhold=3\n');
 b.send('look', { look: 'body=1\nwarrior=1\nwear=outfit/angkor\nwear=ride/turtle\ncharm=none\n' }); await settle(120);
 check('friends see the clothes', a.last.party.list.find(p => p.id === idb).look === 'body=1\nwarrior=1\nwear=outfit/angkor\n' && !JSON.stringify(a.last.friends).includes('wear='));
 check('no second use of an invitation', (await b.ask('join', { id: ida }, 'no')).t === 'no');
@@ -252,6 +254,11 @@ await settle(50);
 check('box opened', opened.t === 'wins' && [11, 12].includes(opened.list[0].c) && a.last.me.diamonds === gemsBefore - 5 && a.last.me.coins === coinsBefore + opened.list[0].c);
 check('unknown box', (await a.ask('box', { id: 'nope', price: 5 }, 'wins', 'no')).t === 'no');
 check('box color is a color', (await admin('box_save', { ...mine, color: 'red;}' })).code === 200 && (await admin('chests')).boxes.find(b => b.id === mine.id).color === '#e8a030');
+// The look of a box: only what is known and what is there.
+const dressed = await admin('box_save', { ...mine, color: '#112233', style: { box: 'naga', open: 'dragon', layers: ['coins', 'bombs', 'rings'], time: 99, evil: 1 } }), dress = (await admin('chests')).boxes.find(b => b.id === mine.id).style;
+check('look of a box', dressed.code === 200 && dress.box === 'naga' && dress.open === 'dragon' && dress.layers.join() === 'rings,coins' && dress.time === 8 && !('evil' in dress));
+check('box without its picture', (await admin('box_save', { ...mine, style: { picture: 'pictures/none.png' } })).code === 400);
+check('slide without its effect', (await admin('slides_save', { list: [{ title: 'x', effect: 'none' }], app: true })).code === 400);
 check('box deleted', (await admin('box_delete', { id: mine.id })).code === 200);
 // Slides.
 const slidesBefore = await admin('slides');

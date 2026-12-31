@@ -73,7 +73,7 @@ function bars(days, key, color) {
 // ------------------------------------------------------------------ signs, drawn as lines
 const SIGNS = {
   home: 'M3 11l9-8 9 8M5 9.5V20h5v-6h4v6h5V9.5', players: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 20c0-4 3-6 7-6s7 2 7 6M16 3.5a4 4 0 010 7M18 14c2.5.7 4 2.6 4 6', orders: 'M4 4h13l3 3v13H4zM8 9h8M8 13h8M8 17h4', packs: 'M6 4h12l4 6-10 11L2 10zM2 10h20M9 4l-1 6 4 11 4-11-1-6',
-  shop: 'M4 8h16l-1 12H5zM8 8a4 4 0 018 0', lucky: 'M12 2l2.9 6.3 6.8.8-5 4.7 1.3 6.8L12 17.3 6 20.6l1.3-6.8-5-4.7 6.8-.8z', wheel: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', boxes: 'M3 10h18v10H3zM5 10V7a3 3 0 013-3h8a3 3 0 013 3v3M10 10v4h4v-4',
+  guns: 'M2 8h15l1-2h2v2h2v4h-9l-1 3h-3l1-3H8l-2 7H3l1-7H2z', shop: 'M4 8h16l-1 12H5zM8 8a4 4 0 018 0', lucky: 'M12 2l2.9 6.3 6.8.8-5 4.7 1.3 6.8L12 17.3 6 20.6l1.3-6.8-5-4.7 6.8-.8z', wheel: 'M12 21a9 9 0 100-18 9 9 0 000 18zM12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6L5.6 18.4', boxes: 'M3 10h18v10H3zM5 10V7a3 3 0 013-3h8a3 3 0 013 3v3M10 10v4h4v-4',
   events: 'M4 6h16v14H4zM4 10h16M8 3v5M16 3v5M9 15l2 2 4-4', seasons: 'M7 4h10v5a5 5 0 01-10 0zM7 5H3v1a4 4 0 004 4M17 5h4v1a4 4 0 01-4 4M12 14v4M8 20h8', skins: 'M8 3L2 7l2.5 4L7 9.5V21h10V9.5l2.5 1.5L22 7l-6-4a4 4 0 01-8 0z', maker: 'M12 3a9 9 0 100 18c1.5 0 2-1 1.5-2-.8-1.6.2-3 2-3H18a3 3 0 003-3c0-6-4-10-9-10zM7.5 12h.01M9.5 7.5h.01M14.5 7.5h.01',
   phone: 'M7 2h10v20H7zM11 18.5h2M12 6v7M9 10.5l3 3 3-3',
   telegram: 'M21 4L3 11l6 2 2 6 3-4 5 4zM9 13l12-9-10 11',
@@ -88,16 +88,16 @@ function sign(name) { const s = document.createElementNS(NS, 'svg'), p = documen
 const GROUPS = [
   ['', { dashboard: ['Home', 'home'] }],
   ['Players', { players: ['Players', 'players'], orders: ['Top-up orders', 'orders'], packs: ['Diamond packs', 'packs'] }],
-  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], studio: ['Effect studio', 'studio'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
+  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], guns: ['Gun maker', 'guns'], studio: ['Effect studio', 'studio'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
   ['Luck and shop', { wheel: ['Lucky wheel', 'wheel'], boxes: ['Lucky boxes', 'boxes'], lucky: ['Lucky draw', 'lucky'], shop: ['Shop prices', 'shop'] }],
   ['Time', { events: ['Events', 'events'], seasons: ['Seasons', 'seasons'] }],
   ['Server', { apk: ['App update', 'phone'], guard: ['Anti-cheat', 'guard'], vps: ['CPU, RAM, disk', 'server'], files: ['Files & update', 'files'], settings: ['Settings', 'settings'], log: ['Logins & log', 'log'] }],
 ];
 const PAGES = Object.assign({ menu: ['Menu', 'menu'] }, ...GROUPS.map(g => g[1]));
 // The bar at the bottom of a phone, and which pages belong to each of its signs.
-const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['look', 'Skins', 'maker', 'studio', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
+const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['look', 'Skins', 'maker', 'guns', 'studio', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
 // Pages that belong together have the same row on top.
-const ROWS = [['look', 'maker', 'studio', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
+const ROWS = [['look', 'maker', 'guns', 'studio', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
 let timer = 0;
 const brand = () => h('div.brand', {}, h('b', {}, 'ToToYo'), h('span', {}, 'Admin'));
 // Angkor at night: the one picture of this page.
@@ -366,7 +366,7 @@ function stage(entries, more = {}) {
     let spec;
     if (kind === 'finish') {
       const f = Show.finishFrom(fields); if (fields.pattern === 'picture' && more.image && more.image()) f.picture = more.image();
-      const own = f.body === 1 ? { 'gun-qbz': 'QBZ' } : f.body === 2 ? { 'gun-ak': 'AK-47' } : f.body === 3 ? { 'gun-khmer': 'Khmer Dragon' } : {}, list = { ...own, ...PLACES3D }, extra = more.set ? more.set() : {};
+      const own = f.body === 1 ? { 'gun-qbz': 'QBZ' } : f.body === 2 ? { 'gun-ak': 'AK-47' } : f.body === 3 ? { 'gun-khmer': 'Khmer Dragon' } : {}, mine = f.model ? { [f.model]: 'Its own model' } : {}, list = { ...mine, ...own, ...PLACES3D }, extra = more.set ? more.set() : {};
       if (extra.hair) list.hair = 'Hair'; if (extra.drop) list.drop = 'Drop';
       if (!list[on]) on = Object.keys(list)[0];
       tabs.replaceChildren(...Object.entries(list).map(([k, t]) => h('button.small' + (k === on ? '.main' : ''), { onclick: () => { on = k; show(); } }, t)));
@@ -412,13 +412,13 @@ pages.look = async () => {
 
 // ------------------------------------------------------------------ skins and items
 const THINGS = {
-  finish: { name: 'Skin for guns, clothes, cars …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'picture', 'effect', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'draw_only'] },
+  finish: { name: 'Skin for guns, clothes, cars …', fields: ['name', 'quality', 'price', 'diamonds', 'pattern', 'picture', 'effect', 'dark', 'main', 'light', 'size', 'metal', 'dragon', 'body', 'model', 'fits', 'fire', 'draw_only'] },
   clothes: { name: 'Clothes', fields: ['name', 'like', 'dress', 'main', 'accent', 'price', 'diamonds', 'power', 'line1', 'line2', 'line3', 'model', 'body'] },
   pack: { name: 'Backpack', fields: ['name', 'like', 'main', 'accent', 'price', 'diamonds'] },
   blade: { name: 'Blade', fields: ['name', 'main', 'accent', 'price', 'diamonds'] }, hair: { name: 'Hair color', fields: ['name', 'main', 'accent', 'price', 'diamonds'] }, drop: { name: 'Drop style', fields: ['name', 'main', 'accent', 'price', 'diamonds'] },
   sky: { name: 'Sky of the lobby', fields: ['name', 'picture', 'main', 'accent', 'price', 'diamonds'] },
 };
-const LABELS = { name: 'Name', quality: 'Grade', price: 'Price in coins (0: free)', diamonds: 'Price in diamonds (0: coins)', pattern: 'Pattern', effect: 'Effect (Effect studio)', dark: 'Dark color', main: 'Main color', light: 'Light color', accent: 'Second color', size: 'Size of the pattern', metal: 'Metal, 0 to 1', dragon: 'Dragon of light', body: 'Body', draw_only: 'Only in the Lucky Draw', like: 'Shape of', dress: 'Covered with skin', power: 'Power', line1: 'Story, line 1', line2: 'Line 2', line3: 'Line 3', model: 'Own 3D model (characters/NAME.glb)', picture: 'Picture (sky/NAME.png, for a skin skins/NAME.png)' };
+const LABELS = { name: 'Name', quality: 'Grade', price: 'Price in coins (0: free)', diamonds: 'Price in diamonds (0: coins)', pattern: 'Pattern', effect: 'Effect (Effect studio)', dark: 'Dark color', main: 'Main color', light: 'Light color', accent: 'Second color', size: 'Size of the pattern', metal: 'Metal, 0 to 1', dragon: 'Dragon of light', body: 'Body', draw_only: 'Only in the Lucky Draw', like: 'Shape of', dress: 'Covered with skin', power: 'Power', line1: 'Story, line 1', line2: 'Line 2', line3: 'Line 3', model: 'Own 3D model (clothes: characters/NAME.glb, gun: models/NAME.glb)', fits: 'Weapons that get this model (ar smg sr …)', fire: 'Flames: size and place, from the Gun maker', picture: 'Picture (sky/NAME.png, for a skin skins/NAME.png)' };
 const SHAPES = { clothes: [['angkor', 'Man: Sun Warrior'], ['mage', 'Man: Fire Warlord'], ...['crimson', 'azure', 'jade', 'ink', 'sakura', 'gold', 'captain', 'snow', 'lotus', 'phoenix'].map(i => [i, 'Man: ' + i]), ['angel', 'Woman: Snow Angel'], ['firemage', 'Woman: Fire Mage']], pack: ['dragon', 'ranger', 'frost', 'volt', 'amethyst', 'bunny', 'panda', 'cat'] };
 pages.skins = async () => {
   const [r, shop, fx] = await Promise.all([api('entries'), api('shop'), api('effects')]), list = r.list.filter(e => THINGS[e.kind]);
@@ -434,7 +434,7 @@ pages.skins = async () => {
       if (k === 'body') return e.kind === 'clothes' ? select(v[k] || '', [['', 'as the shape'], 'man', 'woman']) : select(v[k] || '', [['', 'normal'], ['1', 'QBZ Moon Lotus'], ['2', 'AK-47 Golden Naga'], ['3', 'Khmer Dragon']]);
       if (['dragon', 'draw_only'].includes(k)) return select(v[k] || '', [['', 'no'], ['1', 'yes']]);
       if (['price', 'diamonds', 'size', 'metal'].includes(k)) return num(v[k] ?? { price: 500, size: 12, metal: 0.5 }[k] ?? 0, { step: k === 'metal' ? '0.05' : '1' });
-      return text(v[k], { maxlength: k === 'name' ? 24 : 32 });
+      return text(v[k], { maxlength: k === 'name' ? 24 : k === 'fire' || k === 'fits' ? 60 : 32 });
     };
     for (const k of t.fields) inputs[k] = make(k);
     const st = stage(r.list), now = () => st.show(e.kind, { ...v, ...Object.fromEntries(t.fields.map(k => [k, inputs[k].value])) });
@@ -575,29 +575,29 @@ const GOES = [['', 'Nothing'], ['wheel', 'Lucky wheel'], ['box', 'Lucky boxes'],
 const thingList = (shop, first) => [...first, ...shop.list.filter(i => !i.key.startsWith('pet/')).map(i => [i.key, `${KINDS[i.key.split('/')[0]] || ''}: ${i.name}`])];
 const state = (e, now) => !e.on ? h('span.soft', {}, 'off') : e.from > now ? h('span.gold', {}, 'starts ' + when(e.from)) : e.until && e.until <= now ? h('span.red-text', {}, 'over') : h('span.green', {}, 'on');
 pages.slides = async () => {
-  const [r, shop] = await Promise.all([api('slides'), api('shop')]), list = r.list, app = check('Show the 5 slides of the app too', r.app);
+  const [r, shop, fx, chests] = await Promise.all([api('slides'), api('shop'), api('effects'), api('chests')]), goes = [...GOES, ...chests.boxes.map(b => ['box/' + b.id, 'Box: ' + b.name])], effects = fx.list.filter(e => Fx.read(e.text).paint.trim()), list = r.list, app = check('Show the 5 slides of the app too', r.app);
   const save = async () => { await api('slides_save', { list, app: app.input.checked }); go(); };
   app.input.addEventListener('change', run(save, 'Saved'));
   const look = (s, src) => h('div.slide', { style: `--c:${s.color || '#e8a030'}` }, src || (s.picture ? picture(s.picture) : ''), s.small && h('small', {}, s.small), h('b', {}, s.title), s.button && h('i', {}, s.button));
   const edit = (old, n) => {
     const s = { button: 'LOOK', color: '#e8a030', on: true, go: '', ...old }, file = upload('image/*'), show = h('div'); let image = null;
     const f = { title: text(s.title, { maxlength: 28 }), small: text(s.small, { maxlength: 24, placeholder: 'like NEW EVENT' }), button: text(s.button, { maxlength: 12 }), color: colorField(s.color) };
-    const opens = select(s.go || '', thingList(shop, GOES)), item = select(s.item || '', thingList(shop, [['', 'none']])), on = check('On', s.on), from = date(s.from), until = date(s.until), fx = h('input', { type: 'range', min: 0, max: 1, step: .05, value: .5 }), fy = h('input', { type: 'range', min: 0, max: 1, step: .05, value: .5 });
+    const effect = select(s.effect || '', [['', 'none'], ...effects.map(e => [e.id, nameOf(e)])]), opens = select(s.go || '', thingList(shop, goes)), item = select(s.item || '', thingList(shop, [['', 'none']])), on = check('On', s.on), from = date(s.from), until = date(s.until), fx = h('input', { type: 'range', min: 0, max: 1, step: .05, value: .5 }), fy = h('input', { type: 'range', min: 0, max: 1, step: .05, value: .5 });
     const now = () => { for (const k in f) s[k] = f[k].value; const c = image && cover(image, 392, 270, +fx.value, +fy.value); show.replaceChildren(look(s, c)); slidersOf.hidden = !image; };
     const slidersOf = h('div.grid', {}, field('Move left and right', fx), field('Move up and down', fy));
     for (const i of [...Object.values(f), fx, fy]) i.addEventListener('input', now);
     file.input.addEventListener('change', run(async () => { if (!file.input.files[0]) return; image = await readPicture(file.input.files[0]); now(); }));
     now();
-    const b = box(old ? 'Slide' : 'New slide', [h('div.two', {}, show, h('div', {}, file, slidersOf)), h('br'), h('div.grid', {}, field('Title', f.title), field('Small text on top', f.small), field('Button', f.button), field('A touch opens', opens), field('Without a picture, show', item), field('Color', f.color), field('From (empty: now)', from), field('Until (empty: no end)', until), on)],
+    const b = box(old ? 'Slide' : 'New slide', [h('div.two', {}, show, h('div', {}, file, slidersOf)), h('br'), h('div.grid', {}, field('Title', f.title), field('Small text on top', f.small), field('Button', f.button), field('A touch opens', opens), field('Without a picture, show', item), field('Moving light (Effect studio)', effect), field('Color', f.color), field('From (empty: now)', from), field('Until (empty: no end)', until), on)],
       [old && h('button.red', { onclick: run(async () => { if (!confirm('Delete this slide?')) return; list.splice(n, 1); await save(); b.close(); }) }, 'Delete'), h('button.main', { onclick: run(async () => {
         if (image) { s.picture = newName('pictures/slide-') + '.png'; await put(s.picture, await pngOf(cover(image, 980, 675, +fx.value, +fy.value))); }
-        Object.assign(s, { go: opens.value, item: item.value, on: on.input.checked, from: dateOf(from), until: dateOf(until) });
+        Object.assign(s, { go: opens.value, item: item.value, effect: effect.value, on: on.input.checked, from: dateOf(from), until: dateOf(until) });
         if (old) list[n] = s; else list.push(s);
         const waits = !!image; await save(); b.close(); toast(waits ? 'Saved. Press Publish, so that phones get the picture.' : 'Saved. Phones show it at once.');
       }) }, 'Save')]);
   };
   const move = (n, by) => run(async () => { const [s] = list.splice(n, 1); list.splice(n + by, 0, s); await save(); });
-  return [head('Slides', h('button.main', { onclick: () => list.length < 8 ? edit(null) : toast('8 slides are the most', true) }, 'New slide')), h('p.soft', {}, 'The moving pictures in the lobby, on the right side. Up to 8.'),
+  return [head('Slides', h('button.main', { onclick: () => list.length < 12 ? edit(null) : toast('12 slides are the most', true) }, 'New slide')), h('p.soft', {}, 'The moving pictures in the lobby, on the right side. Up to 12.'),
     h('div.cards', {}, list.map((s, n) => h('div.card.tile2', {}, h('button.plain', { onclick: () => edit(s, n), 'aria-label': 'Change' }, look(s)), h('div.line', {}, state(s, r.now), h('span', {}, h('button.small', { disabled: !n, onclick: move(n, -1), 'aria-label': 'Earlier' }, '←'), ' ', h('button.small', { disabled: n === list.length - 1, onclick: move(n, 1), 'aria-label': 'Later' }, '→'), ' ', h('button.small', { onclick: () => edit(s, n) }, 'Change')))))),
     !list.length && h('div.card.soft', {}, 'No slides of your own yet. The game shows the 5 slides of the app.'), h('div.card', {}, app)];
 };
@@ -651,7 +651,7 @@ pages.boxes = async () => {
   const edit = b => {
     const prizes = (b.prizes || [{ k: 'coins', n: 100, w: 60 }, { k: 'diamonds', n: 5, w: 30 }, { k: 'finish/sakura', n: 0, w: 10 }]).map(p => ({ ...p })), name = text(b.name, { maxlength: 24 }), color = colorField(b.color || '#a24ae0'), one = num(b.one || 300, { min: 1 }), money = select(b.money || 'coins', [['coins', 'Coins'], ['diamonds', 'Diamonds']]), on = check('On', b.on !== false), from = date(b.from), until = date(b.until), look = styleForm(b.style || {}, 'box', fx.list, () => prizes, () => color.value);
     const d = box(b.id ? b.name : 'New box', [h('div.grid', {}, field('Name', name), field('Color', color), field('Price', one), field('Paid with', money), field('From (empty: now)', from), field('Until (empty: no end)', until), on), h('br'), h('h2', {}, 'Look and movement'), look.form, h('br'), h('h2', {}, 'What is inside'), h('p.soft', {}, chanceNote), prizeRows(prizes, shop)],
-      [b.id && h('button.red', { onclick: run(async () => { if (!confirm('Delete this box?')) return; await api('box_delete', { id: b.id }); d.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { await api('box_save', { id: b.id || '', name: name.value, color: color.value, one: +one.value, money: money.value, on: on.input.checked, from: dateOf(from), until: dateOf(until), prizes, style: look.value() }); d.close(); go(); }, 'Saved. Phones show it at once.') }, 'Save')]);
+      [b.id && h('button.red', { onclick: run(async () => { if (!confirm('Delete this box?')) return; await api('box_delete', { id: b.id }); d.close(); go(); }) }, 'Delete'), h('button.main', { onclick: run(async () => { const sent = await look.send(); if (sent) toast('Press Publish too, so that phones get the pictures.'); await api('box_save', { id: b.id || '', name: name.value, color: color.value, one: +one.value, money: money.value, on: on.input.checked, from: dateOf(from), until: dateOf(until), prizes, style: look.value() }); d.close(); go(); }, 'Saved. Phones show it at once.') }, 'Save')]);
   };
   return [head('Lucky boxes', h('button.main', { onclick: () => edit({}) }, 'New box')), h('p.soft', {}, 'Up to 10 boxes. Each has its own color, look, opening, price and prizes.'), h('div.cards', {}, r.boxes.map(b => h('button.card.tile2.pick', { onclick: () => edit(b) }, chest(b.color), h('b', {}, b.name), h('div.line', {}, h('span.gold', {}, `${number(b.one)} ${b.money}`), state(b, r.now)), h('small.soft', {}, b.prizes.length + ' prizes'))))];
 };
@@ -845,7 +845,7 @@ function aboutModel(data) {
   const packed = (j.extensionsRequired || []).find(e => /draco|meshopt|basisu|webp/i.test(e)); if (packed) return { bad: `uses ${packed}. Export it without compression` };
   const bones = (j.skins || []).flatMap(s => s.joints.map(n => j.nodes[n]?.name || '')); let faces = 0;
   for (const m of j.meshes || []) for (const p of m.primitives) faces += (j.accessors[p.indices ?? p.attributes.POSITION]?.count || 0) / 3;
-  if (!bones.length) return { bad: 'has no bones, so it cannot run or jump. Add a skeleton and clips first, for example in Blender or Mixamo' };
+  if (!bones.length || bones[0].startsWith('gun.')) return { gun: 1, note: `${number(Math.round(faces))} triangles, no bones. The Gun maker makes a weapon from it` };
   if (!j.animations?.length && !bones.every(b => b.startsWith('totoyo.'))) return { bad: 'has bones but no movements (idle, walk, run)' };
   if (bones.length > 256) return { bad: 'has more than 256 bones' };
   return { faces: Math.round(faces), note: `${number(Math.round(faces))} triangles, ${bones.length} bones` + (faces > 50000 ? '. That is heavy for small phones' : '') };
@@ -861,7 +861,7 @@ async function sortOut(files) {
       let image; try { image = await readPicture(new Blob([f.data])); } catch { jobs.push({ ...base, kind: 'bad', why: 'cannot be read' }); continue; }
       const wide = image.width / image.height, key = low.split('/').at(-1);
       jobs.push({ ...base, kind: 'picture', image, job: /load|background|bg/.test(key) ? 'loading' : /slide|banner|event/.test(low) ? 'slide' : /sky/.test(low) || wide > 3.4 ? 'sky' : /qr|pay/.test(key) ? 'payment' : 'skin' });
-    } else if (low.endsWith('.glb')) { const a = aboutModel(f.data); jobs.push({ ...base, kind: a.bad ? 'bad' : 'model', why: a.bad, note: a.note, woman: /woman|female|girl|lady|queen/.test(low) }); }
+    } else if (low.endsWith('.glb')) { const a = aboutModel(f.data); jobs.push({ ...base, kind: a.bad ? 'bad' : a.gun ? 'gun' : 'model', why: a.bad, note: a.note, woman: /woman|female|girl|lady|queen/.test(low) }); }
     else if (/\.(txt|cfg|ini|json)$/.test(low)) {
       let t = new TextDecoder().decode(f.data).replace(/\r/g, '');
       if (low.endsWith('.json')) { try { const j = JSON.parse(t); t = (Array.isArray(j) ? j : j.items || [j]).map(e => `[${e.kind || 'finish'}]\n` + Object.entries(e).filter(([k]) => k !== 'kind').map(([k, v]) => `${k}=${v === true ? 1 : v}`).join('\n')).join('\n'); } catch { jobs.push({ ...base, kind: 'bad', why: 'is damaged' }); continue; } }
@@ -883,9 +883,10 @@ pages.zip = async () => {
     const row = j => {
       if (j.kind === 'bad') return h('div.found.bad', {}, h('div.pic', {}, '!'), h('div', {}, h('b', {}, j.name), h('small.red-text', {}, `${j.file} ${j.why}.`)));
       const name = text(j.name, { maxlength: 24 }); name.addEventListener('input', () => { j.name = name.value; });
-      const pic = j.kind === 'picture' ? cover(j.image, 96, 96) : sign({ model: 'players', map: 'maps', code: 'skins' }[j.kind]);
+      const pic = j.kind === 'picture' ? cover(j.image, 96, 96) : sign({ model: 'players', map: 'maps', code: 'skins', gun: 'guns' }[j.kind]);
       let more = h('small.soft', {}, j.kind === 'code' ? THINGS[j.entry.kind].name + (j.part ? ', with ' + j.part.file.split('/').at(-1) : '') : j.kind === 'map' ? 'Map' : j.note);
       if (j.kind === 'picture') { more = select(j.job, Object.entries(JOBS)); more.addEventListener('change', () => { j.job = more.value; }); }
+      if (j.kind === 'gun') return h('div.found', {}, h('div.pic', {}, pic), h('div', {}, h('b', {}, j.name), h('small.soft', {}, j.note), h('button.small', { onclick: () => { gunFile = { name: j.file, data: j.data }; location.hash = '#guns'; } }, 'Open it in the Gun maker')));
       const see = (kind, f, more2) => h('button.small', { onclick: () => { const st = stage(jobs.filter(x => x.kind === 'code').map(x => x.entry), more2); box(j.name, st, []); st.show(kind, f()); } }, 'Look in 3D');
       if (j.kind === 'code' && !(j.entry.kind === 'sky' && j.part)) more = [more, see(j.entry.kind, () => j.entry.fields, { image: () => j.part?.image })];
       if (j.kind === 'picture') more = [more, see('finish', () => ({ ...colorsOf(j.image), pattern: j.job === 'colors' ? 'scales' : 'picture', size: j.job === 'colors' ? 16 : 2, metal: .5, quality: 'legendary' }), { image: () => j.image })];
@@ -893,7 +894,7 @@ pages.zip = async () => {
       return h('div.found', {}, h('div.pic', {}, pic), h('div', {}, j.kind === 'code' || j.kind === 'map' ? h('b', {}, j.name) : name, more));
     };
     const work = run(async e => {
-      const b = e.currentTarget, good = rows.filter(j => j.kind !== 'bad'); let n = 0, slides = null, wrong = 0;
+      const b = e.currentTarget, good = rows.filter(j => j.kind !== 'bad' && j.kind !== 'gun'); let n = 0, slides = null, wrong = 0;
       for (const j of good) {
         b.textContent = `${++n} of ${good.length} …`;
         const price = { price: String(PRICES[quality.value]), ...(+gems.value > 0 && { diamonds: gems.value }) }, id = () => (simple(j.name).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 14) || 'new') + (Date.now() % 46656).toString(36) + n;
@@ -905,17 +906,17 @@ pages.zip = async () => {
           else if (j.job === 'loading') { await put('pictures/loading.png', await pngOf(cover(j.image, 1920, 1080))); await api('file_save', { name: 'pictures/loading.txt', text: 'logo=0\nfocus_x=0.5\nfocus_y=0.5\n' }); }
           else if (j.job === 'payment') await put('pictures/payment.png', await pngOf(cover(j.image, 700, 700)));
           else if (j.job === 'sky') { const i = id(), c = colorsOf(j.image); await put(`sky/${i}.png`, await pngOf(cover(j.image, 2048, 512, .5, 1))); await api('entry_save', { file: '', kind: 'sky', entry: i, fields: { name: j.name, picture: `sky/${i}.png`, main: c.main, accent: c.light, ...price } }); }
-          else if (j.job === 'slide') { slides = slides || await api('slides'); const p = newName('pictures/slide-') + n + '.png'; await put(p, await pngOf(cover(j.image, 980, 675))); slides.list.push({ title: j.name, small: 'NEW', button: 'LOOK', go: 'wardrobe', picture: p, color: colorsOf(j.image).main, on: true }); if (slides.list.length > 8) { slides.list.pop(); throw new Error('There are 8 slides already'); } await api('slides_save', { list: slides.list, app: slides.app }); }
+          else if (j.job === 'slide') { slides = slides || await api('slides'); const p = newName('pictures/slide-') + n + '.png'; await put(p, await pngOf(cover(j.image, 980, 675))); slides.list.push({ title: j.name, small: 'NEW', button: 'LOOK', go: 'wardrobe', picture: p, color: colorsOf(j.image).main, on: true }); if (slides.list.length > 12) { slides.list.pop(); throw new Error('There are 12 slides already'); } await api('slides_save', { list: slides.list, app: slides.app }); }
         } catch (x) { wrong++; toast(`${j.name}: ${x.message}`, true); }
       }
       place.replaceChildren(h('div.card', {}, h('h2', {}, wrong ? `Ready, but ${wrong} did not work` : 'Everything is in the game'), h('p.soft', {}, 'Press Publish now, and all players get it. Prices and dates are under Shop prices.'), h('div.foot', {}, h('a.button', { href: '#skins' }, 'Look at the skins'), h('button.main', { onclick: run(async () => publish(await api('pending'))) }, 'Publish'))));
     });
-    place.replaceChildren(h('div.card', {}, h('h2', {}, `Found ${rows.length} thing${rows.length === 1 ? '' : 's'}`), h('p.soft', {}, 'Look at it, change names if you like, then add everything.'), rows.map(row), rows.some(j => j.kind === 'picture' || j.kind === 'model') && [h('br'), h('div.grid', {}, field('Grade', quality), field('Price in diamonds (0: coins)', gems)), extra], h('div.foot', {}, h('button.main', { disabled: !rows.some(j => j.kind !== 'bad'), onclick: work }, 'Add all to the game'))));
+    place.replaceChildren(h('div.card', {}, h('h2', {}, `Found ${rows.length} thing${rows.length === 1 ? '' : 's'}`), h('p.soft', {}, 'Look at it, change names if you like, then add everything.'), rows.map(row), rows.some(j => j.kind === 'picture' || j.kind === 'model') && [h('br'), h('div.grid', {}, field('Grade', quality), field('Price in diamonds (0: coins)', gems)), extra], h('div.foot', {}, h('button.main', { disabled: !rows.some(j => j.kind !== 'bad' && j.kind !== 'gun'), onclick: work }, 'Add all to the game'))));
   };
   file.input.addEventListener('change', run(async () => {
     const files = []; for (const f of file.input.files) files.push(...(/\.zip$/i.test(f.name) ? await unzip(f) : [{ name: f.name, data: new Uint8Array(await f.arrayBuffer()) }]));
     if (!files.length) return; place.replaceChildren(h('div.card', {}, 'Looking inside …')); const jobs = await sortOut(files); if (!jobs.length) { place.replaceChildren(); throw new Error('Nothing for the game was inside. It needs pictures, GLB models or TXT code.'); } show(jobs);
   }));
-  return [head('Upload a zip'), h('div.card', {}, h('p', {}, 'Put pictures, 3D models and skin code into one zip. Everything finds its place by itself.'), file, h('details', {}, h('summary', {}, 'What can be inside?'), h('ul', {}, [['PNG, JPG or WebP', 'becomes a skin for all guns and clothes. With loading, slide, sky or qr in its name it goes there.'], ['GLB model', 'becomes new clothes. It needs bones, and movements like idle, walk and run.'], ['TXT or JSON code', 'one [finish], [clothes], [hair], [blade], [pack], [drop] or [sky] after the other. CONTENT.md shows all words.'], ['TXT map', 'a map that was saved here or written by hand.']].map(([a, b]) => h('li', {}, h('b', {}, a), ' ', b))),
+  return [head('Upload a zip'), h('div.card', {}, h('p', {}, 'Put pictures, 3D models and skin code into one zip. Everything finds its place by itself.'), file, h('details', {}, h('summary', {}, 'What can be inside?'), h('ul', {}, [['PNG, JPG or WebP', 'becomes a skin for all guns and clothes. With loading, slide, sky or qr in its name it goes there.'], ['GLB model', 'becomes new clothes if it has bones and movements like idle, walk and run. Without bones it is a gun for the Gun maker.'], ['TXT or JSON code', 'one [finish], [clothes], [hair], [blade], [pack], [drop] or [sky] after the other. CONTENT.md shows all words.'], ['TXT map', 'a map that was saved here or written by hand.']].map(([a, b]) => h('li', {}, h('b', {}, a), ' ', b))),
     h('p.soft', {}, 'Example of skin code:'), h('pre', {}, '[finish]\nid=ruby\nname=Ruby Scales\nquality=legendary\nprice=1500\npattern=scales\ndark=#3A0410\nmain=#B0142C\nlight=#FF8A90\nsize=20\nmetal=0.8'), h('p.soft', {}, 'Use only pictures and models that you made or that are free (CC0).'))), place];
 };

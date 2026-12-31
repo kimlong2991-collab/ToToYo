@@ -18,6 +18,10 @@ struct SpinStyle {
     enum class Box { kChest, kLantern, kLotus, kEgg, kCrystal, kTemple, kNaga };
     enum class Open { kShake, kSpin, kFloat, kBurst, kUnlock, kDragon };
 
+    // More things that fly around while a box opens. All of them can be used together.
+    enum Layer : unsigned { kRings = 1, kDragons = 2, kBolts = 4, kBeam = 8, kPetals = 16, kStars = 32, kCoins = 64, kFire = 128, kSnow = 256 };
+    static constexpr std::array<std::string_view, 9> kLayerWords{"rings", "dragons", "bolts", "beam", "petals", "stars", "coins", "fire", "snow"};
+
     Shape shape = Shape::kPie;
     Motion motion = Motion::kSmooth;
     Box box = Box::kChest;
@@ -30,6 +34,12 @@ struct SpinStyle {
     std::string back;  // effects behind the wheel or box, on the wheel, and when something is won
     std::string face;
     std::string win;
+    // Of a box only. A picture of the box, one of the open box, and an effect that fills the screen while it opens.
+    std::string picture;
+    std::string opened;
+    std::string show;
+    unsigned layers = 0;
+    float time = 2.9f;  // seconds until the prize comes out
 
     template <std::size_t N>
     static int placeOf(const std::array<std::string_view, N>& words, const std::string& word) {
@@ -57,6 +67,18 @@ struct SpinStyle {
         s.back = j["back"].text();
         s.face = j["face"].text();
         s.win = j["win"].text();
+        s.picture = j["picture"].text();
+        s.opened = j["opened"].text();
+        s.show = j["show"].text();
+        for (const Json& word : j["layers"].list()) {
+            for (std::size_t i = 0; i < kLayerWords.size(); ++i) {
+                s.layers |= word.text() == kLayerWords[i] ? 1u << i : 0u;
+            }
+        }
+        s.layers |= s.open == Open::kUnlock ? kRings : s.open == Open::kDragon ? kDragons : 0u;
+        if (j.has("time")) {
+            s.time = std::clamp(static_cast<float>(j["time"].real()), 1.0f, 8.0f);
+        }
         return s;
     }
 

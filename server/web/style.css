@@ -90,3 +90,5 @@ svg.chart { width: 100%; height: 130px; display: block; } canvas.map { width: 10
 .spin { width: 100%; border-radius: 14px; display: block; background: #0b1230; } .spinview { position: relative; margin-bottom: 12px; } .spinview button { position: absolute; right: 10px; bottom: 10px; }
 .row > .spin { width: 128px; height: 128px; flex: none; } .looks .pick canvas { width: 100%; aspect-ratio: 1; border-radius: 10px; } .onlylights { aspect-ratio: 1; display: grid; place-items: center; font-size: 54px; color: var(--gold); background: #0b1230; border-radius: 10px; } .two > *, .two .card > * { min-width: 0; max-width: 100%; }
 textarea.code[hidden] { display: none; } input[type=range] { width: 100%; accent-color: var(--gold); }
+
+.sideview{width:100%;display:block;border-radius:14px}

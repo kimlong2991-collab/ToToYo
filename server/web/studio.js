@@ -39,13 +39,43 @@ function drawAround(g, kind, x, y, s, now, main, front) {
       const l = s * .06; g.lineWidth = s * .014; g.beginPath(); g.arc(px, py - l * (done ? .7 : .4), l * .55, Math.PI, 0); g.stroke(); g.fillRect(px - l, py - l * .4, l * 2, l * 1.4); g.fillStyle = '#301808'; g.fillRect(px - l * .15, py, l * .3, l * .6); g.fillStyle = hue;
     }
   });
-  if (kind === 'dragon') ['#ffc53d', blend(main, '#38a8ff', .45)].forEach((hue, d) => {
+  if (kind === 'dragon') ['#ffc53d', blend(main, '#ffffff', .16)].forEach((hue, d) => {
     const head = now * 4.6 + d * Math.PI, dive = curve((now - OPENS + .3) / .45), at = u => { const a = head - u * 4.4, r = s * (.8 - .1 * u) * (1 - dive * (1 - .5 * u)) * (.4 + .6 * come); return [x + Math.cos(a) * r, y + s * (.4 - .87 * curve((now - .35 - u * .55) / 1.6)) * (1 - dive) + Math.sin(a) * r * .26]; };
     g.globalAlpha = come; g.shadowColor = hue; g.shadowBlur = s * .08;
     for (let i = 33; i >= 0; i--) { const u = i / 34; if (Math.sin(head - u * 4.4) > 0 !== front) continue; g.strokeStyle = blend(hue, i % 2 ? '#ffffff' : '#0a0a30', front ? .3 : .15); g.lineWidth = s * (.1 * (1 - u) ** .7 + .008); g.beginPath(); g.moveTo(...at(u)); g.lineTo(...at(u + .03)); g.stroke(); }
     if (Math.sin(head) > 0 === front && dive < 1) { const [px, py] = at(0), [qx, qy] = at(.03), a = Math.atan2(py - qy, px - qx); g.translate(px, py); g.rotate(a); if (Math.cos(a) < 0) g.scale(1, -1); g.fillStyle = blend(hue, '#ffffff', .4); const l = s / 350; for (const p of [[[-16, -20], [18, -22], [56, -10], [58, 0], [-16, 5]], [[-16, 5], [16, 9], [46, 21], [42, 28], [-16, 18]], [[6, -20], [-34, -52], [-8, -20]]]) { g.beginPath(); p.forEach(q => g.lineTo(q[0] * l, q[1] * l)); g.fill(); } g.fillStyle = '#ff3020'; g.beginPath(); g.arc(14 * l, -12 * l, 4 * l, 0, 7); g.fill(); g.setTransform(1, 0, 0, 1, 0, 0); }
   });
   g.restore();
+}
+
+const LAYERS = { rings: 'Rings with locks', dragons: 'Two dragons', bolts: 'Lightning', beam: 'Pillar of light', petals: 'Petals', stars: 'Stars', coins: 'Coins', fire: 'Fire', snow: 'Snow' };
+const field2 = (name, inside) => h('div', {}, h('b', {}, name), inside);
+const flying = v => ['unlock', 'dragon'].filter(k => v.open === k || v.layers.includes(k === 'unlock' ? 'rings' : 'dragons'));
+function drawRain(g, layers, w, hi, t, main) {
+  layers.filter(k => ['petals', 'stars', 'coins', 'fire', 'snow'].includes(k)).forEach((k, n) => {
+    for (let i = 0; i < 30; i++) {
+      const c = q => { const s = Math.sin((i * 17 + n * 991 + q) * 12.9898) * 43758.5453; return s - Math.floor(s); }, u = (t * (.16 + .16 * c(1)) + c(2)) % 1, x = c(4) * w + Math.sin(t * (1 + c(3)) + i) * hi * .05, y = (k === 'fire' ? 1 - u : u) * hi * 1.1, r = hi * (.009 + .014 * c(5)), flat = Math.cos(t * 3 * (1 + c(6)) + i);
+      g.globalAlpha = Math.min(1, 6 * Math.min(u, 1 - u)); g.fillStyle = { petals: '#ff9cc8', stars: blend(main, '#ffffff', .6), coins: '#ffc53d', fire: '#ff9a3c', snow: '#ffffff' }[k]; g.beginPath();
+      if (k === 'stars') { for (let q = 0; q < 10; q++) { const a = q * Math.PI / 5, e = q % 2 ? r * .45 : r; g.lineTo(x + Math.sin(a) * e, y - Math.cos(a) * e); } } else if (k === 'fire') { g.moveTo(x - r * .6, y); g.lineTo(x, y - r * 2.4); g.lineTo(x + r * .6, y); } else g.ellipse(x, y, k === 'snow' ? r * .4 : r * (k === 'coins' ? Math.abs(flat) + .1 : 1), k === 'snow' ? r * .4 : k === 'petals' ? r * (.25 + .4 * Math.abs(flat)) : r, k === 'petals' ? t + i : 0, 0, 7);
+      g.fill();
+    }
+  });
+  g.globalAlpha = 1;
+}
+// The whole picture in a square, with clear edges.
+function fit(image, size) { const c = canvasOf(size, size), k = Math.min(size / image.width, size / image.height), w = image.width * k, q = image.height * k, g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(image, (size - w) / 2, (size - q) / 2, w, q); return c; }
+// Takes away a background of one color: everything like the edge that can be reached from the edge.
+function cutOut(c) {
+  const g = c.getContext('2d'), n = c.width, m = g.getImageData(0, 0, n, n), d = m.data, clear = i => d[i * 4 + 3] < 20, seen = new Uint8Array(n * n), next = [], rim = [];
+  let x0 = n, x1 = -1, y0 = n, y1 = -1; for (let i = 0; i < n * n; i++) if (!clear(i)) { const x = i % n, y = i / n | 0; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  if (x1 < 0) return; for (let x = x0; x <= x1; x++) rim.push(y0 * n + x, y1 * n + x); for (let y = y0; y <= y1; y++) rim.push(y * n + x0, y * n + x1);
+  if (rim.filter(clear).length > rim.length * .3) return;  // it is cut out already
+  const mean = [0, 1, 2].map(k => rim.map(i => d[i * 4 + k]).sort((a, b) => a - b)[rim.length >> 1]), far = i => Math.hypot(d[i * 4] - mean[0], d[i * 4 + 1] - mean[1], d[i * 4 + 2] - mean[2]);
+  if (rim.filter(i => far(i) < 48).length < rim.length * .7) return;  // no plain background
+  for (const i of rim) if (!seen[i] && far(i) < 48) { seen[i] = 1; next.push(i); }
+  while (next.length) { const i = next.pop(), x = i % n, y = i / n | 0; for (const [a, b] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { const o = b * n + a; if (a >= 0 && b >= 0 && a < n && b < n && !seen[o] && (clear(o) || far(o) < 48)) { seen[o] = 1; next.push(o); } } }
+  for (let i = 0; i < n * n; i++) if (seen[i]) d[i * 4 + 3] = 0; else if ((i % n && seen[i - 1]) || seen[i + 1] || seen[i - n] || seen[i + n]) d[i * 4 + 3] = Math.min(d[i * 4 + 3], 150);
+  g.putImageData(m, 0, 0);
 }
 
 function drawBox(g, kind, x, y, s, c, open, t) {
@@ -116,8 +146,17 @@ function styleForm(style, kind, effects, prizes, color) {
   const wheel = kind === 'wheel', pick = k => select(style[k], Object.entries(STYLES[k])), painted = effects.filter(e => Fx.read(e.text).paint.trim());
   const f = wheel ? { shape: pick('shape'), motion: pick('motion') } : { box: pick('box'), open: pick('open') };
   const c = Object.fromEntries(['rim', 'deep', 'hub', 'lamp'].map(k => [k, colorField(style[k] || SETS['Royal gold'][k])])), time = h('input', { type: 'range', min: 2, max: 12, step: .5, value: style.seconds || 5 });
-  const e = Object.fromEntries(['back', 'face', 'win'].map(k => [k, select(style[k] || '', [['', 'none'], ...painted.map(x => [x.id, nameOf(x)])])]));
-  const all = list => Object.fromEntries(Object.entries(list).map(([k, i]) => [k, i.value])), value = () => ({ ...all(f), ...all(e), ...(wheel && { seconds: +time.value, ...all(c) }) });
+  const e = Object.fromEntries(['back', 'face', 'win', ...(wheel ? [] : ['show'])].map(k => [k, select(style[k] || '', [['', 'none'], ...painted.map(x => [x.id, nameOf(x)])])]));
+  const all = list => Object.fromEntries(Object.entries(list).map(([k, i]) => [k, i.value])), value = () => ({ ...all(f), ...all(e), ...(!wheel && { ...(took.picture && { picture: took.picture }), ...(took.opened && { opened: took.opened }), layers: Object.keys(layers).filter(k => layers[k].input.checked), time: +boxTime.value }), ...(wheel && { seconds: +time.value, ...all(c) }) });
+  // Own pictures of a box. They are sent when the box is saved.
+  const art = {}, fresh = {}, clear = check('Take a plain background away', true), layers = Object.fromEntries(Object.entries(LAYERS).map(([k, t]) => [k, check(t, (style.layers || []).includes(k))])), took = { picture: style.picture || '', opened: style.opened || '' }, boxTime = h('input', { type: 'range', min: 1, max: 8, step: .1, value: style.time || 2.9 });
+  const files = Object.fromEntries(['picture', 'opened'].map(k => {
+    const f = upload('image/*'), off = h('button.small', { type: 'button', onclick: () => { took[k] = ''; delete art[k]; delete fresh[k]; f.classList.remove('has'); } }, 'Without');
+    if (took[k]) { const i = new Image(); i.onload = () => { art[k] = i; }; i.src = '/admin/file?name=' + encodeURIComponent(took[k]); }
+    f.input.addEventListener('change', run(async () => { if (!f.input.files[0]) return; const c = fit(await readPicture(f.input.files[0]), 512); if (clear.input.checked) cutOut(c); art[k] = fresh[k] = c; took[k] = 'new'; }));
+    return [k, h('div', {}, f, off)];
+  }));
+  const send = async () => { let n = 0; for (const k in fresh) { took[k] = newName('pictures/box-') + (k === 'opened' ? '-open' : '') + '.png'; await put(took[k], await pngOf(fresh[k])); delete fresh[k]; n++; } return n; };
   const canvas = h('canvas.spin'), g = canvas.getContext('2d'), note = h('p.red-text', { hidden: true }); let start = 0, at = 0, from = 0, to = 0, won = 0;
   const paint = (k, x, y, w, hi, colors, t, power, round) => {
     const x2 = effects.find(i => i.id === e[k].value); if (!x2) return false;
@@ -149,12 +188,13 @@ function styleForm(style, kind, effects, prizes, color) {
   };
   const BOX_SECONDS = 2.9;
   const drawTheBox = (v, w, hi, t, turning, run, colors) => {
-    const now = turning ? run : 0, busy = turning ? curve((now - .3) / 1.7) * (1 - curve((now - OPENS) / .55)) : 0, wide = curve((now - OPENS) / .55), x = w / 2, y0 = hi * .52, pale = blend(colors.main, '#ffffff', .5);
+    const now = turning ? run * BOX_SECONDS / v.time : 0, busy = turning ? curve((now - .3) / 1.7) * (1 - curve((now - OPENS) / .55)) : 0, wide = curve((now - OPENS) / .55), x = w / 2, y0 = hi * .52, pale = blend(colors.main, '#ffffff', .5);
     paint('face', x - hi * .45, hi * .05, hi * .9, hi * .9, colors, t, busy, true);
     let dx = 0, dy = turning ? 0 : Math.sin(t * 1.6) * hi * .012, s = hi * .5, o = turning ? .05 + .12 * busy + wide : .16 + .1 * Math.sin(t * 2.2);
     const beat = turning ? BEATS.reduce((a, b) => a + (now >= b ? Math.exp((b - now) * 6) : 0), 0) : 0;
     if (turning) {
       // Light in the middle, energy that flies in, a circle on the ground.
+      paint('show', 0, (hi - w) / 2, w, w, colors, t, Math.min(1, now / BOX_SECONDS)); drawRain(g, v.layers, w, hi, now, colors.main);
       const L = g.createRadialGradient(x, y0, 0, x, y0, hi * .7); L.addColorStop(0, colors.main + 'cc'); L.addColorStop(1, colors.main + '00'); g.globalAlpha = .25 + .75 * curve(now / 2); g.fillStyle = L; g.fillRect(0, 0, w, hi); g.globalAlpha = 1;
       g.strokeStyle = pale; for (const k of [1, .92, .7]) { g.lineWidth = hi * .004; g.beginPath(); g.ellipse(x, y0 + hi * .24, hi * .42 * k, hi * .1 * k, 0, 0, 7); g.stroke(); }
       for (const b of BEATS) { const k = (now - b) / .7; if (k > 0 && k < 1) { g.globalAlpha = 1 - k; g.beginPath(); g.ellipse(x, y0 + hi * .24, hi * (.2 + k), hi * (.05 + k * .24), 0, 0, 7); g.stroke(); g.globalAlpha = 1; } }
@@ -165,26 +205,31 @@ function styleForm(style, kind, effects, prizes, color) {
       if (v.open === 'burst') { s += hi * .12 * beat * (1 - wide); o += .5 * beat; }
       if (v.open === 'unlock') { s += hi * .045 * beat; dx = Math.sin(now * 70) * hi * .006 * beat; }
       if (v.open === 'dragon') dx = Math.sin(now * 55) * hi * .006 * busy;
-      drawAround(g, v.open, x, y0, s, now, colors.main, false);
+      for (const k of flying(v)) drawAround(g, k, x, y0, s, now, colors.main, false);
     }
-    drawBox(g, v.box, x + dx, y0 + dy, s, colors.main, Math.min(1.2, o), t);
+    if (art.picture) {
+      const open = curve((o - .35) * 2.5), q = s * 1.2, both = [[art.picture, art.opened ? 1 - open * open : 1], [art.opened, open]];
+      for (const [i, a] of both) if (i && a > 0) { g.globalAlpha = a; g.drawImage(i, x + dx - q / 2, y0 + dy - q / 2, q, q); g.globalAlpha = 1; }
+    } else drawBox(g, v.box, x + dx, y0 + dy, s, colors.main, Math.min(1.2, o), t);
     if (turning) {
-      drawAround(g, v.open, x, y0, s, now, colors.main, true);
+      for (const k of flying(v)) drawAround(g, k, x, y0, s, now, colors.main, true);
+      if (v.layers.includes('bolts') && now > .4) { g.strokeStyle = '#fff'; g.shadowColor = colors.main; g.shadowBlur = hi * .03; g.lineWidth = hi * .006; for (let n = 0; n < 3; n++) { const a = Math.random() * 7; g.beginPath(); for (let i = 1; i < 8; i++) { const r = hi * (.12 + i * .09), e = a + (Math.random() - .5) * .3; g.lineTo(x + Math.cos(e) * r, y0 + Math.sin(e) * r * .8); } g.stroke(); } g.shadowBlur = 0; }
       if (wide) { const L = g.createLinearGradient(x - hi * .3 * wide, 0, x + hi * .3 * wide, 0); L.addColorStop(0, pale + '00'); L.addColorStop(.5, '#ffffffee'); L.addColorStop(1, pale + '00'); g.fillStyle = L; g.fillRect(0, 0, w, y0); }
       if (now > BOX_SECONDS - .25) { g.globalAlpha = Math.min(1, (now - BOX_SECONDS + .25) * 4); g.fillStyle = '#fff'; g.fillRect(0, 0, w, hi); g.globalAlpha = 1; }
     }
   };
   animate(canvas, 30, now => {
-    const w = canvas.width = Math.round(Math.min(760, canvas.clientWidth * Math.min(2, devicePixelRatio || 1))), hi = canvas.height = Math.round(w * .62), t = now / 1000, v = value(), seconds = wheel ? v.seconds : BOX_SECONDS, run = start ? (now - start) / 1000 : -1, turning = run >= 0 && run < seconds, speed = turning ? 1 - run / seconds : 0;
+    const w = canvas.width = Math.round(Math.min(760, canvas.clientWidth * Math.min(2, devicePixelRatio || 1))), hi = canvas.height = Math.round(w * .62), t = now / 1000, v = value(), seconds = wheel ? v.seconds : v.time, run = start ? (now - start) / 1000 : -1, turning = run >= 0 && run < seconds, speed = turning ? 1 - run / seconds : 0;
     const main = wheel ? v.hub : color(), colors = { dark: blend(main, '#060414', .7), main, light: wheel ? v.rim : blend(main, '#ffffff', .5) };
     note.hidden = true; g.fillStyle = '#1a0e3c'; g.fillRect(0, 0, w, hi); paint('back', 0, 0, w, hi, colors, t, wheel ? speed : turning ? 1 : 0);
     if (wheel) drawWheel(v, w, hi, t, turning, run, speed, colors); else drawTheBox(v, w, hi, t, turning, run, colors);
     if (start && !turning) { won = won || now; const k = (now - won) / 2000; if (k < 1.8) paint('win', 0, (hi - w) / 2, w, w, colors, t, Math.min(1, k)); else if (!wheel) start = 0; }
   });
-  const names = { shape: 'Shape', motion: 'Movement', box: 'Kind of box', open: 'How it opens', back: 'Effect behind it', face: wheel ? 'Effect on the wheel' : 'Effect around the box', win: 'Effect when somebody wins' };
-  return { value, form: [h('div.spinview', {}, canvas, h('button.main', { type: 'button', onclick: play }, wheel ? 'Spin' : 'Open')), note,
+  const names = { shape: 'Shape', motion: 'Movement', box: 'Kind of box', open: 'How it opens', back: 'Effect behind it', face: wheel ? 'Effect on the wheel' : 'Effect around the box', win: 'Effect when somebody wins', show: 'Effect while it opens (its power goes from 0 to 1)' };
+  return { value, send, form: [h('div.spinview', {}, canvas, h('button.main', { type: 'button', onclick: play }, wheel ? 'Spin' : 'Open')), note,
     wheel && h('div.chips', {}, Object.entries(SETS).map(([name, s]) => h('button.small', { type: 'button', onclick: () => { for (const k in s) c[k].value = s[k]; } }, name))),
-    h('div.grid', {}, Object.entries({ ...f, ...e }).map(([k, i]) => field(names[k], i)), wheel && field('Seconds of a turn', time)),
+    h('div.grid', {}, Object.entries({ ...f, ...e }).map(([k, i]) => field(names[k], i)), wheel ? field('Seconds of a turn', time) : field('Seconds until it is open', boxTime)),
+    !wheel && [h('h2', {}, 'More that flies around'), h('div.chips', {}, Object.values(layers)), h('h2', {}, 'Own pictures of the box'), h('p.soft', {}, 'A square picture is best. With a second picture the box changes when it opens.'), h('div.two', {}, field2('Closed', files.picture), field2('Open', files.opened)), clear],
     wheel && h('div.colors', {}, field('Rim', c.rim), field('Rim, dark side', c.deep), field('Middle', c.hub), field('Lamps', c.lamp)),
     h('p.soft', {}, 'Write your own effects in the ', h('a', { href: '#studio', style: 'color:#62b4ff' }, 'Effect studio'), '. New effects reach the phones with Publish.')] };
 }
