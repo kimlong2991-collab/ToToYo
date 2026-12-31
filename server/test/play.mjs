@@ -267,6 +267,19 @@ check('slide', (await admin('slides_save', { list: [{ title: 'Test', go: 'wheel'
 await settle(100);
 check('phones know the slide', a.last.cfg.slides.length === 1 && a.last.cfg.slides[0].go === 'wheel' && a.last.cfg.appSlides === false);
 await admin('slides_save', { list: slidesBefore.list, app: true });
+// Ads at the start.
+const ad = { title: 'New skin', item: 'outfit/voidmage', go: 'wheel', color: '#123456', on: true, motion: 'flip', every: 'once', wind: 9, layers: ['snow', 'bombs'], id: '../x', evil: 1 }, saveAds = (list, app = true) => admin('ads_save', { list, app });
+check('ad with nothing in it', (await saveAds([{ title: 'x' }])).code === 400);
+check('ad without its picture', (await saveAds([{ ...ad, figure: 'pictures/none.png' }])).code === 400);
+check('ad without its effect', (await saveAds([{ ...ad, effect: 'none' }])).code === 400);
+check('ads', (await saveAds([ad, { ...ad, id: 'one', from: 1, until: 2 }, { ...ad, id: 'one', wind: -1, motion: 'x', every: 'x', color: 'red;}' }, ad, ad, ad, ad], false)).code === 200);
+await settle(100);
+const ads = a.last.cfg.ads;
+check('phones know the ads that run now', ads.length === 4 && a.last.cfg.appAds === false && ads[0].wind === 1 && ads[0].layers.join() === 'snow' && ads[0].motion === 'flip' && ads[0].every === 'once' && !('evil' in ads[0]));
+check('every ad has its own simple name', new Set(ads.map(x => x.id)).size === 4 && ads.every(x => /^[a-z0-9]{1,20}$/i.test(x.id)) && ads[1].wind === 0 && ads[1].motion === 'rise' && ads[1].every === 'day' && ads[1].color === '#e8a030');
+const adsAgain = (await admin('ads')).list; await saveAds(adsAgain);
+check('an ad keeps its name', (await admin('ads')).list.map(x => x.id).join() === adsAgain.map(x => x.id).join());
+await saveAds([]);
 // Content.
 check('odd file names', (await admin('file_save', { name: '../x.txt', text: 'x' })).code === 400);
 check('new skin', (await admin('entry_save', { kind: 'finish', entry: 'testskin' + tag, fields: { name: 'Test', quality: 'epic', pattern: 'camo', price: '10' } })).code === 200);

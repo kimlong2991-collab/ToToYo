@@ -182,7 +182,8 @@ std::vector<uint8_t> bytesOf(const std::string& text) { return {text.begin(), te
 
 class Tester {
 public:
-    Tester(Game& game, std::string folder) : game_(game), folder_(std::move(folder)) {}
+    // The pictures at the start would lie over the lobby. They have their own test.
+    Tester(Game& game, std::string folder) : game_(game), folder_(std::move(folder)) { game.adsDone_ = true; }
 
     // Most frames are small, because drawing without a graphics card is slow. Only pictures are
     // large. Event places always belong to the large size.
@@ -652,6 +653,121 @@ static void playData(const std::string& assets, const std::string& folder, const
 }
 
 // The weapon in the hands on the home screen, and the first one after the jump from the ship.
+// The pictures that open when the game starts: those of the app, and those of a server.
+static void playAds(const std::string& assets, const std::string& folder) {
+    using Screen = Game::Screen;
+    using Popup = Game::Popup;
+    TestHost host(assets, folder);
+    host.net = NetStatus::State::kNone;
+    host.status = {DownloadStatus::State::kIdle, 0, 0, 0};
+    makeUpdate(host.contentFolder(), 3, {{"pictures/ad-back.png", tinyPicture(64, 32, 90)}, {"pictures/ad-figure.png", tinyPicture(24, 40, 200)}});
+    std::filesystem::copy_file(host.contentFolder() + "/available.txt", host.contentFolder() + "/installed.txt", std::filesystem::copy_options::overwrite_existing);
+    const auto toLobby = [&](Game& game, Tester& player) {
+        for (float t = 0.0f; t < 40.0f && game.screen() == Screen::kLoading; t += 0.2f) {
+            player.wait(0.2f);
+        }
+        game.popup_ = Popup::kNone;
+        game.adsDone_ = false;
+        game.go(Screen::kLobby);
+    };
+    const auto untilOpen = [&](Game& game, Tester& player) {
+        for (float t = 0.0f; t < 14.0f && (game.popup() != Popup::kAd || game.adTime_ < 0.0f); t += 0.1f) {
+            player.frame({}, false, 0.1f);
+        }
+        return game.popup() == Popup::kAd;
+    };
+    // The card: its cross and its button.
+    const auto cross = [](Tester& player) { return player.middle() + std::min(1220.0f, player.width() - 90.0f) * 0.5f; };
+    {
+        Game game(host);
+        CHECK(newContext() && game.createGpu());
+        Tester player(game, folder);
+        toLobby(game, player);
+        CHECK(untilOpen(game, player));
+        CHECK(game.ads_.size() == 2 && game.poster_.picture != 0);
+        int shot = 0;
+        for (const float at : {0.25f, 0.55f, 0.8f, 1.9f, 3.2f}) {
+            while (game.adTime_ < at) {
+                player.frame();
+            }
+            player.picture(("96-ad-gun" + std::to_string(shot++)).c_str());
+        }
+        // The next one after the cross.
+        player.tap(cross(player), 134.0f);
+        CHECK(untilOpen(game, player) && game.ad_ == 1);
+        shot = 0;
+        for (const float at : {0.3f, 0.8f, 1.7f, 2.6f, 3.9f}) {
+            while (game.adTime_ < at) {
+                player.frame();
+            }
+            player.picture(("96-ad-skin" + std::to_string(shot++)).c_str());
+        }
+        // The screen goes away and comes back: the picture is made again.
+        game.releaseGpu();
+        CHECK(newContext() && game.createGpu());
+        player.wait(4.0f);
+        CHECK(untilOpen(game, player) && game.poster_.picture != 0);
+        player.tap(cross(player) - 200.0f, 575.0f);
+        CHECK(game.popup() == Popup::kNone && game.adsDone_ && game.wardrobe_ != Game::Wardrobe::kClosed);
+        player.wait(1.0f);
+        player.picture("96-ad-look");
+        CHECK(game.adsNow().empty());  // the ones of the app come once a day
+        const SaveData read = SaveData::fromText(game.save_.toText());
+        CHECK(read.adsUntil == game.save_.adsUntil && read.adsUntil.size() == 2);
+        game.openWardrobe(Game::Wardrobe::kClosed);
+        game.releaseGpu();
+    }
+    {
+        Game game(host);
+        CHECK(newContext() && game.createGpu());
+        CHECK(game.content().isOpen());
+        Tester player(game, folder);
+        const auto server = [&](const char* text) {
+            game.online_.cfg_ = Json::parse(text);
+            game.ads_.clear();
+            game.ad_ = 0;
+        };
+        server(R"({"t":"cfg","appAds":true,"ads":[
+            {"id":"a1","title":"Sakura Night With A Very Long Name","small":"ONLY TODAY","text":"All of it in the wheel","button":"SPIN","go":"wheel","picture":"pictures/ad-back.png","figure":"pictures/ad-figure.png","motion":"flip","color":"#ff5a90","layers":["petals","bolts","coins","fire","snow","stars"],"wind":1,"every":"start","effect":"none"},
+            {"id":"a2","title":"","small":"","text":"","button":"","go":"box/none","picture":"pictures/ad-back.png","figure":"","motion":"zoom","color":"#22aaff","every":"once"},
+            {"id":"a3","title":"Not here yet","picture":"pictures/none.png","figure":"","item":"","every":"start"},
+            {"id":"a4","title":"Dragon Wings","small":"NEW","button":"GO","go":"finish/khmerdragon","item":"pack/dragon","motion":"drop","every":"day","color":"bad"}]})");
+        CHECK(game.adsNow().size() == 3);  // the third is not on this phone, and both of the app were seen today
+        toLobby(game, player);
+        for (int i = 0; i < 3; ++i) {
+            CHECK(untilOpen(game, player) && game.ad_ == static_cast<std::size_t>(i));
+            for (const float at : {0.35f, 1.6f}) {
+                while (game.adTime_ < at) {
+                    player.frame();
+                }
+                player.picture(("96-ad-own" + std::to_string(i) + (at > 1.0f ? "b" : "a")).c_str());
+            }
+            if (i == 1) {
+                game.backPressed();  // the back key is the cross
+                player.wait(0.1f);
+            } else if (i == 2) {
+                player.tap(player.middle() - 100.0f, 824.0f);
+                CHECK(game.save_.adsUntil.count("") == 1);
+                player.picture("96-ad-rest");
+                player.tap(cross(player), 134.0f);
+            } else {
+                player.tap(cross(player), 134.0f);
+            }
+        }
+        player.wait(1.0f);
+        CHECK(game.popup() == Popup::kNone && game.adsDone_);
+        CHECK(game.adsNow().empty());
+        game.save_.adsUntil.erase("");
+        CHECK(game.adsNow().size() == 1);  // only the one of every start
+        // Nothing opens in a match or after it.
+        game.adsDone_ = false;
+        game.go(Screen::kMatchLoading);
+        player.wait(1.0f);
+        CHECK(game.adsDone_ && game.popup() != Popup::kAd);
+    }
+    CHECK(glGetError() == GL_NO_ERROR);
+}
+
 static void playHold(const std::string& assets, const std::string& folder) {
     using Screen = Game::Screen;
     using Popup = Game::Popup;
@@ -1520,6 +1636,10 @@ int main(int argc, char** argv) {
     if (argc > 3 && std::strcmp(argv[3], "hold") == 0) {
         playHold(argv[1], pictures);
         return finishTests("play_tests hold");
+    }
+    if (argc > 3 && std::strcmp(argv[3], "ads") == 0) {
+        playAds(argv[1], pictures);
+        return finishTests("play_tests ads");
     }
     if (argc > 4 && std::strcmp(argv[3], "data") == 0) {
         playData(argv[1], pictures, argv[4]);

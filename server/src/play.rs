@@ -189,6 +189,8 @@ pub fn cfg_message(s: &State) -> J {
         .with("boxes", c.list("boxes").iter().filter(|b| active(b, at)).map(|b| chest_message(s, b, at)).filter(|b| !b.list("prizes").is_empty()).collect::<Vec<_>>())
         .with("slides", c.list("slides").iter().filter(|b| active(b, at)).cloned().collect::<Vec<_>>())
         .with("appSlides", c.on("appSlides"))
+        .with("ads", c.list("ads").iter().filter(|b| active(b, at)).cloned().collect::<Vec<_>>())
+        .with("appAds", c.on("appAds"))
         .with("events", events)
         .with("packs", packs)
         .with("shop", shop)

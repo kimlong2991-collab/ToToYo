@@ -1,5 +1,18 @@
 # Changes
 
+## 0.39.0 (app and server)
+
+**Pictures of new skins when the game starts**
+
+- After the start, a card opens in the lobby with a new skin. It moves in 2D: it flies in, breathes, the wind goes through hair and clothes, light runs over it, and petals, stars, coins, fire or snow fall.
+- X closes it and shows the next one. The button opens the skin, the box or the wheel. "Do not show again today" stops all of them until tomorrow. It comes once after a start, never after a match.
+- **New page "Ads at the start" on the admin page.** Up to 5 ads. Own picture of the skin (a plain background is taken away), own background, or a skin of the game without any picture. Title, texts, button, color, five ways to come in, wind, what falls, an effect from the Effect studio, how often (every start, once a day, one time), from and until. The page shows the moving ad before it is saved.
+- All of it is data. After this version, a new ad needs no new app. Pictures need Publish, everything else is on the phones at once.
+- Without own ads, the game shows the newest clothes and the Khmer Dragon once a day. This can be turned off.
+- The zip also has the repair of `server/src/catalog.json` from phase40.
+
+**Changed files, app:** `game/ad_screen.cpp` (new), `game/{game,screens,save_data,account,lucky_boxes,backdrop}.*`, `scenes/thumbnails.*`, `render/ui_renderer.*`, `CMakeLists.txt`, `tests/play_tests.cpp`, `app/build.gradle.kts`. **Server:** `web/ads.js` (new), `web/{app.js,index.html,style.css}`, `src/{admin,play,state}.rs`, `test/play.mjs`, `Cargo.toml`.
+
 ## 0.38.0 (app and server)
 
 The zip phase40 is phase39 with one repair: the item list `server/src/catalog.json` has the order that the test on GitHub wants.

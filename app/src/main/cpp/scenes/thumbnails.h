@@ -39,6 +39,14 @@ public:
     void arrived(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save, const std::string& model);
     void showCharms(SceneRenderer& renderer, const GearModels& gear);
 
+    // One large picture of clothes (the whole hero) or of a weapon with a finish, for the pictures at the start.
+    // 0 if this cannot be shown so. The caller deletes it. The first row is at the bottom.
+    struct Poster {
+        GLuint picture = 0;
+        float shape = 1.0f;  // width by height
+    };
+    Poster poster(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const ModelOf& modelOf, SkinKind kind, std::size_t item, std::size_t finish) const;
+
     // Fills the square with the picture. design and level are for backpacks only.
     void draw(UiRenderer& ui, Rect square, Loot loot, float opacity = 1.0f) const;
     void drawGun(UiRenderer& ui, Rect square, int gun, float opacity = 1.0f) const;

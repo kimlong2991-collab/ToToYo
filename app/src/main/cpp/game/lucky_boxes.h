@@ -24,6 +24,9 @@ void luckyBox(UiRenderer& draw, SpinStyle::Box kind, float x, float y, float siz
 // strong: 0 to 3, the quality of this prize.
 void boxShow(UiRenderer& draw, const SpinStyle& style, Color own, Color light, int strong, float time, float width, float high, BoxArt art = {});
 
+// Petals, stars, coins, fire and snow in the whole picture: the layers of SpinStyle.
+void rain(UiRenderer& draw, unsigned layers, Color color, float time, float width, float high, float opacity);
+
 // What still flies around behind the prize. since: seconds after the flash began.
 void boxAfter(UiRenderer& draw, const SpinStyle& style, Color own, Color light, int strong, float since, float width, float high);
 

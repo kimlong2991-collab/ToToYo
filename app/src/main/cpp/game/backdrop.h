@@ -23,6 +23,7 @@ public:
     void setFocus(float x, float y) { focusX_ = x; focusY_ = y; }
     bool ready() const { return texture_ != 0; }
     GLuint texture() const { return texture_; }
+    float shape() const { return shape_; }  // width by height
 
     // Covers the whole width and height. The camera moves in very slowly.
     void draw(UiRenderer& ui, float width, float height, float seconds) const;

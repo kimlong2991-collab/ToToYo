@@ -256,6 +256,8 @@ fn chest(id: &str, name: &str, color: &str, one: i64, money: &str, prizes: Vec<J
 
 /// More do not fit on the screen of the game.
 pub const MOST_BOXES: usize = 10;
+/// Pictures that open one after the other when the game starts.
+pub const MOST_ADS: usize = 5;
 
 /// Effects of the game data, see content/effects. A phone without one shows the box without it.
 fn styled(b: J, kind: &str, open: &str, back: &str, win: &str) -> J {
@@ -338,6 +340,8 @@ pub fn usual_cfg() -> J {
         )
         .with("boxes", usual_boxes())
         .with("newBoxes", 1)
+        .with("ads", Vec::new())
+        .with("appAds", true)
         .with("slides", Vec::new())
         .with("appSlides", true)
 }

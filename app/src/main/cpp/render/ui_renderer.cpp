@@ -311,6 +311,12 @@ void UiRenderer::picture(Rect rect, float u0, float v0, float u1, float v1, Colo
          corner(rect.right(), rect.bottom(), u1, v1), corner(rect.x, rect.bottom(), u0, v1)});
 }
 
+void UiRenderer::picture(const Point2 (&corners)[4], const Point2 (&uvs)[4], Color color) {
+    const float k = pixelsPerUnit_;
+    const auto corner = [&](int i) { return Vertex{corners[i].x * k, corners[i].y * k, uvs[i].x, uvs[i].y, color, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, kPictureMode}; };
+    add({corner(0), corner(1), corner(2), corner(3)});
+}
+
 void UiRenderer::art(Art art, float centerX, float centerY, float size, float opacity) {
     if (art_ == 0) {
         return;

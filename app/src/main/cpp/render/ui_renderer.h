@@ -78,6 +78,8 @@ public:
     void setPicture(GLuint texture);
     // u and v go from 0 to 1. A see-through color makes the picture see-through too.
     void picture(Rect rect, float u0, float v0, float u1, float v1, Color color = {});
+    // The same with four free corners, for pictures that bend and turn.
+    void picture(const Point2 (&corners)[4], const Point2 (&uvs)[4], Color color = {});
     // Until unclip nothing is drawn outside of the rect.
     void clip(Rect rect);
     void unclip();

@@ -56,7 +56,7 @@ public:
     enum class Screen { kLoading, kTitle, kLobby, kMatchLoading, kMatch };
     enum class Popup { kNone, kSettings, kCredits, kGameData, kGift, kPause, kMap, kBag, kOut, kLucky, kControls, kArmory,
                        kRank, kRankUp, kSeasonEnd, kShop,
-                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit, kAppUpdate, kHold };
+                       kAccount, kFriends, kEvents, kChat, kSense, kNotice, kQuit, kAppUpdate, kHold, kAd };
     Screen screen() const { return screen_; }
     Popup popup() const { return popup_; }
     const SaveData& save() const { return save_; }
@@ -221,6 +221,29 @@ private:
     // Which weapon the hero holds on the home screen, in hold_screen.cpp.
     void drawHold(Ui& ui);
     void holdAtHome(int gun);
+    // The pictures that open by themselves when the game starts, in ad_screen.cpp. The server sends them.
+    struct Ad {
+        std::string id, small, title, text, button, go;
+        std::string picture, figure;  // of the download: one that fills the card, and one without background
+        std::string item, effect;
+        std::string motion = "rise";  // rise, zoom, flip, slide, drop
+        Color light = colors::kGold;
+        unsigned layers = 0;
+        float wind = 0.5f;
+        int64_t rest = 0;  // days until it comes again after it was seen. 0: at every start
+    };
+    std::vector<Ad> adsNow() const;
+    void stepAds(float stepSeconds);
+    void drawAd(Ui& ui);
+    void drawFigure(UiRenderer& draw, GLuint picture, bool turned, Rect place, const Ad& ad, float time, float opacity) const;
+    void nextAd();
+    void dropPoster();
+    std::vector<Ad> ads_;
+    std::size_t ad_ = 0;
+    float adTime_ = -1.0f;   // since it is seen. Less than 0: it is being made
+    float adWait_ = 0.0f;
+    bool adsDone_ = false;   // only once after each start
+    Thumbnails::Poster poster_;
     // A picture of the download. 0 until it is read, or if there is none.
     GLuint pictureNamed(const std::string& name);
     BoxArt boxArt(const SpinStyle& style);

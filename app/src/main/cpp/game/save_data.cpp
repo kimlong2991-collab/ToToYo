@@ -234,6 +234,9 @@ std::string SaveData::toText() const {
         << "seasonKills=" << seasonKills << "\n"
         << "map=" << map << "\n"
         << "offered=" << offered << "\n";
+    for (const auto& [id, day] : adsUntil) {
+        out << "ad=" << id << ":" << day << "\n";
+    }
     out << controls.toText();
     for (const auto& [number, best] : past) {
         out << "past=" << number << ":" << best << "\n";
@@ -286,6 +289,13 @@ SaveData SaveData::fromText(const std::string& text) {
         if (key == "map") {
             // An island that is not there any more is replaced when a match begins.
             save.map = value.substr(0, 24);
+            continue;
+        }
+        if (key == "ad") {
+            const std::size_t colon = value.rfind(':');
+            if (colon != std::string::npos && colon <= 24 && save.adsUntil.size() < 40) {
+                save.adsUntil[value.substr(0, colon)] = std::strtoll(value.c_str() + colon + 1, nullptr, 10);
+            }
             continue;
         }
         if (key == "charm") {

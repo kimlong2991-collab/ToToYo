@@ -286,6 +286,34 @@ bool Thumbnails::buildSome(SceneRenderer& renderer, const ModelOf& modelOf) {
     return false;
 }
 
+Thumbnails::Poster Thumbnails::poster(SceneRenderer& renderer, const GearModels& gear, const VehicleModels& vehicles, const ModelOf& modelOf, SkinKind kind, std::size_t item,
+                                      std::size_t finish) const {
+    Sheet sheet;
+    if (kind == SkinKind::kOutfit) {
+        makeSheet(&sheet, little_ ? 540 : 810, little_ ? 720 : 1080, 1, 1);
+        Hero hero;
+        hero.build(kOutfits[item], kBlades[0]);
+        hero.useModel(modelOf(kOutfits[item]));
+        Skins skins;
+        const std::size_t dress = finish > 0 ? finish : kOutfits[item].dress != nullptr ? kFinishes.find(kOutfits[item].dress) : 0;
+        skins.outfit = dress > 0 && dress < kFinishes.size() ? &kFinishes[dress] : nullptr;
+        HeroPose pose;
+        pose.bladeInHand = true;
+        render(renderer, sheet, 0, {{0.0f, 1.0f, 0.0f}, 1.12f, 0.30f, 0.0f}, [&](const Mat4& place) { hero.draw(renderer, place, pose, nullptr, &skins); });
+        hero.destroy();
+        return {sheet.picture, 0.75f};
+    }
+    if (kind != SkinKind::kGun && kind != SkinKind::kRide) {
+        return {};
+    }
+    makeSheet(&sheet, little_ ? 768 : 1200, little_ ? 432 : 675, 1, 1);
+    const std::size_t shown = kind == SkinKind::kGun ? static_cast<std::size_t>(GearModels::shownOn(finish > 0 ? &kFinishes[finish] : nullptr)) : item;
+    Look look = lookOf(kind, shown);
+    look.size *= kind == SkinKind::kGun ? 0.64f : 1.0f;
+    render(renderer, sheet, 0, look, [&](const Mat4& place) { model(renderer, gear, vehicles, kind, shown, finish > 0 ? &kFinishes[finish] : nullptr, place); });
+    return {sheet.picture, 16.0f / 9.0f};
+}
+
 void Thumbnails::paint(SceneRenderer& renderer, const Sheet& sheet, int place, int id, const GearModels& gear, const VehicleModels& vehicles, const SaveData& save) const {
     const auto worn = [&](SkinKind kind, std::size_t item) {
         const std::size_t finish = save.finishOn(kind, item);

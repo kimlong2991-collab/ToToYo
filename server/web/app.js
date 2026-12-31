@@ -79,7 +79,7 @@ const SIGNS = {
   telegram: 'M21 4L3 11l6 2 2 6 3-4 5 4zM9 13l12-9-10 11',
   studio: 'M9 7l-5 5 5 5M15 7l5 5-5 5M13 4l-2 16', guard: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v5M12 16h.01',
   look: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z', server: 'M4 4h16v6H4zM4 14h16v6H4zM8 7h.01M8 17h.01M12 7h5M12 17h5',
-  zip: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', slides: 'M2 6h20v12H2zM6 14l3-3 3 3 2-2 4 4M8 21h8', pictures: 'M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01', maps: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', files: 'M3 5h7l2 3h9v11H3z', settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 19.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', log: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', menu: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', out: 'M10 4H4v16h6M9 12h12M17 8l4 4-4 4',
+  ads: 'M3 5h18v14H3zM8 9l1.2 2.6L12 12l-2 2 .4 3L8 15.5l-2.4 1.5.4-3-2-2 2.800-.4zM15 9h4M15 12.5h4M15 16h3', zip: 'M12 15V3M7 8l5-5 5 5M4 15v5h16v-5', slides: 'M2 6h20v12H2zM6 14l3-3 3 3 2-2 4 4M8 21h8', pictures: 'M4 4h16v16H4zM4 16l5-5 4 4 2-2 5 5M15.5 9h.01', maps: 'M9 4L3 6v14l6-2 6 2 6-2V4l-6 2zM9 4v14M15 6v14', files: 'M3 5h7l2 3h9v11H3z', settings: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 9.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM8 19.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z', log: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM9 12l2 2 4-4', menu: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z', out: 'M10 4H4v16h6M9 12h12M17 8l4 4-4 4',
 };
 const NS = 'http://www.w3.org/2000/svg';
 function sign(name) { const s = document.createElementNS(NS, 'svg'), p = document.createElementNS(NS, 'path'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('class', 'sign'); s.setAttribute('aria-hidden', 'true'); p.setAttribute('d', SIGNS[name] || SIGNS.menu); s.append(p); return s; }
@@ -88,7 +88,7 @@ function sign(name) { const s = document.createElementNS(NS, 'svg'), p = documen
 const GROUPS = [
   ['', { dashboard: ['Home', 'home'] }],
   ['Players', { players: ['Players', 'players'], orders: ['Top-up orders', 'orders'], packs: ['Diamond packs', 'packs'] }],
-  ['Look of the game', { slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], guns: ['Gun maker', 'guns'], studio: ['Effect studio', 'studio'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
+  ['Look of the game', { ads: ['Ads at the start', 'ads'], slides: ['Slides', 'slides'], pictures: ['Loading picture', 'pictures'], look: ['Look in 3D', 'look'], maker: ['Skin maker', 'maker'], guns: ['Gun maker', 'guns'], studio: ['Effect studio', 'studio'], zip: ['Upload a zip', 'zip'], skins: ['Skins & items', 'skins'], maps: ['Maps', 'maps'] }],
   ['Luck and shop', { wheel: ['Lucky wheel', 'wheel'], boxes: ['Lucky boxes', 'boxes'], lucky: ['Lucky draw', 'lucky'], shop: ['Shop prices', 'shop'] }],
   ['Time', { events: ['Events', 'events'], seasons: ['Seasons', 'seasons'] }],
   ['Server', { apk: ['App update', 'phone'], guard: ['Anti-cheat', 'guard'], vps: ['CPU, RAM, disk', 'server'], files: ['Files & update', 'files'], settings: ['Settings', 'settings'], log: ['Logins & log', 'log'] }],
@@ -97,7 +97,7 @@ const PAGES = Object.assign({ menu: ['Menu', 'menu'] }, ...GROUPS.map(g => g[1])
 // The bar at the bottom of a phone, and which pages belong to each of its signs.
 const BAR = [['dashboard', 'Home'], ['players', 'Players', 'orders', 'packs'], ['look', 'Skins', 'maker', 'guns', 'studio', 'zip', 'skins'], ['wheel', 'Lucky', 'boxes', 'lucky'], ['menu', 'More']];
 // Pages that belong together have the same row on top.
-const ROWS = [['look', 'maker', 'guns', 'studio', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['slides', 'pictures'], ['players', 'orders', 'packs']];
+const ROWS = [['look', 'maker', 'guns', 'studio', 'zip', 'skins'], ['wheel', 'boxes', 'lucky'], ['ads', 'slides', 'pictures'], ['players', 'orders', 'packs']];
 let timer = 0;
 const brand = () => h('div.brand', {}, h('b', {}, 'ToToYo'), h('span', {}, 'Admin'));
 // Angkor at night: the one picture of this page.
@@ -197,7 +197,7 @@ pages.dashboard = async () => {
   };
   await show();
   timer = setInterval(() => show().catch(() => {}), 5000);
-  const quick = [['look', 'Look in 3D'], ['maker', 'New skin'], ['zip', 'Upload zip'], ['slides', 'Slides'], ['wheel', 'Wheel'], ['boxes', 'Boxes'], ['vps', 'Server'], ['pictures', 'Loading']];
+  const quick = [['look', 'Look in 3D'], ['maker', 'New skin'], ['zip', 'Upload zip'], ['ads', 'Ads'], ['slides', 'Slides'], ['wheel', 'Wheel'], ['boxes', 'Boxes'], ['vps', 'Server'], ['pictures', 'Loading']];
   return [h('div.hero', {}, towers(), h('h1', {}, 'ToToYo'), h('p', {}, 'Everything of your game, in your hand.')), h('div.quick', {}, quick.map(([k, t]) => h('a', { href: '#' + k }, sign(PAGES[k][1]), t))), place, h('div.card', {}, h('h2', {}, 'Message to all'), h('div.row', {}, say, h('button', { onclick: run(async () => { await api('say', { text: say.value }); say.value = ''; }, 'Sent') }, 'Send')))];
 };
 

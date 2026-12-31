@@ -201,6 +201,7 @@ void Game::releaseGpu() {
         return;
     }
     gunFile_ = {};
+    dropPoster();
     if (gpu_->sky != 0) {
         glDeleteTextures(1, &gpu_->sky);
     }
@@ -700,6 +701,10 @@ void Game::handleBack() {
             go(afterRank_);
         }
         typing_ = nullptr;
+        if (popup_ == Popup::kAd) {
+            nextAd();
+            return;
+        }
         popup_ = popup_ == Popup::kAppUpdate && appMust() ? Popup::kQuit
                  : popup_ == Popup::kSettings ? settingsBack_
                  : popup_ == Popup::kArmory   ? armoryBack_
@@ -727,6 +732,7 @@ void Game::step(float stepSeconds) {
     homeTime_ = screen_ == Screen::kLobby && wardrobe_ == Wardrobe::kClosed ? homeTime_ + stepSeconds : 0.0f;
     stepSeconds_ = stepSeconds;
     stepGunFiles();
+    stepAds(stepSeconds);
     speedTime_ += stepSeconds;
     toastLeft_ = std::max(0.0f, toastLeft_ - stepSeconds);
 

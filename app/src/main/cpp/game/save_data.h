@@ -59,6 +59,7 @@ struct SaveData {
     bool effects = true;
     bool showFps = true;                          // with the ping, at the bottom
     int64_t lastGiftDay = -1;
+    std::map<std::string, int64_t> adsUntil;  // pictures at the start that stay away until this day. "" is all of them
     std::map<std::string, std::size_t> skins;     // like "gun/1" to a place in kFinishes
     std::size_t charm = 0;                        // a place in kCharms
     int64_t lastFreeDraw = -1;

@@ -459,9 +459,6 @@ void beam(UiRenderer& draw, float x, float foot, float wide, Color color, float 
 
 }  // namespace
 
-namespace {
-
-// Small things that fall through the whole picture.
 void rain(UiRenderer& draw, unsigned layers, Color color, float time, float width, float high, float opacity) {
     constexpr unsigned kKinds[] = {SpinStyle::kPetals, SpinStyle::kStars, SpinStyle::kCoins, SpinStyle::kFire, SpinStyle::kSnow};
     for (int kind = 0; kind < 5; ++kind) {
@@ -508,8 +505,6 @@ void rain(UiRenderer& draw, unsigned layers, Color color, float time, float widt
         draw.setLight(false);
     }
 }
-
-}  // namespace
 
 void luckyBox(UiRenderer& draw, SpinStyle::Box kind, float x, float y, float size, Color color, float open, float seconds, BoxArt art) {
     if (art.closed != 0) {

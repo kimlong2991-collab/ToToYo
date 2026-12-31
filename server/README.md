@@ -50,6 +50,7 @@ No domain and no bank card is needed. The files are a Worker that has only files
 | Home | Players online, new accounts, matches, top-ups |
 | CPU, RAM, disk | What the VPS does: processor, memory, storage, bandwidth now, of each day and of the month, with lines of the last 24 hours |
 | Look in 3D | Clothes, skins, backpacks, blades and hair like in the game. Turn with one finger, larger with two. The same view is in the skin maker, in Skins & items, in the shop and at the zip upload |
+| Ads at the start | Moving pictures of new skins that open when the game starts. Up to 5, with own pictures or a skin of the game |
 | Slides, Loading picture | Pictures of the lobby and of the start. Any photo works, the page cuts it to size |
 | Skin maker | A skin from a picture or from colors and a pattern, with matching clothes, backpack, blade and hair |
 | Upload a zip | Pictures, GLB models and skin code (TXT or JSON) in one zip. The page sorts them, checks them and shows what it found |

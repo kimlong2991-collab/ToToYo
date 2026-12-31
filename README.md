@@ -3,7 +3,7 @@
 A 3D game for Android, and for iPhone and iPad. The game is C++17 with OpenGL ES 3.0. On Android it is built as `libtotoyo.so`, inside a thin
 Kotlin host that uses GameActivity. On iPhones a thin Objective-C++ host runs the same code.
 
-**Version 0.38.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
+**Version 0.39.0.** A match has 32 fighters: real players and bots, or you and 31 bots. Everybody meets on a waiting island with
 a shooting range, then flies to the main island and drops as a falling star. The safe zone gets
 smaller, and the last player or team wins. Bots look for weapons, hide, heal, stay in the zone and
 follow their team. Solo, duo and squad work.
@@ -17,7 +17,7 @@ Who is out can watch the friends. If they win, everybody of the team wins, and t
 
 **Friends.** Invite, delete and block, and a list of everybody from the last match, to add or block them. Blocked players cannot write, speak or ask.
 
-**No code needed.** The admin page is made for a phone. It has slides for the lobby, the loading picture, a lucky wheel, lucky boxes, a skin maker that takes
+**No code needed.** The admin page is made for a phone. It has moving ads of new skins at the start, slides for the lobby, the loading picture, a lucky wheel, lucky boxes, a skin maker that takes
 colors from any picture, an upload for zips that finds the place of pictures, 3D models and skin code by itself, a 3D view of all skins and clothes
 like in the game, and the CPU, RAM, storage and bandwidth of the VPS.
 

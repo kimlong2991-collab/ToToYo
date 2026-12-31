@@ -241,6 +241,10 @@ void Game::drawPopup(Ui& ui) {
         drawLucky(ui);
         return;
     }
+    if (popup_ == Popup::kAd) {
+        drawAd(ui);
+        return;
+    }
     if (popup_ == Popup::kHold) {
         drawHold(ui);
         return;
@@ -320,6 +324,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kChat:
         case Popup::kSense:
         case Popup::kHold:
+        case Popup::kAd:
         case Popup::kAppUpdate:
         case Popup::kControls: heading = ""; break;
         case Popup::kNotice: heading = "MESSAGE"; break;
@@ -419,6 +424,7 @@ void Game::drawPopup(Ui& ui) {
         case Popup::kChat:
         case Popup::kSense:
         case Popup::kHold:
+        case Popup::kAd:
         case Popup::kAppUpdate:
         case Popup::kControls: break;
         case Popup::kNotice:

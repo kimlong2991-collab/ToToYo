@@ -17,6 +17,7 @@ const STYLE: &str = include_str!("../web/style.css");
 const EFFECTS: &str = include_str!("../web/effects.js");
 const STUDIO: &str = include_str!("../web/studio.js");
 const GUNS: &str = include_str!("../web/gunmaker.js");
+const ADS: &str = include_str!("../web/ads.js");
 const VIEW: &str = include_str!("../web/show.js");
 
 pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
@@ -28,6 +29,7 @@ pub fn serve(shared: &Shared, r: &mut Request) -> io::Result<()> {
         ("GET", "/admin/effects.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, EFFECTS.as_bytes()),
         ("GET", "/admin/studio.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, STUDIO.as_bytes()),
         ("GET", "/admin/gunmaker.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, GUNS.as_bytes()),
+        ("GET", "/admin/ads.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, ADS.as_bytes()),
         ("GET", "/admin/show.js") => r.answer(200, "text/javascript; charset=utf-8", SAFE, VIEW.as_bytes()),
         ("GET", p) if p.starts_with("/admin/show/") => {
             // 3D models of the game. The name changes with what is inside, so a phone can keep them.
@@ -191,6 +193,11 @@ fn keep_cfg(s: &mut State) {
     let kept = s.cfg.clone();
     s.db.put("cfg", &kept);
 }
+/// Things that fly around, only the words that the app knows.
+fn known_layers(from: &J) -> Vec<J> {
+    ["rings", "dragons", "bolts", "beam", "petals", "stars", "coins", "fire", "snow"].iter().filter(|w| from.list("layers").iter().any(|j| j.as_str() == **w)).map(|w| J::from(*w)).collect()
+}
+
 /// The price and the prizes of the wheel or a box. The chance of a prize is its part of all weights.
 fn read_chest(s: &State, m: &J) -> Result<J, String> {
     let mut b = J::obj().with("on", true).with("from", 0).with("until", 0);
@@ -239,7 +246,7 @@ fn read_chest(s: &State, m: &J) -> Result<J, String> {
             look.set(k, name);
         }
     }
-    let layers: Vec<J> = ["rings", "dragons", "bolts", "beam", "petals", "stars", "coins", "fire", "snow"].iter().filter(|w| style.list("layers").iter().any(|j| j.as_str() == **w)).map(|w| J::from(*w)).collect();
+    let layers = known_layers(style);
     if !layers.is_empty() {
         look.set("layers", layers);
     }
@@ -552,6 +559,51 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
             s.cfg.set("boxes", list);
             keep_cfg(s);
             s.log(who, format!("{} box {}", if action == "box_save" { "saved" } else { "deleted" }, if m.has("name") { m.str("name") } else { m.str("id") }));
+        }
+        "ads" => return Ok(J::obj().with("list", s.cfg.get("ads").clone()).with("app", s.cfg.on("appAds")).with("now", at)),
+        "ads_save" => {
+            let mut list: Vec<J> = Vec::new();
+            for x in m.list("list").iter().take(MOST_ADS) {
+                let mut b = J::obj().with("on", true).with("from", 0).with("until", 0);
+                take(x, &["on", "from", "until"], &mut b);
+                for k in ["picture", "figure"] {
+                    let name = x.str(k);
+                    if !name.is_empty() && s.content.read(name).is_none() {
+                        return Err("A picture of the ad is not there".into());
+                    }
+                    b.set(k, name);
+                }
+                for (k, most) in [("title", 28), ("small", 24), ("text", 40), ("button", 14), ("go", 40)] {
+                    b.set(k, content::one_line(x.str(k), most));
+                }
+                let effect = x.str("effect");
+                if !effect.is_empty() && s.content.read(&format!("effects/{}.txt", effect)).is_none() {
+                    return Err(format!("There is no effect {}", content::one_line(effect, 30)));
+                }
+                let item = if s.items.contains_key(x.str("item")) { x.str("item") } else { "" };
+                if b.str("picture").is_empty() && b.str("figure").is_empty() && item.is_empty() {
+                    return Err("An ad needs a picture or a skin".into());
+                }
+                let one_of = |k: &str, words: &[&str]| words.iter().find(|w| **w == x.str(k)).unwrap_or(&words[0]).to_string();
+                // Phones remember by this name which ad they have seen.
+                let known = x.str("id");
+                let id = if !known.is_empty() && known.len() <= 20 && known.chars().all(|c| c.is_ascii_alphanumeric()) && !list.iter().any(|o| o.str("id") == known) { known.to_string() } else { format!("a{}n{}", at, list.len()) };
+                let wind = if let J::Num(n) = x.get("wind") { *n } else { 0.5 };
+                list.push(
+                    b.with("id", id)
+                        .with("effect", effect)
+                        .with("item", item)
+                        .with("motion", one_of("motion", &["rise", "zoom", "flip", "slide", "drop"]))
+                        .with("every", one_of("every", &["day", "start", "once"]))
+                        .with("layers", known_layers(x))
+                        .with("wind", if wind.is_finite() { wind.max(0.0).min(1.0) } else { 0.5 })
+                        .with("color", color(x.str("color"))),
+                );
+            }
+            s.cfg.set("ads", list);
+            s.cfg.set("appAds", m.on("app"));
+            keep_cfg(s);
+            s.log(who, "changed the ads at the start".into());
         }
         "slides" => return Ok(J::obj().with("list", s.cfg.get("slides").clone()).with("app", s.cfg.on("appSlides")).with("now", at)),
         "slides_save" => {
