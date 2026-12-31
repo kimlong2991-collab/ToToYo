@@ -170,6 +170,7 @@ pub fn cfg_message(s: &State) -> J {
         .collect::<Vec<_>>();
     let season = rank::season_on(c.list("seasons"), today);
     message("cfg")
+        .with("full", crate::watch::full())
         .with("tz", c.int("tz"))
         .with("today", today)
         .with("maintenance", c.on("maintenance"))
@@ -226,6 +227,14 @@ fn new_token(s: &mut State, id: u32) -> String {
     token
 }
 
+const FULL: &str = "Server is full. Please wait a moment.";
+
+/// Old apps know "login" and stop waiting. "full" shows the text, and new apps try again by themselves.
+fn say_full(s: &State, link: u64) {
+    s.send_link(link, &no(FULL).with("for", "login"));
+    s.send_link(link, &no(FULL).with("for", "full"));
+}
+
 /// The player is in. Another phone with the same account has to leave.
 fn enter(s: &mut State, link: u64, id: u32, token: Option<String>) {
     let at = now();
@@ -250,6 +259,11 @@ fn enter(s: &mut State, link: u64, id: u32, token: Option<String>) {
         if s.may("app", &id.to_string(), 1, DAY) && guard::note(s, m) {
             return;
         }
+    }
+    // Who is playing stays, and who lost the line a moment ago may come back.
+    let back = s.online.contains_key(&id) || s.users.get(&id).map_or(false, |u| at - u.seen < 120_000);
+    if crate::watch::full() && !back {
+        return say_full(s, link);
     }
     if s.cfg.on("maintenance") {
         s.send_link(link, &no("The server is under maintenance. Please come back later."));
@@ -504,6 +518,9 @@ fn own_look(s: &State, id: u32, look: &str) -> String {
 
 /// Looks for a match. The leader brings the whole party.
 fn find_match(s: &mut State, me: u32, m: &J) -> Result<Option<J>, String> {
+    if crate::watch::full() {
+        return Err(FULL.into());
+    }
     let (team, map, key) = room::wish(m).ok_or("Please update the game to play with others.")?;
     let mut group = vec![me];
     if let Some(p) = s.party_of.get(&me).and_then(|p| s.parties.get(p)) {
@@ -912,6 +929,9 @@ fn login(shared: &Shared, link: u64, ip: &str, m: &J) {
         return refuse(&s, "Too many tries. Wait some minutes.");
     }
     if fresh {
+        if crate::watch::full() {
+            return say_full(&s, link);
+        }
         if !s.cfg.on("register") {
             return refuse(&s, "New accounts are closed right now.");
         }

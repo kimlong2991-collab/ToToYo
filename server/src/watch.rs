@@ -4,6 +4,7 @@ use crate::state::{now, DAY};
 use std::collections::VecDeque;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -158,6 +159,9 @@ pub fn run(data: PathBuf) {
     let book = data.join("traffic.txt");
     *locked() = Some(Watch { days: days_from(&fs::read_to_string(&book).unwrap_or_default()), ..Watch::default() });
     let mut turn = 0u64;
+    let limits = [limit("TOTOYO_FULL_CPU", 90.0), limit("TOTOYO_FULL_RAM", 90.0), limit("TOTOYO_FULL_DISK", 95.0)];
+    // A short peak of the processor is not a full server: about the last 20 seconds count.
+    let mut busy = 0.0;
     loop {
         // The slow things first, without holding anybody up.
         let minute = turn % (60 / EVERY) == 0;
@@ -165,6 +169,7 @@ pub fn run(data: PathBuf) {
         let (stat, dev) = (read("/proc/stat"), read("/proc/net/dev"));
         let (all, free, _, _) = memory();
         let mut text = None;
+        let mut used = None;
         if let Some(w) = locked().as_mut() {
             w.sample(&stat, &dev);
             if let Some((disk, files)) = slow {
@@ -172,6 +177,16 @@ pub fn run(data: PathBuf) {
                 w.own_files = files;
                 w.close_minute((all - free) as f64 / all.max(1) as f64 * 100.0);
                 text = Some(w.days_text());
+            }
+            busy = busy * 0.8 + w.cpu * 0.2;
+            used = Some([busy, percent((all - free) as f64, all as f64), percent(w.disk.1 as f64, w.disk.0 as f64)]);
+        }
+        if let Some(used) = used {
+            let before = FULL.load(Ordering::Relaxed);
+            let after = judge(before, used, limits);
+            if after != before {
+                FULL.store(after, Ordering::Relaxed);
+                println!("Server {}: processor {:.0}%, memory {:.0}%, disk {:.0}%", if after != 0 { "FULL" } else { "has room again" }, used[0], used[1], used[2]);
             }
         }
         if let Some(text) = text {
@@ -182,6 +197,37 @@ pub fn run(data: PathBuf) {
         }
         turn += 1;
         std::thread::sleep(Duration::from_secs(EVERY));
+    }
+}
+
+/// Which parts of the VPS are near their end: 1 processor, 2 memory, 4 disk. 0: there is room.
+static FULL: AtomicU8 = AtomicU8::new(0);
+
+pub fn full() -> bool {
+    FULL.load(Ordering::Relaxed) != 0
+}
+
+/// Full from the limit on. There is room again only some percent below it, so that it does not go on and off all the
+/// time. A limit of 0 switches the check off.
+fn judge(before: u8, now: [f64; 3], limits: [f64; 3]) -> u8 {
+    const BACK: [f64; 3] = [15.0, 7.0, 2.0];
+    (0..3).fold(0u8, |bits, i| {
+        let was = before & (1 << i) != 0;
+        let from = if was { limits[i] - BACK[i] } else { limits[i] };
+        bits | if limits[i] > 0.0 && now[i] >= from { 1 << i } else { 0 }
+    })
+}
+
+/// TOTOYO_FULL_CPU, TOTOYO_FULL_RAM and TOTOYO_FULL_DISK: percent.
+fn limit(name: &str, usual: f64) -> f64 {
+    std::env::var(name).ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(usual)
+}
+
+fn percent(used: f64, all: f64) -> f64 {
+    if all > 0.0 {
+        used / all * 100.0
+    } else {
+        0.0
     }
 }
 
@@ -213,7 +259,8 @@ pub fn report(whole: bool) -> J {
         .with("disk", w.disk.0 as f64)
         .with("diskUsed", w.disk.1 as f64)
         .with("files", w.own_files as f64)
-        .with("uptime", up.round());
+        .with("uptime", up.round())
+        .with("full", full());
     if !whole {
         return j;
     }
@@ -243,6 +290,16 @@ mod tests {
         assert_eq!(days_from(&w.days_text()), w.days);
         w.close_minute(25.0);
         assert_eq!((w.history.len(), w.history[0][1], w.history[0][2]), (1, 25.0, 25.0));
+    }
+
+    #[test]
+    fn full_server() {
+        let limits = [90.0, 90.0, 95.0];
+        assert_eq!(judge(0, [89.0, 50.0, 50.0], limits), 0);
+        assert_eq!(judge(0, [90.0, 95.0, 50.0], limits), 3);
+        assert_eq!(judge(3, [80.0, 80.0, 50.0], limits), 1);
+        assert_eq!(judge(1, [74.0, 50.0, 96.0], limits), 4);
+        assert_eq!(judge(0, [100.0, 100.0, 100.0], [0.0, 0.0, 0.0]), 0);
     }
 
     #[test]

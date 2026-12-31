@@ -124,7 +124,7 @@ void Game::drawTitle(Ui& ui) {
     const Rect info{middle - 250.0f, 520.0f, 500.0f, 66.0f};
     ui.glass(info);
     ui.draw().icon(Icon::kTeam, info.x + 52.0f, info.centerY(), 40.0f, colors::kWhite);
-    ui.label(online_.exists() ? "BATTLE ROYALE" : "OFFLINE MATCH", info.x + 92.0f, info.centerY(), 28.0f);
+    ui.label(online_.serverFull() && !account() ? "SERVER FULL" : online_.exists() ? "BATTLE ROYALE" : "OFFLINE MATCH", info.x + 92.0f, info.centerY(), 28.0f);
     drawCrowd(ui, info.right() - 30.0f, info.centerY(), 27.0f);
     if (online_.exists()) {
         const Rect who{ui.right() - 420.0f, 640.0f, 420.0f, 56.0f};

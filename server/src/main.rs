@@ -140,18 +140,6 @@ fn play_socket(shared: &Shared, mut request: Request) -> io::Result<()> {
 
 /// Skins and maps for the app. A download that stopped can go on.
 fn send_file(shared: &Shared, request: &mut Request, name: &str) -> io::Result<()> {
-    // Cloudflare is nearer and has more room. A phone that comes back for the same file could not get it there, and one
-    // that wants to go on in the middle of a file gets the rest from here.
-    if request.header("range").is_empty() {
-        let ip = request.ip.clone();
-        let mut s = locked(shared);
-        if let Some(there) = s.content.cloud_address(name) {
-            if s.may("file", &format!("{} {}", ip, name.get(..12).unwrap_or("")), 2, 600_000) {
-                drop(s);
-                return request.answer(302, "text/plain", &format!("Location: {}\r\nCache-Control: no-store\r\n", there), b"");
-            }
-        }
-    }
     let path = locked(shared).content.file(name);
     send(request, path, "application/octet-stream", "Cache-Control: public, max-age=31536000, immutable\r\n")
 }

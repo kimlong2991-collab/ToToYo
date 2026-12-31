@@ -1,5 +1,10 @@
 # Changes
 
+## 0.41.0 (app and server)
+
+- Server full: the server watches processor, memory and disk of the VPS. Near the limit (90%, 90%, 95%) it lets no new players and no new matches in, until there is room again. Who is playing stays.
+- The loading screen says that the server is full, and the app logs in by itself when there is room.
+
 ## 0.40.3 (app)
 
 - Wardrobe BLADE: shows only the blade again, without the hero.

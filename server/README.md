@@ -26,21 +26,6 @@ others. Otherwise Caddy is installed. Both get a free certificate.
                                                  # players: the last 14, content.tar: skins and maps)
     bash /opt/totoyo/install.sh remove           # removes the program, keeps the players
 
-## Game files on Cloudflare (free plan)
-
-Skins, maps, pictures and sounds can come from Cloudflare instead of the VPS. Accounts, the admin page, matches and voice stay on the VPS.
-No domain and no bank card is needed. The files are a Worker that has only files, with the address `totoyo-files.NAME.workers.dev`.
-
-    bash /opt/totoyo/install.sh cloudflare         # asks for a token (Cloudflare > My Profile > API Tokens > "Edit Cloudflare Workers")
-    bash /opt/totoyo/install.sh cloudflare-status
-    bash /opt/totoyo/install.sh cloudflare-off     # everything from the VPS again
-
-- After **Publish** new files are sent by themselves. Until they are checked there, phones get them from the VPS.
-- The phone asks the VPS for a file and is sent on to Cloudflare. If that does not work for it, it gets the file from the VPS. No new app is needed.
-- Files over 25 MB stay on the VPS, that is the limit of Cloudflare.
-- The token is only in `/opt/totoyo/cloudflare/token.json`. Only root can read it, the game server can not, and it is in no backup.
-- `python3 test/cloudflare_test.py` checks the program against a pretended Cloudflare.
-
 ## Admin page
 
 `https://YOUR-DOMAIN/admin`

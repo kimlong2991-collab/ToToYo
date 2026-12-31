@@ -1,7 +1,7 @@
 //! Skins, maps and pictures that the app downloads. The admin edits a folder and publishes it as a new update.
 use crate::crypt;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -17,33 +17,6 @@ pub struct Content {
     published: PathBuf,
     /// Checksums of files that did not change since: size, time, sum.
     sums: RefCell<HashMap<PathBuf, (u64, SystemTime, String)>>,
-    /// Which files are on Cloudflare too. cloudflare.py writes it after it has checked them.
-    cloud_file: Option<PathBuf>,
-    cloud: RefCell<Cloud>,
-}
-
-#[derive(Default, Clone)]
-pub struct Cloud {
-    read: Option<SystemTime>,
-    pub url: String,
-    pub error: String,
-    pub files: HashSet<String>,
-}
-impl Cloud {
-    fn parse(text: &str) -> Cloud {
-        let mut c = Cloud::default();
-        for line in text.lines() {
-            match line.split_once('=') {
-                Some(("url", v)) if v.starts_with("https://") && v.bytes().all(|b| b.is_ascii_alphanumeric() || b":/.-".contains(&b)) => c.url = v.to_string(),
-                Some(("error", v)) => c.error = one_line(v, 200),
-                Some(("file", v)) if v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()) => {
-                    c.files.insert(v.to_string());
-                }
-                _ => {}
-            }
-        }
-        c
-    }
 }
 
 pub struct Entry {
@@ -127,7 +100,7 @@ pub fn one_line(text: &str, most: usize) -> String {
 
 impl Content {
     pub fn open(data: &Path) -> io::Result<Content> {
-        let c = Content { folder: data.join("content"), published: data.join("published"), sums: RefCell::new(HashMap::new()), cloud_file: std::env::var_os("TOTOYO_CLOUD").map(PathBuf::from), cloud: RefCell::default() };
+        let c = Content { folder: data.join("content"), published: data.join("published"), sums: RefCell::new(HashMap::new()) };
         fs::create_dir_all(&c.folder)?;
         fs::create_dir_all(&c.published)?;
         Ok(c)
@@ -146,26 +119,6 @@ impl Content {
         let sum = crypt::hex(&crypt::sha256(&fs::read(path)?));
         self.sums.borrow_mut().insert(path.to_path_buf(), (size, time, sum.clone()));
         Ok(sum)
-    }
-    /// Looks at the file again when it has changed. Without it, everything comes from here.
-    pub fn cloud(&self) -> std::cell::Ref<'_, Cloud> {
-        let time = self.cloud_file.as_ref().and_then(|f| fs::metadata(f).and_then(|m| m.modified()).ok());
-        if self.cloud.borrow().read != time {
-            let text = self.cloud_file.as_ref().and_then(|f| fs::read_to_string(f).ok()).unwrap_or_default();
-            let mut new = if time.is_some() { Cloud::parse(&text) } else { Cloud::default() };
-            new.read = time;
-            *self.cloud.borrow_mut() = new;
-        }
-        self.cloud.borrow()
-    }
-    /// The address of a published file on Cloudflare.
-    pub fn cloud_address(&self, name: &str) -> Option<String> {
-        let cloud = self.cloud();
-        let sum = name.strip_suffix(".bin")?;
-        if cloud.url.is_empty() || !cloud.files.contains(sum) {
-            return None;
-        }
-        Some(format!("{}/{}", cloud.url, name))
     }
     pub fn read(&self, name: &str) -> Option<Vec<u8>> {
         if good_name(name) {

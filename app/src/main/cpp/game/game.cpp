@@ -1110,7 +1110,11 @@ void Game::frame(float stepSeconds, const ScreenSize& screen,
                 drawFirstDownload(ui);
                 break;
             }
-            drawLoading(ui, cannotLoad_.empty() ? "Loading..." : cannotLoad_, loadShown_);
+            drawLoading(ui,
+                        !cannotLoad_.empty() ? std::string_view(cannotLoad_)
+                        : online_.serverFull() ? std::string_view("Server is full. Please wait...")
+                                               : std::string_view("Loading..."),
+                        loadShown_);
             break;
         case Screen::kTitle: drawTitle(ui); break;
         case Screen::kLobby: drawLobby(ui); break;

@@ -44,6 +44,8 @@ public:
     // This phone knows the account and is on its way in.
     bool knowsMe() const { return !token_.empty(); }
     bool waiting() const { return waiting_; }
+    // The server has no room for more players now.
+    bool serverFull() const { return connected() && cfg_["full"].yes(); }
 
     const Json& cfg() const { return cfg_; }
     const Json& me() const { return me_; }
@@ -98,6 +100,8 @@ private:
     bool open_ = false;
     bool in_ = false;
     bool waiting_ = false;
+    bool turnedAway_ = false;  // the server was full: asks again when there is room
+    float awayTime_ = 0.0f;
     void newLine();
     void resume();
     void sayWhoWeAre();

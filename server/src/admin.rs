@@ -668,11 +668,7 @@ fn act(shared: &Shared, r: &Request, who: &str, action: &str, m: &J) -> Result<J
         "files" => {
             let list = s.content.files().into_iter().map(|(n, size)| J::obj().with("name", n).with("size", size)).collect::<Vec<_>>();
             let published = s.content.list().unwrap_or_default();
-            let cloud = s.content.cloud();
-            let all = published.lines().filter_map(|l| l.strip_prefix("file=")).filter_map(|l| l.get(..64)).collect::<Vec<_>>();
-            let there = all.iter().filter(|sum| cloud.files.contains(**sum)).count();
-            let about = J::obj().with("url", &cloud.url[..]).with("error", &cloud.error[..]).with("there", there as i64).with("all", all.len() as i64);
-            return Ok(J::obj().with("list", list).with("revision", s.content.revision()).with("cloud", about).with("published", published.clone()));
+            return Ok(J::obj().with("list", list).with("revision", s.content.revision()).with("published", published.clone()));
         }
         "file" => {
             let text = s.content.read(m.str("name")).and_then(|d| String::from_utf8(d).ok()).ok_or("This is no text file")?;

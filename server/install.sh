@@ -113,53 +113,6 @@ backup() {
   echo "Backup: $to"
 }
 
-# After every Publish the new files go to Cloudflare. The timer is for days when the net was away.
-cloud_units() {
-  cat > /etc/systemd/system/totoyo-cloudflare.service <<EOF
-[Unit]
-Description=Game files of ToToYo to Cloudflare
-After=network-online.target
-[Service]
-Type=oneshot
-Environment=TOTOYO_HOME=$HOME_DIR
-ExecStart=/usr/bin/python3 -I $HOME_DIR/cloudflare/cloudflare.py sync
-TimeoutStartSec=1800
-Nice=10
-ProtectSystem=strict
-ReadWritePaths=$HOME_DIR/cloudflare
-ProtectHome=yes
-PrivateTmp=yes
-PrivateDevices=yes
-NoNewPrivileges=yes
-RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-EOF
-  cat > /etc/systemd/system/totoyo-cloudflare.path <<EOF
-[Unit]
-Description=Watches the published update of ToToYo
-[Path]
-PathChanged=$DATA/published/content-1.txt
-[Install]
-WantedBy=multi-user.target
-EOF
-  cat > /etc/systemd/system/totoyo-cloudflare.timer <<EOF
-[Unit]
-Description=Game files of ToToYo to Cloudflare
-[Timer]
-OnBootSec=3min
-OnUnitInactiveSec=15min
-[Install]
-WantedBy=timers.target
-EOF
-  systemctl daemon-reload
-  systemctl enable totoyo-cloudflare.path totoyo-cloudflare.timer >/dev/null 2>&1
-  systemctl restart totoyo-cloudflare.path totoyo-cloudflare.timer
-}
-cloud_stop() {
-  systemctl disable --now totoyo-cloudflare.path totoyo-cloudflare.timer 2>/dev/null || true
-  rm -f /etc/systemd/system/totoyo-cloudflare.{service,path,timer}
-  systemctl daemon-reload
-}
-
 case "${1:-}" in
   "") sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1;;
   menu|status|login|telegram|password) [ -x "$HOME_DIR/totoyo-server" ] || die "The server is not installed yet.";;&
@@ -169,15 +122,7 @@ case "${1:-}" in
   telegram) telegram_again; exit 0;;
   password) echo "There are no admin passwords any more: the login goes through Telegram."; login_link; exit 0;;
   backup) backup; exit 0;;
-  cloudflare)
-    [ -f "$HOME_DIR/cloudflare/cloudflare.py" ] && grep -q TOTOYO_CLOUD "$UNIT" 2>/dev/null || die "Update the server first, with the newest ToToYo-server.zip."
-    command -v python3 >/dev/null || { apt-get update -q; apt-get install -y -q python3 ca-certificates; }
-    TOTOYO_HOME="$HOME_DIR" python3 -I "$HOME_DIR/cloudflare/cloudflare.py" setup || die "Cloudflare is not connected yet. The game goes on as before."
-    cloud_units; exit 0;;
-  cloudflare-off) cloud_stop; TOTOYO_HOME="$HOME_DIR" python3 -I "$HOME_DIR/cloudflare/cloudflare.py" off; exit 0;;
-  cloudflare-status) TOTOYO_HOME="$HOME_DIR" python3 -I "$HOME_DIR/cloudflare/cloudflare.py" status; exit 0;;
   remove)
-    cloud_stop; rm -f "$HOME_DIR/cloudflare/token.json" "$HOME_DIR/cloudflare/ready.txt"
     systemctl disable --now totoyo.service totoyo-backup.timer 2>/dev/null || true
     rm -f "$COMMAND" "$UNIT" /etc/systemd/system/totoyo-backup.{service,timer} /etc/nginx/sites-enabled/totoyo /etc/caddy/totoyo.caddy
     sed -i '\#^import /etc/caddy/totoyo.caddy#d' /etc/caddy/Caddyfile 2>/dev/null || true
@@ -213,8 +158,8 @@ if [ -n "$IP" ]; then
     echo "Open the DNS page of your domain and add:   type A,   name $DOMAIN,   value $IP"
     die "Nothing was changed. Do this first, wait some minutes, then run this again."
   elif [[ " $POINTS" != *" $IP "* ]]; then
-    # That is fine if a proxy like Cloudflare stands between.
-    if [ "$(curl -fsS --max-time 10 "https://$DOMAIN/health" 2>/dev/null)" != ok ] && ! curl -sI --max-time 10 "http://$DOMAIN/" 2>/dev/null | grep -qi '^server: *cloudflare'; then
+    # That is fine if a proxy stands between and the server already answers.
+    if [ "$(curl -fsS --max-time 10 "https://$DOMAIN/health" 2>/dev/null)" != ok ]; then
       say "$DOMAIN points to ${POINTS% }, not to this VPS ($IP)"
       die "Nothing was changed. Correct it on the DNS page of your domain: type A, value $IP. Then run this again."
     fi
@@ -242,8 +187,11 @@ sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1 > "$HOME_DIR/version.
 # The command  totoyo  shows the menu.
 printf '#!/bin/bash\n[ "$(id -u)" = 0 ] || exec sudo "$0" "$@"\nexport TOTOYO_HOME=%q\nexec bash %q "${@:-menu}"\n' "$HOME_DIR" "$HOME_DIR/install.sh" > "$COMMAND.new"
 chmod 755 "$COMMAND.new"; mv -f "$COMMAND.new" "$COMMAND"
-mkdir -p "$HOME_DIR/cloudflare"; chown root:root "$HOME_DIR/cloudflare"; chmod 755 "$HOME_DIR/cloudflare"
-install -m 644 cloudflare.py "$HOME_DIR/cloudflare/cloudflare.py"
+# Older versions could send the game files to another service. Its timers, program and token go away.
+systemctl disable --now totoyo-cloudflare.path totoyo-cloudflare.timer 2>/dev/null || true
+systemctl stop totoyo-cloudflare.service 2>/dev/null || true
+rm -f /etc/systemd/system/totoyo-cloudflare.{service,path,timer}
+rm -rf "$HOME_DIR/cloudflare"
 # The skins, maps and game data of this version. The server takes what is new and publishes it when it starts.
 # What the admin changed is never touched.
 if [ -d content ]; then
@@ -263,7 +211,6 @@ User=totoyo
 Group=totoyo
 Environment=TOTOYO_DATA=$DATA
 Environment=TOTOYO_LISTEN=127.0.0.1:$PORT
-Environment=TOTOYO_CLOUD=$HOME_DIR/cloudflare/ready.txt
 ExecStart=$HOME_DIR/totoyo-server run
 Restart=always
 RestartSec=1
@@ -309,7 +256,6 @@ systemctl daemon-reload
 systemctl enable totoyo.service totoyo-backup.timer >/dev/null 2>&1
 systemctl restart totoyo.service
 systemctl start totoyo-backup.timer
-if [ -f "$HOME_DIR/cloudflare/token.json" ]; then cloud_units; fi
 for _ in $(seq 20); do curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null 2>&1 && break; sleep 0.5; done
 curl -fsS "http://127.0.0.1:$PORT/health" >/dev/null || { journalctl -u totoyo -n 20 --no-pager; die "The server did not start, see above."; }
 

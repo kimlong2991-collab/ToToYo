@@ -79,7 +79,7 @@ bool Online::take(Json* message) {
 
 // Everything that belongs to one connection begins again.
 void Online::newLine() {
-    in_ = waiting_ = resumed_ = false;
+    in_ = waiting_ = resumed_ = turnedAway_ = false;
     party_.clear();
     nonce_.clear();
     openTime_ = clockTime_ = 0.0f;
@@ -118,6 +118,13 @@ void Online::step(float seconds) {
         openTime_ += seconds;
         if (!resumed_ && openTime_ > 1.5f) {
             resume();
+        }
+        if (turnedAway_) {
+            awayTime_ += seconds;
+            if (awayTime_ > 8.0f && !serverFull()) {
+                turnedAway_ = false;
+                resume();
+            }
         }
         clockTime_ += seconds;
         if (clockTime_ > 15.0f && in_) {
@@ -214,6 +221,10 @@ void Online::step(float seconds) {
         } else if (kind == "orders") {
             orders_ = m["list"].list();
             continue;
+        } else if (kind == "no" && m["for"].text() == "full") {
+            waiting_ = false;
+            turnedAway_ = true;
+            awayTime_ = 0.0f;
         } else if (kind == "no" && m["for"].text() == "login") {
             waiting_ = false;
         } else if (kind == "no" && !token_.empty() && (m["for"].text() == "session" || m["why"].text() == "Please log in first.")) {
