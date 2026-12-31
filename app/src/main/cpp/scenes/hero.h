@@ -41,7 +41,6 @@ struct HeroPose {
     float knee[2] = {0.0f, 0.0f};
     float ankle[2] = {0.0f, 0.0f};  // toes up is positive
     bool dancing = false;   // nothing is in the hands
-    bool chosenBlade = false;  // holds the blade of the wardrobe, not an own sword or staff
     float spin = 0.0f;      // the whole body turns around on the spot, for dances
     float roll = 0.0f;      // the whole body leans into a curve, to the right is positive
     float sideLean = 0.0f;  // only the upper body leans, to look around a corner
@@ -123,6 +122,8 @@ public:
     // gear is needed only when something is held or worn. inMatch: seen from some steps away, with lighter forms.
     void draw(SceneRenderer& renderer, const Mat4& place, const HeroPose& pose,
               const GearModels* gear = nullptr, const Skins* skins = nullptr, bool inMatch = false) const;
+    // The blade alone, without the hero.
+    void drawBlade(SceneRenderer& renderer, const Mat4& place, const Finish* finish) const;
     // Where the end of the barrel is in the world.
     static Vec3 muzzle(const Mat4& place, const HeroPose& pose);
 

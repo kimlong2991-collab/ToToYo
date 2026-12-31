@@ -889,6 +889,7 @@ void Game::drawWorld(float aspect) {
         // Some pages show one thing alone, without the hero.
         using Only = LobbyScene::Only;
         const Only only = wardrobe_ == Wardrobe::kGuns && gunOf(static_cast<int>(item_)).section == Section::kThrow ? Only::kThrow
+                          : wardrobe_ == Wardrobe::kBlades ? Only::kBlade
                           : wardrobe_ == Wardrobe::kRides ? Only::kRide
                           : wardrobe_ == Wardrobe::kDrops ? Only::kDrop
                                                           : Only::kHero;
@@ -905,6 +906,7 @@ void Game::drawWorld(float aspect) {
         }
         switch (only) {
             case Only::kThrow: goal.far = 2.7f; goal.high = 1.05f; goal.turn = 0.0f; break;
+            case Only::kBlade: goal.far = 3.3f; goal.high = 1.02f; goal.turn = 0.0f; break;
             case Only::kRide: goal.far = 7.0f; goal.high = 0.90f; goal.shift = -0.36f; break;
             case Only::kDrop: goal.far = 5.2f; goal.high = 1.20f; break;
             case Only::kHero: break;
@@ -939,7 +941,6 @@ void Game::drawWorld(float aspect) {
         view_.gun = wardrobe_ == Wardrobe::kGuns ? static_cast<int>(item_) : wardrobe_ == Wardrobe::kClosed ? save_.hold : 0;
         view_.ride = rides ? static_cast<int>(item_) : 0;
         view_.only = only;
-        view_.chosenBlade = wardrobe_ == Wardrobe::kBlades;
         view_.drop = kDrops[look.wornOn(Shelf::kDrop) % kDrops.size()].accent.toVec3();
         std::array<Skins, 3> theirs;
         for (std::size_t i = 0; i < theirs.size(); ++i) {

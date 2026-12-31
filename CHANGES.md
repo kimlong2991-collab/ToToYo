@@ -1,5 +1,9 @@
 # Changes
 
+## 0.40.3 (app)
+
+- Wardrobe BLADE: shows only the blade again, without the hero.
+
 ## 0.40.2 (app)
 
 - Backpacks, blades, turtle and clothes show their own colors again. The Khmer Dragon skin stays only on the AK-47.
