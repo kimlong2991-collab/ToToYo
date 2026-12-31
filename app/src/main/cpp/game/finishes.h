@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "core/color.h"
 #include "core/shelfful.h"
@@ -49,7 +50,7 @@ struct Finish {
     constexpr bool onlyDrawn() const { return dragon || body > 0 || drawOnly; }
 };
 
-constexpr std::array<Finish, 26> kFirstFinishes{{
+constexpr std::array<Finish, 32> kFirstFinishes{{
     {"plain", "Factory", Quality::kRare, 0, Pattern::kNone, {}, {}, {}, 1.0f, 0.0f},
     {"jungle", "Jungle Camo", Quality::kRare, 0, Pattern::kCamo, rgb(0x20281A), rgb(0x4C5A32), rgb(0x8A8458), 5.0f, 0.10f},
     {"desert", "Desert Camo", Quality::kRare, 200, Pattern::kCamo, rgb(0x5C4A34), rgb(0x9C8462), rgb(0xC9B48C), 5.0f, 0.10f},
@@ -76,9 +77,22 @@ constexpr std::array<Finish, 26> kFirstFinishes{{
     {"sunroyal", "Royal Sun", Quality::kMythic, 3000, Pattern::kScales, rgb(0x6A2C04), rgb(0xE8A41C), rgb(0xFFF2A8), 18.0f, 0.90f, false, 0, false, 320},
     {"voidnaga", "Void Naga", Quality::kMythic, 3000, Pattern::kGalaxy, rgb(0x0C0420), rgb(0x5A1CB4), rgb(0xE08CFF), 7.0f, 0.65f, false, 0, false, 320},
     {"khmerdragon", "Khmer Dragon Royal Angkor", Quality::kMythic, 6000, Pattern::kScales, rgb(0x0A1238), rgb(0xE0A030), rgb(0x2E9BFF), 24.0f, 0.90f, false, kFileBody},
+    // Simple two-color gun skins: only from the Lucky Draw and the Lucky Wheel.
+    {"duoredblack", "Red Black", Quality::kRare, 200, Pattern::kPaint, rgb(0x141416), rgb(0xC8202A), rgb(0xC8202A), 1.0f, 0.2f, false, 0, true},
+    {"duobluewhite", "Blue White", Quality::kRare, 200, Pattern::kPaint, rgb(0xEEF0F4), rgb(0x1E5AC8), rgb(0x1E5AC8), 1.0f, 0.2f, false, 0, true},
+    {"duogoldblack", "Gold Black", Quality::kRare, 200, Pattern::kPaint, rgb(0x141416), rgb(0xE0A030), rgb(0xE0A030), 1.0f, 0.2f, false, 0, true},
+    {"duogreenblack", "Green Black", Quality::kRare, 200, Pattern::kPaint, rgb(0x141416), rgb(0x2E8C46), rgb(0x2E8C46), 1.0f, 0.2f, false, 0, true},
+    {"duopinkwhite", "Pink White", Quality::kRare, 200, Pattern::kPaint, rgb(0xF4EEF0), rgb(0xE86AA0), rgb(0xE86AA0), 1.0f, 0.2f, false, 0, true},
+    {"duopurpleblack", "Purple Black", Quality::kRare, 200, Pattern::kPaint, rgb(0x141416), rgb(0x6A32B4), rgb(0x6A32B4), 1.0f, 0.2f, false, 0, true},
 }};
 // Downloads can add more, see game/content.h.
 inline Shelfful<Finish> kFinishes{kFirstFinishes};
+
+// Guns wear only the factory look, a two-color skin, or the royal Khmer dragon (AK-47 only, place 1).
+inline bool suitsGun(const Finish& finish, std::size_t gun) {
+    const std::string_view id(finish.id);
+    return id == "plain" || id.substr(0, 3) == "duo" || (id == "khmerdragon" && gun == 1);
+}
 
 struct QualityLook {
     const char* name;

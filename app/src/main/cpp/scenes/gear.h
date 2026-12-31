@@ -38,7 +38,7 @@ public:
     const Mesh& gunMagazine(int id) const { return magazines_[static_cast<std::size_t>(id)]; }
     // The same with a finish on it, which may bring another body.
     static int bodyOf(int id, const Finish* finish) {
-        if (finish == nullptr || finish->body == 0) {
+        if (finish == nullptr || finish->body == 0 || !suitsGun(*finish, static_cast<std::size_t>(id))) {
             return 0;
         }
         const Section section = gunOf(id).section;
@@ -68,7 +68,9 @@ public:
     const Mesh& gunBody(int id, const Finish* finish) const { return special(bodies_, specials_[1], id, finish); }
     const Mesh& gunMagazine(int id, const Finish* finish) const { return special(magazines_, specials_[2], id, finish); }
     // Another body has its own colors, so nothing is painted over it.
-    static const Finish* paintOf(int id, const Finish* finish) { return bodyOf(id, finish) > 0 ? nullptr : finish; }
+    static const Finish* paintOf(int id, const Finish* finish) {
+        return bodyOf(id, finish) > 0 || (finish != nullptr && !suitsGun(*finish, static_cast<std::size_t>(id))) ? nullptr : finish;
+    }
     static Vec3 muzzleOf(int id);
     // The dragon of light around a gun with such a finish. shot goes from 1 to 0 after a shot.
     static void dragon(SceneRenderer& renderer, int id, const Finish* finish, const Mat4& place, float shot = 0.0f);

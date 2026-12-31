@@ -271,12 +271,12 @@ fn styled(b: J, kind: &str, open: &str, back: &str, win: &str) -> J {
 }
 
 fn usual_boxes() -> Vec<J> {
-    let khmer = prizes(&[("diamonds", 25, 42), ("finish/bluelight", 0, 16), ("finish/goldlight", 0, 14), ("finish/gold", 0, 12), ("pack/royal", 0, 10), ("finish/khmerdragon", 0, 6)]);
-    let angkor = prizes(&[("coins", 200, 40), ("finish/jade", 0, 20), ("finish/gold", 0, 16), ("finish/angkor", 0, 14), ("diamonds", 15, 6), ("outfit/sunking", 0, 4)]);
-    let sakura = prizes(&[("coins", 150, 40), ("hair/rose", 0, 16), ("drop/sakura", 0, 16), ("finish/sakura", 0, 12), ("outfit/sakura", 0, 10), ("charm/lotus", 0, 6)]);
-    let dragon = prizes(&[("diamonds", 20, 40), ("finish/dragon", 0, 24), ("finish/lava", 0, 16), ("pack/royal", 0, 10), ("finish/redlight", 0, 6), ("finish/nagaak", 0, 4)]);
-    let moon = prizes(&[("coins", 150, 38), ("charm/lantern", 0, 18), ("finish/ocean", 0, 16), ("charm/moon", 0, 12), ("hair/silver", 0, 10), ("finish/lotusqbz", 0, 6)]);
-    let star = prizes(&[("diamonds", 15, 40), ("finish/circuit", 0, 18), ("finish/ice", 0, 16), ("finish/galaxy", 0, 12), ("hair/star", 0, 8), ("finish/bluelight", 0, 6)]);
+    let khmer = prizes(&[("diamonds", 25, 42), ("finish/duobluewhite", 0, 16), ("finish/duogoldblack", 0, 14), ("finish/duogreenblack", 0, 12), ("pack/royal", 0, 10), ("finish/khmerdragon", 0, 6)]);
+    let angkor = prizes(&[("coins", 200, 40), ("finish/duopinkwhite", 0, 20), ("finish/duopurpleblack", 0, 16), ("finish/duoredblack", 0, 14), ("diamonds", 15, 6), ("outfit/sunking", 0, 4)]);
+    let sakura = prizes(&[("coins", 150, 40), ("hair/rose", 0, 16), ("drop/sakura", 0, 16), ("finish/duobluewhite", 0, 12), ("outfit/sakura", 0, 10), ("charm/lotus", 0, 6)]);
+    let dragon = prizes(&[("diamonds", 20, 40), ("finish/duogoldblack", 0, 24), ("finish/duogreenblack", 0, 16), ("pack/royal", 0, 10), ("finish/duopinkwhite", 0, 6), ("finish/duopurpleblack", 0, 4)]);
+    let moon = prizes(&[("coins", 150, 38), ("charm/lantern", 0, 18), ("finish/duoredblack", 0, 16), ("charm/moon", 0, 12), ("hair/silver", 0, 10), ("finish/duobluewhite", 0, 6)]);
+    let star = prizes(&[("diamonds", 15, 40), ("finish/duogoldblack", 0, 18), ("finish/duogreenblack", 0, 16), ("finish/duopinkwhite", 0, 12), ("hair/star", 0, 8), ("finish/duopurpleblack", 0, 6)]);
     vec![
         styled(chest("khmerdragon", "Khmer Dragon Box", "#1e50e0", 90, "diamonds", khmer), "naga", "dragon", "thunder", "firework"),
         styled(chest("angkor", "Angkor Treasure", "#d08a2c", 600, "coins", angkor), "temple", "unlock", "", "mandala"),
@@ -335,7 +335,7 @@ pub fn usual_cfg() -> J {
             "wheel",
             J::obj().with("on", true).with("money", "coins").with("one", 200).with("free", true).with("from", 0).with("until", 0).with(
                 "prizes",
-                prizes(&[("coins", 50, 30), ("diamonds", 2, 16), ("coins", 150, 22), ("finish/sakura", 0, 6), ("coins", 100, 12), ("diamonds", 20, 3), ("hair/flame", 0, 8), ("finish/galaxy", 0, 3)]),
+                prizes(&[("coins", 50, 30), ("diamonds", 2, 16), ("coins", 150, 22), ("finish/duoredblack", 0, 6), ("coins", 100, 12), ("diamonds", 20, 3), ("hair/flame", 0, 8), ("finish/duobluewhite", 0, 3)]),
             ),
         )
         .with("boxes", usual_boxes())

@@ -161,7 +161,9 @@ void SaveData::finishEverywhere(std::size_t finish) {
     for (std::size_t k = 0; k < kSkinKinds; ++k) {
         const auto kind = static_cast<SkinKind>(k);
         for (std::size_t i = kind == SkinKind::kGun ? 1 : 0; i < itemsOf(kind) && kind != SkinKind::kOutfit; ++i) {
-            setFinish(kind, i, finish);
+            if (kind != SkinKind::kGun || finish >= kFinishes.size() || suitsGun(kFinishes[finish], i)) {
+                setFinish(kind, i, finish);
+            }
         }
     }
 }
@@ -174,6 +176,9 @@ Skins SaveData::skinsNow() const {
     };
     for (std::size_t i = 1; i < kGunCount; ++i) {
         now.guns[i] = on(SkinKind::kGun, i);
+        if (now.guns[i] != nullptr && !suitsGun(*now.guns[i], i)) {
+            now.guns[i] = nullptr;
+        }
     }
     now.outfit = on(SkinKind::kOutfit, wornOn(Shelf::kOutfit));
     if (now.outfit == nullptr && kOutfits[wornOn(Shelf::kOutfit)].dress != nullptr) {

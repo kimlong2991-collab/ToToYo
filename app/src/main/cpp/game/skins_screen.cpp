@@ -322,7 +322,7 @@ void Game::drawSkins(Ui& ui) {
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
             const Finish& f = kFinishes[i];
             const bool owned = save_.ownsFinish(i);
-            if ((filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || (!onlyMine_ && !f.closed))) {
+            if ((kind != SkinKind::kGun || suitsGun(f, item_)) && (filter_ == 0 || static_cast<int>(f.quality) == filter_ - 1) && (owned || (!onlyMine_ && !f.closed))) {
                 cards.push_back({i, f.name, f.quality, f.price, f.diamonds, owned, save_.finishOn(kind, item_) == i});
             }
         }

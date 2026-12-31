@@ -1,5 +1,11 @@
 # Changes
 
+## 0.40.0 (app and server)
+
+- Dragon AR is now AK-47. The royal Khmer dragon skin fits only the AK-47.
+- Scopes by the weapon list: AR up to x4, LMG up to x3. A better scope that is picked up goes straight on the gun.
+- Online Top 1: phones repeat who is out, the server checks for a winner all the time and says it again.
+
 ## 0.39.0 (app and server)
 
 **Pictures of new skins when the game starts**

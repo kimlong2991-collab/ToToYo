@@ -846,8 +846,8 @@ void scopesAndShields(const WorldMap& world) {
     // x8 does not fit on a rifle, an SMG takes x3 at most.
     CHECK(bag.take(Loot::kScope, 7) == 1 && !bag.canSight(7) && bag.sight() == 2 && !bag.mount(Slot::kMain, 7));
     CHECK(Inventory::kZooms[7] == 8.0f && mostSight(3) == 7 && mostSight(2) == 2 && mostSight(5) == 0);
-    // x6 fits but is not put on by itself.
-    CHECK(bag.take(Loot::kScope, 5) == 1 && bag.sight() == 2 && bag.canSight(5));
+    // A rifle takes x4 at most.
+    CHECK(bag.take(Loot::kScope, 5) == 1 && bag.sight() == 2 && !bag.canSight(5));
     // The second gun, a sniper rifle, takes the x8 from the bag. What is on the first one can move over.
     CHECK(bag.take(Loot::kMainGun, 5, 3) == 1 && bag.sight(Slot::kSecond) == 7 && bag.sight(Slot::kMain) == 2);
     CHECK(bag.mount(Slot::kSecond, 2) && bag.sight(Slot::kMain) == kNone && bag.scopes(7) == 1 && bag.scopes(2) == 1);

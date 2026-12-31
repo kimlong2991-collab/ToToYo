@@ -215,6 +215,23 @@ void Match::updateNet(float stepSeconds) {
     if (net_->takeRefresh()) {
         refreshSeats();
     }
+    // A lost "is out" message would leave somebody alive on the server, and then it never names a winner.
+    // So this phone says it again for its own, one every quarter second. The server ignores what it knows.
+    repeatDown_ -= stepSeconds;
+    if (phase_ == Phase::kPlaying && repeatDown_ <= 0.0f) {
+        repeatDown_ = 0.25f;
+        const int all = static_cast<int>(bots_.list().size()) + 1;
+        for (int i = 0; i < all; ++i) {
+            repeatAt_ = (repeatAt_ + 1) % all;
+            const bool out = repeatAt_ == 0 ? eliminated_
+                                            : !bots_.list()[static_cast<std::size_t>(repeatAt_ - 1)].alive && !bots_.list()[static_cast<std::size_t>(repeatAt_ - 1)].remote &&
+                                                  net_->owns(repeatAt_);
+            if (out) {
+                netDown(repeatAt_, -1, 0, 0);
+                break;
+            }
+        }
+    }
     auto& list = bots_.list();
     NetRecord record;
     for (std::size_t i = 0; i < list.size(); ++i) {

@@ -637,6 +637,8 @@ private:
     float orbit_ = 0.0f;        // how far a finger has turned the camera away
     float ending_ = 0.0f;
     bool overForAll_ = false;   // the server has named a winner
+    float repeatDown_ = 0.0f;   // until the next "is out" is said again
+    int repeatAt_ = 0;
     bool sprintOn_ = false;
     bool cameraNew_ = true;
     std::string placeName_;

@@ -20,7 +20,7 @@ const char* Prize::type() const {
     switch (kind) {
         case Kind::kCoins: return "Coins";
         case Kind::kDiamonds: return "For special things";
-        case Kind::kFinish: return "Finish for all";
+        case Kind::kFinish: return "Gun skin";
         case Kind::kCharm: return "Ornament";
         case Kind::kItem: break;
     }
@@ -56,7 +56,7 @@ const std::vector<Prize>& LuckyDraw::prizes() {
     if (list.empty()) {
         list.push_back({Prize::Kind::kCoins, Shelf::kOutfit, 0, 150, Quality::kRare});
         for (std::size_t i = 0; i < kFinishes.size(); ++i) {
-            if (kFinishes[i].price > 0 && !kFinishes[i].closed) {
+            if (suitsGun(kFinishes[i], 1) && kFinishes[i].price > 0 && !kFinishes[i].closed) {
                 list.push_back({Prize::Kind::kFinish, Shelf::kOutfit, i, kFinishes[i].price, kFinishes[i].quality, kFinishes[i].diamonds});
             }
         }

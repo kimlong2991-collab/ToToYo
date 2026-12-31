@@ -143,7 +143,7 @@ void Inventory::useScope(int kind) {
     const Slot first = current_ == Slot::kSecond ? Slot::kSecond : Slot::kMain;
     for (const Slot slot : {first, first == Slot::kMain ? Slot::kSecond : Slot::kMain}) {
         const int now = sight(slot);
-        if (owns(slot) && scopeFits(gun(slot), kind) && (now == kNoSight || (kind > now && kind <= usualSight(gun(slot))))) {
+        if (owns(slot) && scopeFits(gun(slot), kind) && (now == kNoSight || kind > now)) {
             mount(slot, kind);
             return;
         }
