@@ -204,6 +204,8 @@ await Promise.all([a.next('me'), admin('user_money', { id: ida, diamonds: 900, c
 check('diamonds from the admin', a.last.me.diamonds === gems + 900);
 await Promise.all([a.next('cfg'), admin('item_save', { keys: ['outfit/sunking'], diamonds: 300 })]);
 check('new price', a.last.cfg.shop.find(i => i.k === 'outfit/sunking').d === 300);
+// A lucky draw above can give this outfit by chance. Take it away, so it can be bought.
+await Promise.all([a.next('me'), admin('user_item', { id: ida, key: 'outfit/sunking', take: true })]);
 await Promise.all([a.next('cfg'), admin('event_save', { title: 'Half price', kind: 'sale', value: 50 })]);
 check('sale', a.last.cfg.shop.find(i => i.k === 'outfit/sunking').d === 150 && a.last.cfg.events[0].title === 'Half price');
 check('buy in the sale', (await a.ask('buy', { key: 'outfit/sunking', p: 6000, d: 150 }, 'bought', 'no')).t === 'bought');
