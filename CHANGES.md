@@ -2,6 +2,8 @@
 
 ## 0.38.0 (app and server)
 
+The zip phase40 is phase39 with one repair: the item list `server/src/catalog.json` has the order that the test on GitHub wants.
+
 **A weapon from the start**
 
 - Who jumps from the sailing ship has a rifle in the hands: a full magazine and 120 bullets. Bots have a Dragon AR in the same way. After the landing it can be used at once, with the skin that is on it.
